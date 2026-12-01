@@ -594,7 +594,8 @@ class TestSignup(Base):
 
     def sign(self, body, ip="203.0.113.5", **kw):
         b = dict({"name": "가나정보", "bizno": self.BIZ1, "person": "홍길동", "phone": "010-1234-5678",
-                  "email": "a@b.co.kr", "include": "정보화, 유지보수", "exclude": "", "kinds": ["용역"], "consent": True}, **body)
+                  "email": "a@b.co.kr", "include": "정보화, 유지보수", "exclude": "", "kinds": ["용역"], "pre": True,
+                  "consent": True}, **body)
         return Client(ip).post("/nara/api/signup", b, headers=kw.get("headers", self.ORIGIN))
 
     def rows(self):
@@ -630,14 +631,16 @@ class TestSignup(Base):
         self.assertEqual((ms[0]["include"], ms[0]["exclude"]), (["정보화", "유지보수", "홈페이지"], ["청소", "경비"]))
         # 같은 사업자번호 → 그 줄을 고침 (입력일자·회원코드 유지), 다른 사업자 → 새 줄·새 코드
         joined = row["joined"]
-        r = self.sign({"bizno": "1234567891", "phone": "0212345678", "kinds": ["공사", "용역", "용역"]})
+        r = self.sign({"bizno": "1234567891", "phone": "0212345678", "kinds": ["공사", "용역", "용역"], "pre": False})
         self.assertTrue(r["json"]["already"])
-        self.assertEqual(nara_app.bizone.load_members(self.dir)[0][0]["kinds"], ["용역", "공사"])   # 자동화가 두 구분 모두 조회
-        r = self.sign({"name": "다라건설", "bizno": self.BIZ2})
+        m0 = nara_app.bizone.load_members(self.dir)[0][0]
+        self.assertEqual((m0["kinds"], m0["pre"]), (["용역", "공사"], False))   # 자동화: 두 구분 조회, 사전규격 안 받음
+        r = self.sign({"name": "다라건설", "bizno": self.BIZ2, "pre": None})     # 체크 안 함(값 없음) → N
         self.assertEqual(r["json"]["code"], "000002")
         rows = self.rows()
-        self.assertEqual([(x["code"], x["name"], x["phone"], x["kinds"]) for x in rows],
-                         [("000001", "가나정보", "02-1234-5678", "용역, 공사"), ("000002", "다라건설", "010-1234-5678", "용역")])
+        self.assertEqual([(x["code"], x["name"], x["phone"], x["kinds"], x["pre"]) for x in rows],
+                         [("000001", "가나정보", "02-1234-5678", "용역, 공사", "N"),
+                          ("000002", "다라건설", "010-1234-5678", "용역", "N")])
         self.assertEqual(rows[0]["joined"], joined)
 
     def test_validation(self):

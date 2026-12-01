@@ -388,7 +388,7 @@ def add_signup(r):
         code, updated = bizone.add_member({
             "joined": now_str(), "name": name, "bizno": "%s-%s-%s" % (bizno[:3], bizno[3:5], bizno[5:]),
             "person": person, "phone": fmt_phone(phone), "email": email, "include": include, "exclude": exclude,
-            "kinds": kinds})
+            "kinds": kinds, "pre": "Y" if b.get("pre") is True else "N"})
     return "200 OK", {"ok": True, "already": updated, "code": code}
 
 
