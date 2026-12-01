@@ -1,4 +1,4 @@
-﻿# 나라장터 OpenAPI 조회기 (nara)
+# 나라장터 OpenAPI 조회기 (nara)
 
 조달청 나라장터 OpenAPI(data.go.kr)를 조회하는 로그인 기반 웹서비스.
 운영: https://blog.bizone.dscloud.biz/nara/ — 집 Synology NAS, Web Station + uWSGI, **Python 3.9.14**.
