@@ -215,6 +215,7 @@ def counted_call_api(base, op, params, key, page, rows):
 
 
 core.call_api = counted_call_api
+bizone.PK_HOOK = lambda pk: setattr(_CTX, "pk", pk)  # 자동화가 입찰공고·사전규격을 오갈 때 사용량을 API별로 카운트
 
 
 # ======================================================================= 요청 처리
@@ -409,9 +410,10 @@ def _route(r, sr):
     if a == "users":
         return reply(sr, {"users": [{"name": n, "admin": bool(v.get("admin")), "created": v.get("created", "")}
                                     for n, v in sorted(users().items())]})
-    if a == "automate/files":                      # 업체별 오늘 결과 파일 목록
-        return reply(sr, {"ok": True, "companies": bizone.list_files(), "state": bizone.load_state()})
-    if a == "automate/file":                       # 결과 파일 내려받기 (bizone 폴더는 웹 공개 안 함)
+    if a == "automate/files":                      # 회원별 오늘 결과 파일 목록
+        return reply(sr, {"ok": True, "members": bizone.list_files(), "state": bizone.load_state(),
+                          "hasMembersFile": bool(bizone.file_path("", bizone.MEMBERS_FILE))})
+    if a == "automate/file":                       # 결과 파일·회원목록 내려받기 (bizone 폴더는 웹 공개 안 함)
         c, f = r.qs.get("c", ""), r.qs.get("f", "")
         path = bizone.file_path(c, f, r.qs.get("b") == "1")
         if not path:
@@ -420,17 +422,18 @@ def _route(r, sr):
             body = fh.read()
         ctype = ("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" if f.endswith(".xlsx")
                  else "text/csv; charset=utf-8")
-        dl = "%s_%s" % ("전체" if c == bizone.ALL_DIR else c, f)
+        dl = f if not c else "%s_%s" % ("전체" if c == bizone.ALL_DIR else bizone.member_names().get(c, c), f)
         sr("200 OK", [("Content-Type", ctype), ("Content-Length", str(len(body))),
                       ("Content-Disposition", "attachment; filename=\"%s\"; filename*=UTF-8''%s" % (f, quote(dl)))] + SEC)
         return [body]
     if r.method != "POST":
         return fail(sr, "없는 기능입니다.", "404 Not Found")
-    if a == "automate":                            # 그날 입찰공고 전체 수집 → 업체별 xlsx (bizone.run)
+    if a == "automate":                            # 그날 입찰공고·사전규격 전체 수집 → 회원별 xlsx (bizone.run)
         _CTX.pk, _CTX.user = bizone.PK, me["name"]
-        if bizone.PK not in core.load_apis():
+        apis = core.load_apis()
+        if bizone.PK not in apis:
             return fail(sr, "입찰공고정보서비스(%s)가 API 목록에 없습니다." % bizone.PK)
-        return reply(sr, bizone.run())
+        return reply(sr, bizone.run(apis=apis))
     if a == "users/add":
         err = add_user(r.s("username"), str(r.body.get("password", "")), bool(r.body.get("admin")))
         return reply(sr, {"ok": not err, "error": err})

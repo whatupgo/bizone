@@ -1,26 +1,25 @@
 # -*- coding: utf-8 -*-
 """
-bizone 자동화 — 그날 올라온 입찰공고 '전체'를 한 번 받아 두고, 업체별 조건으로 걸러 업체마다 엑셀(xlsx)로 저장
+bizone 자동화 — 그날 올라온 입찰공고·사전규격 '전체'를 한 번 받아 두고, 회원(업체)별 조건으로 걸러 엑셀(xlsx)로 저장
 
-검색조건 파일: web/blog/bizone/*.txt  (업체 하나에 파일 하나 권장, 여러 업체를 한 파일에 써도 됨)
+회원 목록: web/blog/bizone/members.xlsx  (첫 시트, 1행 = 열 이름, 2행부터 업체 한 줄씩)
+  회원코드 | 업체명 | 포함 | 제외 | 구분 | 금액 | 사전규격 | 사용 | 메모
+  - 회원코드: 비워 두면 6자리 일련번호(000001, 000002 …)를 자동 발급해 엑셀에 채워 넣음 (data/members.json 에 기록)
+  - 포함: 공고명(사전규격은 품명)에 들어갈 단어, 쉼표로 구분 (* = 전부). 앞에 - 붙이면 제외 단어로도 씀
+  - 제외: 공고명에 있으면 빼는 단어 (선택)
+  - 구분: 용역/물품/공사/전체 (선택, 기본 용역)       - 금액: 5000만~10억 / 1억~ / ~3억 (선택)
+  - 사전규격: Y/N (기본 Y)                          - 사용: Y/N (기본 Y, N 이면 건너뜀)
+  처음 실행 때 members.xlsx 가 없으면 예전 *.txt 조건을 옮겨 만들고(없으면 빈 양식), 둘째 시트에 작성 방법을 넣는다.
 
-  ① 한 줄 형식      bizone 정보화, 유지보수, ISMP, ISP -청소 -경비
-                    (첫 단어 = 업체명, 나머지 = 포함 단어, '-' 로 시작하면 제외 단어)
-  ② 항목 형식      회사: bizone
-                    포함: 정보화, 유지보수, ISMP, ISP      (* 이면 전부)
-                    제외: 청소, 경비                       (선택)
-                    구분: 용역, 물품, 공사                 (선택, 기본 용역. '전체' = 셋 다)
-                    금액: 5000만~10억                      (선택, 배정예산·추정가격 기준. 예: 1억~ / ~3억)
-  # 로 시작하는 줄은 무시. 단어 비교는 공고명에서, 대소문자·띄어쓰기 무시
+결과 (폴더·파일 이름은 회원코드 → 한글 파일명 없음)
+  bizone/<회원코드>/YYYYMMDD_<회원코드>.xlsx       입찰공고 (공고번호·공고명·입찰마감 …)
+  bizone/<회원코드>/YYYYMMDD_<회원코드>_pre.xlsx   사전규격 (등록번호·품명·의견마감·규격문서 …, 열 구성이 다름)
+  bizone/_all/YYYYMMDD_all.xlsx, YYYYMMDD_pre_all.xlsx   받은 전체
+  원본 JSON: data/bids/YYYYMMDD.json, data/prespec/YYYYMMDD.json (비공개, 90일)
+  각 폴더의 지난 날짜 파일은 backup/ 으로 → 폴더에는 오늘 파일만
 
-동작 (run)
-  1. 기간: 지난 '예약 실행' 이 끝난 시각 ~ 지금 (처음이면 최근 24시간, 최대 7일)
-     → 평일 20:00 예약이면 '전날 20시~오늘 20시', 월요일은 금요일 20시부터
-  2. 업체들이 원하는 구분(용역/물품/공사)만 전체 페이지 조회 (API 호출 수는 업체 수와 무관)
-  3. 원본: data/bids/YYYYMMDD.json (비공개) + bizone/_all/YYYYMMDD_all.xlsx
-  4. 업체별: bizone/<업체명>/YYYYMMDD_bid.xlsx
-  5. 각 폴더의 지난 파일은 backup/ 로 옮김 → 폴더에는 오늘 파일만 남음
-  예약 실행(main)만 '마지막 실행 시각' 을 기록. 웹 '자동화' 버튼은 같은 기간으로 미리 돌려 보는 것(오늘 파일을 덮어씀)
+기간: 지난 '예약 실행' 끝 ~ 지금 (처음이면 최근 24시간, 최대 7일) — 평일 20:00 예약이면 전날 20시~오늘 20시, 월요일은 금요일 20시부터
+예약 실행(main)만 마지막 실행 시각을 기록. 웹 '자동화' 버튼은 같은 기간으로 미리 돌려 보기(오늘 파일을 덮어씀)
 
 웹서비스(nara_app 'automate')·예약 실행(python3 bizone.py)·dev/bizone_export.py 가 같이 쓴다.
 """
@@ -29,27 +28,62 @@ import json
 import os
 import re
 import zipfile
+import xml.etree.ElementTree as ET
 from xml.sax.saxutils import escape
 
 import core
 
 FOLDER = os.environ.get("NARA_PRESETS") or os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "bizone")
-PK = "15129394"  # 입찰공고정보서비스
+MEMBERS_FILE = "members.xlsx"
+PK = "15129394"      # 입찰공고정보서비스
+PRE_PK = "15129437"  # 사전규격정보서비스
 KINDS = {"용역": "getBidPblancListInfoServcPPSSrch02",
          "물품": "getBidPblancListInfoThngPPSSrch02",
          "공사": "getBidPblancListInfoCnstwkPPSSrch02"}
+PRE_KINDS = {"용역": "getPublicPrcureThngInfoServcPPSSrch",
+             "물품": "getPublicPrcureThngInfoThngPPSSrch",
+             "공사": "getPublicPrcureThngInfoCnstwkPPSSrch"}
 DEFAULT_KINDS = ["용역"]
 ALL_DIR, BACKUP_DIR = "_all", "backup"
-COMPANY_RE = re.compile(r"^[\w.\-가-힣]{1,40}$")
-FILE_RE = re.compile(r"^\d{8}_[a-z]+\.(xlsx|csv)$")
-MAX_DAYS = 7  # 나라장터 입찰공고 조회 기간 한도
+CODE_RE = re.compile(r"^\d{6}$")
+FILE_RE = re.compile(r"^\d{8}_[A-Za-z0-9_]+\.(xlsx|csv)$")
+MAX_DAYS = 7  # 나라장터 조회 기간 한도
 AMOUNT_KEYS = ("asignBdgtAmt", "presmptPrce", "bdgtAmt")
-# (키, 제목, 열 너비, 형식)  형식: s 문자열, n 금액, u 링크
-COLS = [("_구분", "구분", 6, "s"), ("_일치", "일치 단어", 14, "s"), ("bidNtceNo", "공고번호", 15, "s"),
-        ("bidNtceOrd", "차수", 5, "s"), ("bidNtceNm", "공고명", 60, "s"), ("ntceInsttNm", "공고기관", 24, "s"),
-        ("dminsttNm", "수요기관", 24, "s"), ("asignBdgtAmt", "배정예산", 15, "n"), ("presmptPrce", "추정가격", 15, "n"),
-        ("bidNtceDt", "공고일시", 17, "s"), ("bidClseDt", "입찰마감일시", 17, "s"), ("opengDt", "개찰일시", 17, "s"),
-        ("cntrctCnclsMthdNm", "계약방법", 16, "s"), ("bidNtceDtlUrl", "공고상세", 10, "u")]
+PK_HOOK = None  # nara_app 이 사용량 카운트용 API 번호를 받으려고 연결 (fn(pk))
+
+# 결과 열: (키, 제목, 너비, 형식)  형식 s 문자열 / n 금액 / u 링크
+BID_COLS = [("_구분", "구분", 6, "s"), ("_일치", "일치 단어", 14, "s"), ("bidNtceNo", "공고번호", 15, "s"),
+            ("bidNtceOrd", "차수", 5, "s"), ("bidNtceNm", "공고명", 60, "s"), ("ntceInsttNm", "공고기관", 24, "s"),
+            ("dminsttNm", "수요기관", 24, "s"), ("asignBdgtAmt", "배정예산", 15, "n"), ("presmptPrce", "추정가격", 15, "n"),
+            ("bidNtceDt", "공고일시", 17, "s"), ("bidClseDt", "입찰마감일시", 17, "s"), ("opengDt", "개찰일시", 17, "s"),
+            ("cntrctCnclsMthdNm", "계약방법", 16, "s"), ("bidNtceDtlUrl", "공고상세", 10, "u")]
+PRE_COLS = [("_구분", "구분", 6, "s"), ("_일치", "일치 단어", 14, "s"), ("bfSpecRgstNo", "사전규격등록번호", 16, "s"),
+            ("prdctClsfcNoNm", "품명(사업명)", 60, "s"), ("orderInsttNm", "발주기관", 24, "s"), ("rlDminsttNm", "실수요기관", 24, "s"),
+            ("asignBdgtAmt", "배정예산", 15, "n"), ("rcptDt", "접수일시", 17, "s"), ("opninRgstClseDt", "의견등록마감", 17, "s"),
+            ("swBizObjYn", "SW사업", 7, "s"), ("ofclNm", "담당자", 10, "s"), ("ofclTelNo", "전화", 14, "s"),
+            ("bidNtceNoList", "입찰공고번호", 16, "s"), ("specDocFileUrl1", "규격문서1", 10, "u"), ("specDocFileUrl2", "규격문서2", 10, "u"),
+            ("specDocFileUrl3", "규격문서3", 10, "u")]
+# 회원 목록 열 (제목에 이 글자가 들어 있으면 그 열로 인식)
+MEMBER_COLS = [("code", "회원코드", 11, ("코드",)), ("name", "업체명", 22, ("업체", "회사", "회원명")),
+               ("include", "포함", 40, ("포함", "검색어", "키워드")), ("exclude", "제외", 20, ("제외",)),
+               ("kinds", "구분", 14, ("구분",)), ("amount", "금액", 14, ("금액",)), ("pre", "사전규격", 9, ("사전",)),
+               ("active", "사용", 6, ("사용",)), ("memo", "메모", 30, ("메모", "비고"))]
+GUIDE = [
+    "회원 목록 작성 방법 — 첫 시트(회원목록)에 업체 한 줄씩",
+    "",
+    "회원코드: 비워 두세요. 평일 20시 자동 실행(또는 관리자 '⚙ 자동화') 때 000001 부터 순서대로 발급해 채워 넣습니다.",
+    "          결과 폴더·파일 이름이 회원코드입니다 → bizone/000001/20261201_000001.xlsx (입찰공고), 20261201_000001_pre.xlsx (사전규격)",
+    "업체명: 자유롭게 (한글 가능). 같은 업체명이면 같은 회원코드를 다시 씁니다.",
+    "포함: 공고명(사전규격은 품명)에 들어갈 단어, 쉼표로 구분. 하나라도 있으면 포함. * 이면 전부",
+    "제외: 공고명에 있으면 빼는 단어, 쉼표로 구분 (선택)",
+    "구분: 용역 / 물품 / 공사 / 전체 — 쉼표로 여러 개 (선택, 기본 용역)",
+    "금액: 5000만~10억 / 1억~ / ~3억 (선택, 배정예산·추정가격 기준. 금액 정보 없는 공고는 포함)",
+    "사전규격: Y / N (기본 Y)      사용: Y / N (기본 Y, N 이면 그 업체는 건너뜀)",
+    "",
+    "단어 비교는 대소문자·띄어쓰기를 무시합니다 (\"유지 보수\" = \"유지보수\").",
+    "엑셀에서 이 파일을 열어 둔 채로 자동 실행되면 회원코드를 채워 넣지 못할 수 있습니다(다음 실행 때 다시 채움).",
+    "지난 날짜 결과는 각 회원 폴더의 backup/ 으로 자동 이동 → 회원 폴더에는 오늘 파일만 남습니다.",
+]
 
 
 def _fs(p):
@@ -67,29 +101,44 @@ def _norm(s):
 
 def _words(s):
     out = []
-    for w in re.split(r"[,，]+|\s+", s or ""):
+    for w in re.split(r"[,，;\n]+|\s+", str(s or "")):
         w = w.strip()[:40]
         if w and w not in out:
             out.append(w)
     return out
 
 
+def _jread(path, default):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return default
+
+
+def _jwrite(path, obj):
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(obj, f, ensure_ascii=False, indent=1)
+    os.replace(tmp, path)
+
+
 # ======================================================================= 금액
 def won(s):
     """'5000만' '1억5000만' '1.5억' '300,000,000' → 원 (int). 못 읽으면 None"""
-    s = re.sub(r"[,\s원]", "", s or "")
+    s = re.sub(r"[,\s원]", "", str(s or ""))
     if not s:
         return None
-    m = re.fullmatch(r"(?:(\d+(?:\.\d+)?)억)?(?:(\d+(?:\.\d+)?)만)?(\d+)?", s)
+    m = re.fullmatch(r"(?:(\d+(?:\.\d+)?)억)?(?:(\d+(?:\.\d+)?)만)?(\d+(?:\.\d+)?)?", s)
     if not m or not any(m.groups()):
         return None
     eok, man, rest = m.groups()
-    return int(float(eok or 0) * 10 ** 8 + float(man or 0) * 10 ** 4 + int(rest or 0))
+    return int(float(eok or 0) * 10 ** 8 + float(man or 0) * 10 ** 4 + float(rest or 0))
 
 
 def parse_amount(s):
     """'5000만~10억' → (50000000, 1000000000), '1억~' → (1억, None). 형식 오류면 ValueError"""
-    s = (s or "").strip()
+    s = str(s or "").strip()
     if not s:
         return None
     lo, sep, hi = s.partition("~")
@@ -110,126 +159,11 @@ def item_amount(it):
     return 0
 
 
-# ======================================================================= 검색조건 파일
-KEYMAP = {"회사": "company", "업체": "company", "업체명": "company", "회사명": "company",
-          "포함": "include", "검색어": "include", "키워드": "include",
-          "제외": "exclude", "구분": "kinds", "금액": "amount"}
-LINE_KV = re.compile(r"^\s*(%s)\s*[:：]\s*(.*)$" % "|".join(sorted(KEYMAP, key=len, reverse=True)))
-
-
-def _finish(p):
-    """항목을 정리하고 잘못된 곳은 p['error'] 에"""
-    errs = []
-    c = p.get("company", "")
-    if not COMPANY_RE.match(c) or c.strip(".") == "" or c in (ALL_DIR, BACKUP_DIR):
-        errs.append("업체명에 쓸 수 없는 이름입니다 (글자·숫자·._- 만, _all·backup 제외)")
-    inc = p.get("include", [])
-    p["all"] = "*" in inc
-    p["include"] = [w for w in inc if w != "*"][:30]
-    p["exclude"] = p.get("exclude", [])[:30]
-    if not p["include"] and not p["all"]:
-        errs.append("포함 단어가 없습니다 (전부 받으려면 '포함: *')")
-    kinds = p.get("kinds") or list(DEFAULT_KINDS)
-    if "전체" in kinds:
-        kinds = list(KINDS)
-    bad = [k for k in kinds if k not in KINDS]
-    if bad:
-        errs.append("구분은 용역·물품·공사·전체 중에서: %s" % ", ".join(bad))
-    p["kinds"] = [k for k in KINDS if k in kinds]
-    try:
-        p["amount"] = parse_amount(p.get("amount_text", ""))
-    except ValueError as e:
-        p["amount"] = None
-        errs.append(str(e))
-    p.pop("amount_text", None)
-    if errs:
-        p["error"] = " / ".join(errs)
-    return p
-
-
-def parse_presets(text, fname=""):
-    out, cur = [], None
-    for raw in text.splitlines():
-        line = raw.strip()
-        if not line or line.startswith("#"):
-            continue
-        m = LINE_KV.match(line)
-        if m:
-            key, val = KEYMAP[m.group(1)], m.group(2).strip()
-            if key == "company":
-                if cur:
-                    out.append(_finish(cur))
-                cur = {"file": fname, "company": val.split()[0] if val else ""}
-                continue
-            if cur is None:
-                cur = {"file": fname, "company": ""}
-            if key == "amount":
-                cur["amount_text"] = val
-            else:
-                cur.setdefault(key, [])
-                cur[key] += [w for w in _words(val) if w not in cur[key]]
-            continue
-        # 한 줄 형식: 업체명 단어... -제외단어...
-        if cur:
-            out.append(_finish(cur))
-            cur = None
-        parts = line.split(None, 1)
-        if len(parts) < 2:
-            continue
-        inc, exc = [], []
-        for w in _words(parts[1]):
-            if w[0] in "-!":
-                if len(w) > 1:
-                    exc.append(w[1:])
-            else:
-                inc.append(w)
-        out.append(_finish({"file": fname, "company": parts[0], "include": inc, "exclude": exc}))
-    if cur:
-        out.append(_finish(cur))
-    return out
-
-
-def load_presets(folder=None):
-    """bizone/*.txt 의 업체 조건 목록 (최대 100개)"""
-    folder = folder or FOLDER
-    out = []
-    try:
-        names = sorted(n for n in os.listdir(_fs(folder)) if n.lower().endswith(b".txt"))
-    except OSError:
-        return out
-    for bname in names:
-        path = os.path.join(_fs(folder), bname)
-        try:
-            if not os.path.isfile(path) or os.path.getsize(path) > 65536:
-                continue
-            with open(path, encoding="utf-8-sig", errors="replace") as f:
-                text = f.read()
-        except OSError:
-            continue
-        out += parse_presets(text, bname.decode("utf-8", "replace"))
-    return out[:100]
-
-
-def match(p, it):
-    """업체 조건에 맞으면 일치 단어 목록(전부 받기면 ['*']), 아니면 None"""
-    if it.get("_구분") not in p["kinds"]:
-        return None
-    name = _norm(it.get("bidNtceNm"))
-    if any(_norm(w) in name for w in p["exclude"]):
-        return None
-    hits = ["*"] if p["all"] else [w for w in p["include"] if _norm(w) in name]
-    if not hits:
-        return None
-    if p.get("amount"):
-        lo, hi = p["amount"]
-        amt = item_amount(it)
-        if amt and ((lo is not None and amt < lo) or (hi is not None and amt > hi)):
-            return None  # 금액이 없는 공고는 놓치지 않게 포함
-    return hits
-
-
-# ======================================================================= xlsx (표준 라이브러리만)
+# ======================================================================= xlsx 쓰기 (표준 라이브러리만)
 _BAD_XML = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f]")
+NS_MAIN = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+NS_REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+NS_PKG = "http://schemas.openxmlformats.org/package/2006/relationships"
 
 
 def _col(i):
@@ -245,82 +179,92 @@ def _x(v):
     return escape(_BAD_XML.sub("", str(v)), {'"': "&quot;"})
 
 
-def write_xlsx(path, title, items):
-    """1행 = 제목(조회 정보), 2행 = 열 이름(필터·틀 고정), 3행부터 공고. 상세URL 은 클릭되는 링크"""
-    rows, links = [], []
-    rows.append('<row r="1"><c r="A1" t="inlineStr" s="4"><is><t>%s</t></is></c></row>' % _x(title))
-    rows.append('<row r="2">%s</row>' % "".join(
-        '<c r="%s2" t="inlineStr" s="1"><is><t>%s</t></is></c>' % (_col(i), _x(c[1])) for i, c in enumerate(COLS)))
-    for n, it in enumerate(items, start=3):
+def _sheet_xml(sh):
+    """sh = {name, cols:[(제목, 너비, 형식)], rows:[[값…]], title(선택), filter(기본 True)} → (xml, 링크목록)"""
+    cols, rows, links, out = sh["cols"], sh.get("rows", []), [], []
+    r = 1
+    if sh.get("title"):
+        out.append('<row r="1"><c r="A1" t="inlineStr" s="4"><is><t>%s</t></is></c></row>' % _x(sh["title"]))
+        r = 2
+    head = r
+    if cols:
+        out.append('<row r="%d">%s</row>' % (r, "".join(
+            '<c r="%s%d" t="inlineStr" s="1"><is><t>%s</t></is></c>' % (_col(i), r, _x(c[0])) for i, c in enumerate(cols))))
+        r += 1
+    for vals in rows:
         cells = []
-        for i, (key, _, _, kind) in enumerate(COLS):
-            ref = "%s%d" % (_col(i), n)
-            v = it.get(key)
+        for i, v in enumerate(vals):
+            kind = cols[i][2] if i < len(cols) else "s"
             v = "" if v is None else str(v)
             if not v:
                 continue
+            ref = "%s%d" % (_col(i), r)
             if kind == "n" and re.fullmatch(r"\d+(\.\d+)?", v.replace(",", "")):
                 cells.append('<c r="%s" s="3"><v>%s</v></c>' % (ref, v.replace(",", "")))
             elif kind == "u" and v.startswith(("http://", "https://")):
                 links.append((ref, v))
-                cells.append('<c r="%s" t="inlineStr" s="2"><is><t>공고 보기</t></is></c>' % ref)
+                cells.append('<c r="%s" t="inlineStr" s="2"><is><t>%s</t></is></c>' % (ref, _x(sh.get("link_text", "열기"))))
             else:
                 cells.append('<c r="%s" t="inlineStr"><is><t xml:space="preserve">%s</t></is></c>' % (ref, _x(v)))
-        rows.append('<row r="%d">%s</row>' % (n, "".join(cells)))
-    last = "%s%d" % (_col(len(COLS) - 1), max(2, len(items) + 2))
-    sheet = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-             '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
-             'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
-             '<sheetViews><sheetView workbookViewId="0"><pane ySplit="2" topLeftCell="A3" activePane="bottomLeft" state="frozen"/>'
-             '</sheetView></sheetViews><cols>%s</cols><sheetData>%s</sheetData><autoFilter ref="A2:%s"/>%s</worksheet>') % (
-        "".join('<col min="%d" max="%d" width="%d" customWidth="1"/>' % (i + 1, i + 1, c[2]) for i, c in enumerate(COLS)),
-        "".join(rows), last,
-        ("<hyperlinks>%s</hyperlinks>" % "".join('<hyperlink ref="%s" r:id="rId%d"/>' % (ref, k + 1)
-                                                  for k, (ref, _) in enumerate(links))) if links else "")
-    sheet_rels = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-                  '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">%s</Relationships>') % "".join(
-        '<Relationship Id="rId%d" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" '
-        'Target="%s" TargetMode="External"/>' % (k + 1, _x(url)) for k, (_, url) in enumerate(links))
-    styles = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-              '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
-              '<fonts count="4"><font><sz val="10"/><name val="맑은 고딕"/></font>'
-              '<font><b/><sz val="10"/><name val="맑은 고딕"/></font>'
-              '<font><u/><sz val="10"/><color rgb="FF0563C1"/><name val="맑은 고딕"/></font>'
-              '<font><b/><sz val="11"/><name val="맑은 고딕"/></font></fonts>'
-              '<fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>'
-              '<fill><patternFill patternType="solid"><fgColor rgb="FFDDEBF7"/></patternFill></fill></fills>'
-              '<borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs>'
-              '<cellXfs count="5"><xf/><xf fontId="1" fillId="2" applyFont="1" applyFill="1"/>'
-              '<xf fontId="2" applyFont="1"/><xf numFmtId="3" applyNumberFormat="1"/><xf fontId="3" applyFont="1"/></cellXfs>'
-              '</styleSheet>')
-    files = {
-        "[Content_Types].xml": '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-        '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+        out.append('<row r="%d">%s</row>' % (r, "".join(cells)))
+        r += 1
+    last_row = max(head, r - 1)
+    pane = ('<sheetViews><sheetView workbookViewId="0"><pane ySplit="%d" topLeftCell="A%d" activePane="bottomLeft" state="frozen"/>'
+            '</sheetView></sheetViews>' % (head, head + 1)) if cols else ""
+    widths = ("<cols>%s</cols>" % "".join('<col min="%d" max="%d" width="%d" customWidth="1"/>' % (i + 1, i + 1, c[1])
+                                          for i, c in enumerate(cols))) if cols else '<cols><col min="1" max="1" width="120" customWidth="1"/></cols>'
+    filt = '<autoFilter ref="A%d:%s%d"/>' % (head, _col(len(cols) - 1), last_row) if cols and sh.get("filter", True) else ""
+    hl = ("<hyperlinks>%s</hyperlinks>" % "".join('<hyperlink ref="%s" r:id="rId%d"/>' % (ref, k + 1)
+                                                  for k, (ref, _) in enumerate(links))) if links else ""
+    xml = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="%s" xmlns:r="%s">%s%s<sheetData>%s</sheetData>%s%s</worksheet>'
+           % (NS_MAIN, NS_REL, pane, widths, "".join(out), filt, hl))
+    sh["_filter"] = (head, last_row) if filt else None
+    return xml, links
+
+
+def write_xlsx(path, sheets):
+    """여러 시트 xlsx 저장 (틀 고정·자동필터·링크·천단위). tmp 에 쓰고 바꿔치기"""
+    files, ctypes, wb_sheets, wb_rels, names = {}, [], [], [], []
+    for n, sh in enumerate(sheets, start=1):
+        xml, links = _sheet_xml(sh)
+        files["xl/worksheets/sheet%d.xml" % n] = xml
+        ctypes.append('<Override PartName="/xl/worksheets/sheet%d.xml" ContentType="application/vnd.openxmlformats-officedocument.'
+                      'spreadsheetml.worksheet+xml"/>' % n)
+        wb_sheets.append('<sheet name="%s" sheetId="%d" r:id="rId%d"/>' % (_x(sh["name"][:31]), n, n))
+        wb_rels.append('<Relationship Id="rId%d" Type="%s/worksheet" Target="worksheets/sheet%d.xml"/>' % (n, NS_REL, n))
+        if sh.get("_filter"):
+            a, b = sh["_filter"]
+            names.append('<definedName name="_xlnm._FilterDatabase" localSheetId="%d" hidden="1">\'%s\'!$A$%d:$%s$%d</definedName>'
+                         % (n - 1, _x(sh["name"][:31]), a, _col(len(sh["cols"]) - 1), b))
+        if links:
+            files["xl/worksheets/_rels/sheet%d.xml.rels" % n] = (
+                '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="%s">%s</Relationships>' % (NS_PKG, "".join(
+                    '<Relationship Id="rId%d" Type="%s/hyperlink" Target="%s" TargetMode="External"/>' % (k + 1, NS_REL, _x(url))
+                    for k, (_, url) in enumerate(links))))
+    k = len(sheets) + 1
+    wb_rels.append('<Relationship Id="rId%d" Type="%s/styles" Target="styles.xml"/>' % (k, NS_REL))
+    files["[Content_Types].xml"] = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
         '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
         '<Default Extension="xml" ContentType="application/xml"/>'
         '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
-        '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
-        '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>',
-        "_rels/.rels": '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
-        '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>'
-        '</Relationships>',
-        "xl/workbook.xml": '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-        '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
-        'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>'
-        '<sheet name="입찰공고" sheetId="1" r:id="rId1"/></sheets>'
-        '<definedNames><definedName name="_xlnm._FilterDatabase" localSheetId="0" hidden="1">\'입찰공고\'!$A$2:$%s$%d</definedName></definedNames>'
-        '</workbook>' % (_col(len(COLS) - 1), max(2, len(items) + 2)),
-        "xl/_rels/workbook.xml.rels": '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
-        '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>'
-        '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>'
-        '</Relationships>',
-        "xl/styles.xml": styles,
-        "xl/worksheets/sheet1.xml": sheet,
-    }
-    if links:
-        files["xl/worksheets/_rels/sheet1.xml.rels"] = sheet_rels
+        '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>'
+        '%s</Types>' % "".join(ctypes))
+    files["_rels/.rels"] = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="%s">'
+                            '<Relationship Id="rId1" Type="%s/officeDocument" Target="xl/workbook.xml"/></Relationships>' % (NS_PKG, NS_REL))
+    files["xl/workbook.xml"] = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="%s" xmlns:r="%s"><sheets>%s</sheets>%s</workbook>'
+                                % (NS_MAIN, NS_REL, "".join(wb_sheets), ("<definedNames>%s</definedNames>" % "".join(names)) if names else ""))
+    files["xl/_rels/workbook.xml.rels"] = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="%s">%s</Relationships>'
+                                           % (NS_PKG, "".join(wb_rels)))
+    files["xl/styles.xml"] = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="%s">'
+        '<fonts count="4"><font><sz val="10"/><name val="맑은 고딕"/></font><font><b/><sz val="10"/><name val="맑은 고딕"/></font>'
+        '<font><u/><sz val="10"/><color rgb="FF0563C1"/><name val="맑은 고딕"/></font><font><b/><sz val="11"/><name val="맑은 고딕"/></font></fonts>'
+        '<fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>'
+        '<fill><patternFill patternType="solid"><fgColor rgb="FFDDEBF7"/></patternFill></fill></fills>'
+        '<borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs>'
+        '<cellXfs count="5"><xf/><xf fontId="1" fillId="2" applyFont="1" applyFill="1"/><xf fontId="2" applyFont="1"/>'
+        '<xf numFmtId="3" applyNumberFormat="1"/><xf fontId="3" applyFont="1"/></cellXfs></styleSheet>' % NS_MAIN)
     path = _fs(path)
     tmp = path + b".tmp"
     with open(tmp, "wb") as fh, zipfile.ZipFile(fh, "w", zipfile.ZIP_DEFLATED) as z:  # zipfile 은 bytes 경로를 못 받음
@@ -329,24 +273,266 @@ def write_xlsx(path, title, items):
     os.replace(tmp, path)
 
 
+# ======================================================================= xlsx 읽기 (회원 목록)
+def _ref_col(ref):
+    n = 0
+    for ch in re.match(r"[A-Z]+", ref).group(0):
+        n = n * 26 + ord(ch) - 64
+    return n - 1
+
+
+def read_xlsx(path):
+    """첫 시트의 행 목록 [[문자열…]] — 엑셀·구글시트·LibreOffice 로 저장한 파일 (공유 문자열·인라인·숫자·수식 결과)"""
+    ns = {"m": NS_MAIN}
+    with open(_fs(path), "rb") as fh, zipfile.ZipFile(fh) as z:
+        names = set(z.namelist())
+        shared = []
+        if "xl/sharedStrings.xml" in names:
+            for si in ET.fromstring(z.read("xl/sharedStrings.xml")).findall("m:si", ns):
+                shared.append("".join(t.text or "" for t in si.iter("{%s}t" % NS_MAIN)))
+        target = "xl/worksheets/sheet1.xml"
+        try:  # 첫 시트의 실제 파일 찾기
+            wb = ET.fromstring(z.read("xl/workbook.xml"))
+            rid = wb.find("m:sheets/m:sheet", ns).get("{%s}id" % NS_REL)
+            for rel in ET.fromstring(z.read("xl/_rels/workbook.xml.rels")):
+                if rel.get("Id") == rid:
+                    t = rel.get("Target").lstrip("/")
+                    target = t if t.startswith("xl/") else "xl/" + t
+        except (KeyError, AttributeError, ET.ParseError):
+            pass
+        sheet = ET.fromstring(z.read(target))
+    rows = []
+    for row in sheet.iter("{%s}row" % NS_MAIN):
+        cells = {}
+        for c in row.findall("m:c", ns):
+            idx = _ref_col(c.get("r")) if c.get("r") else (max(cells) + 1 if cells else 0)
+            t, v = c.get("t"), c.find("m:v", ns)
+            if t == "s" and v is not None:
+                val = shared[int(v.text)] if v.text and int(v.text) < len(shared) else ""
+            elif t == "inlineStr":
+                val = "".join(x.text or "" for x in c.iter("{%s}t" % NS_MAIN))
+            elif v is not None and v.text is not None:
+                val = v.text
+                if t not in ("str", "e", "b") and re.fullmatch(r"-?\d+\.0+", val):
+                    val = val.split(".")[0]  # 1.0 → 1
+            else:
+                val = ""
+            cells[idx] = val.strip()
+        rows.append([cells.get(i, "") for i in range(max(cells) + 1)] if cells else [])
+    return rows
+
+
+# ======================================================================= 회원 목록
+def _members_db_path():
+    return os.path.join(data_dir(), "members.json")
+
+
+def _yes(v, default=True):
+    v = _norm(v)
+    if not v:
+        return default
+    return v not in ("n", "no", "x", "아니오", "아니요", "미사용", "중지", "0", "false")
+
+
+def _member(rec, row_no):
+    """엑셀 한 줄(dict) → 회원 조건. 잘못된 곳은 m['error']"""
+    errs = []
+    inc, exc = [], list(_words(rec.get("exclude")))
+    for w in _words(rec.get("include")):
+        if w[0] in "-!":
+            if len(w) > 1 and w[1:] not in exc:
+                exc.append(w[1:])
+        else:
+            inc.append(w)
+    m = {"row": row_no, "code": rec.get("code", ""), "name": rec.get("name", "").strip()[:60], "all": "*" in inc,
+         "include": [w for w in inc if w != "*"][:30], "exclude": exc[:30], "pre": _yes(rec.get("pre")),
+         "active": _yes(rec.get("active")), "memo": rec.get("memo", "")}
+    if not m["name"]:
+        errs.append("업체명이 없습니다")
+    if not m["include"] and not m["all"]:
+        errs.append("포함 단어가 없습니다 (전부 받으려면 *)")
+    kinds = _words(rec.get("kinds")) or list(DEFAULT_KINDS)
+    if "전체" in kinds:
+        kinds = list(KINDS)
+    bad = [k for k in kinds if k not in KINDS]
+    if bad:
+        errs.append("구분은 용역·물품·공사·전체 중에서: %s" % ", ".join(bad))
+    m["kinds"] = [k for k in KINDS if k in kinds]
+    try:
+        m["amount"] = parse_amount(rec.get("amount"))
+    except ValueError as e:
+        m["amount"] = None
+        errs.append(str(e))
+    if errs:
+        m["error"] = " / ".join(errs)
+    return m
+
+
+# ---- 예전 txt 조건 (members.xlsx 를 처음 만들 때 옮겨 오기용)
+_KV = {"회사": "name", "업체": "name", "업체명": "name", "회사명": "name", "포함": "include", "검색어": "include",
+       "키워드": "include", "제외": "exclude", "구분": "kinds", "금액": "amount"}
+_LINE_KV = re.compile(r"^\s*(%s)\s*[:：]\s*(.*)$" % "|".join(sorted(_KV, key=len, reverse=True)))
+
+
+def parse_legacy_txt(text):
+    out, cur = [], None
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        m = _LINE_KV.match(line)
+        if m:
+            key, val = _KV[m.group(1)], m.group(2).strip()
+            if key == "name":
+                if cur:
+                    out.append(cur)
+                cur = {"name": val}
+            else:
+                cur = cur or {"name": ""}
+                cur[key] = (cur.get(key, "") + ", " + val).strip(", ") if key in ("include", "exclude", "kinds") else val
+            continue
+        if cur:
+            out.append(cur)
+            cur = None
+        parts = line.split(None, 1)
+        if len(parts) == 2:
+            out.append({"name": parts[0], "include": ", ".join(_words(parts[1]))})
+    if cur:
+        out.append(cur)
+    return out
+
+
+def _legacy_rows(folder):
+    rows = []
+    try:
+        names = sorted(n for n in os.listdir(_fs(folder)) if n.lower().endswith(b".txt"))
+    except OSError:
+        return rows
+    for b in names:
+        p = os.path.join(_fs(folder), b)
+        try:
+            if os.path.isfile(p) and os.path.getsize(p) <= 65536:
+                with open(p, encoding="utf-8-sig", errors="replace") as f:
+                    rows += parse_legacy_txt(f.read())
+        except OSError:
+            continue
+    return rows
+
+
+def write_members(path, recs):
+    cols = [(c[1], c[2], "s") for c in MEMBER_COLS]
+    rows = [[r.get(c[0], "") for c in MEMBER_COLS] for r in recs]
+    write_xlsx(path, [{"name": "회원목록", "cols": cols, "rows": rows},
+                      {"name": "작성방법", "cols": [], "rows": [[g] for g in GUIDE], "filter": False}])
+
+
+def load_members(folder=None, assign=True):
+    """members.xlsx → (회원 목록, 경고). 회원코드가 빈 줄은 6자리 일련번호를 발급해 엑셀에 채워 넣음"""
+    folder = folder or FOLDER
+    path = os.path.join(folder, MEMBERS_FILE)
+    warns = []
+    if not os.path.isfile(_fs(path)):
+        recs = _legacy_rows(folder)
+        os.makedirs(_fs(folder), exist_ok=True)
+        write_members(path, recs)
+        warns.append("members.xlsx 를 새로 만들었습니다" + (" (예전 txt 조건 %d개를 옮김)" % len(recs) if recs else " (빈 양식)"))
+    try:
+        rows = read_xlsx(path)
+    except (OSError, KeyError, ValueError, zipfile.BadZipFile, ET.ParseError) as e:
+        raise RuntimeError("members.xlsx 를 읽을 수 없습니다: %s" % e)
+    if not rows:
+        return [], warns
+    # 1행 = 열 이름 → 어느 열이 무엇인지
+    colmap = {}
+    for i, h in enumerate(rows[0]):
+        for key, _, _, hints in MEMBER_COLS:
+            if key not in colmap and any(x in h for x in hints):
+                colmap[key] = i
+                break
+    if "name" not in colmap or "include" not in colmap:
+        raise RuntimeError("members.xlsx 1행에 '업체명'·'포함' 열이 있어야 합니다")
+    db = _jread(_members_db_path(), {"members": {}})
+    known = db.setdefault("members", {})
+    by_name = {}
+    for code, v in sorted(known.items()):
+        by_name.setdefault(_norm(v.get("name")), code)
+    def clean_code(v):
+        v = re.sub(r"\D", "", v or "")
+        return v.zfill(6) if v and len(v) <= 6 else v
+
+    # 엑셀에 적힌 코드를 먼저 모아 둠 → 새로 발급하는 번호가 아래 줄의 코드와 겹치지 않게
+    written = [int(c) for c in (clean_code(row[colmap["code"]]) if "code" in colmap and colmap["code"] < len(row) else ""
+                                for row in rows[1:]) if CODE_RE.match(c)]
+    recs, members, used, changed = [], [], set(), False
+    for n, row in enumerate(rows[1:], start=2):
+        rec = {k: (row[i] if i < len(row) else "") for k, i in colmap.items()}
+        if not any(rec.values()):
+            continue
+        code = clean_code(rec.get("code", ""))
+        m = _member(rec, n)
+        if code and not CODE_RE.match(code):
+            m["error"] = "회원코드는 숫자 6자리여야 합니다"
+        elif code in used:
+            m["error"] = "회원코드 %s 가 다른 줄과 겹칩니다" % code
+        elif not code and m["name"] and assign:
+            code = by_name.get(_norm(m["name"]))
+            if not code or code in used:
+                nums = [int(c) for c in known if CODE_RE.match(c)] + [int(c) for c in used] + written
+                code = "%06d" % (max(nums + [0]) + 1)
+            changed = True
+        if code and CODE_RE.match(code) and not m.get("error", "").startswith("회원코드"):
+            used.add(code)
+            m["code"] = code
+            rec["code"] = code
+            if known.get(code, {}).get("name") != m["name"]:
+                known[code] = dict(known.get(code, {}), name=m["name"],
+                                   created=known.get(code, {}).get("created") or datetime.date.today().isoformat())
+        recs.append(rec)
+        members.append(m)
+    if assign:
+        _jwrite(_members_db_path(), db)
+    if changed:
+        try:
+            write_members(path, recs)
+        except OSError:
+            warns.append("members.xlsx 에 회원코드를 채워 넣지 못했습니다(엑셀에서 열려 있음?) — 다음 실행 때 다시 시도")
+    return members, warns
+
+
+def member_names():
+    return {c: v.get("name", "") for c, v in _jread(_members_db_path(), {"members": {}}).get("members", {}).items()}
+
+
+# ======================================================================= 조건 비교
+def match(m, it, name_key):
+    """회원 조건에 맞으면 일치 단어 목록(전부 받기면 ['*']), 아니면 None"""
+    if it.get("_구분") not in m["kinds"]:
+        return None
+    name = _norm(it.get(name_key))
+    if any(_norm(w) in name for w in m["exclude"]):
+        return None
+    hits = ["*"] if m["all"] else [w for w in m["include"] if _norm(w) in name]
+    if not hits:
+        return None
+    if m.get("amount"):
+        lo, hi = m["amount"]
+        amt = item_amount(it)
+        if amt and ((lo is not None and amt < lo) or (hi is not None and amt > hi)):
+            return None  # 금액이 없는 공고는 놓치지 않게 포함
+    return hits
+
+
 # ======================================================================= 기간·상태·정리
 def _state_path():
     return os.path.join(data_dir(), "automate_state.json")
 
 
 def load_state():
-    try:
-        with open(_state_path(), encoding="utf-8") as f:
-            return json.load(f)
-    except (OSError, ValueError):
-        return {}
+    return _jread(_state_path(), {})
 
 
 def save_state(d):
-    tmp = _state_path() + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(d, f, ensure_ascii=False)
-    os.replace(tmp, _state_path())
+    _jwrite(_state_path(), d)
 
 
 def window(now, last=None):
@@ -364,7 +550,7 @@ def window(now, last=None):
 
 
 def move_old(folder, keep):
-    """folder 안의 날짜 파일(YYYYMMDD_*.xlsx/csv) 중 keep 이 아닌 것을 folder/backup/ 으로 옮김 → 옮긴 수"""
+    """folder 안의 날짜 파일 중 keep(이름 집합)에 없는 것을 folder/backup/ 으로 옮김 → 옮긴 수"""
     n = 0
     try:
         names = os.listdir(_fs(folder))
@@ -372,7 +558,7 @@ def move_old(folder, keep):
         return 0
     for b in names:
         name = b.decode("utf-8", "replace")
-        if name == keep or not FILE_RE.match(name) or not os.path.isfile(os.path.join(_fs(folder), b)):
+        if name in keep or not FILE_RE.match(name) or not os.path.isfile(os.path.join(_fs(folder), b)):
             continue
         dst = os.path.join(_fs(folder), _fs(BACKUP_DIR))
         os.makedirs(dst, exist_ok=True)
@@ -381,29 +567,28 @@ def move_old(folder, keep):
     return n
 
 
-def _save_raw(day, items, meta):
-    d = os.path.join(data_dir(), "bids")
+def _save_raw(sub, day, items, meta):
+    d = os.path.join(data_dir(), sub)
     os.makedirs(d, exist_ok=True)
-    tmp = os.path.join(d, day + ".json.tmp")
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(dict(meta, items=items), f, ensure_ascii=False)
-    os.replace(tmp, os.path.join(d, day + ".json"))
+    _jwrite(os.path.join(d, day + ".json"), dict(meta, items=items))
     for old in sorted(n for n in os.listdir(d) if n.endswith(".json"))[:-90]:  # 원본은 90일치만 보관
         os.remove(os.path.join(d, old))
 
 
-# ======================================================================= 실행
-def collect(kinds, bgn, end):
-    """구분별 전체 페이지 조회 → (공고 목록, 구분별 건수, 경고) / 실패 시 RuntimeError"""
+# ======================================================================= 수집
+def collect(pk, ops, kinds, bgn, end, key_fields):
+    """구분별 전체 페이지 조회 → (목록, 구분별 건수, 경고) / 실패 시 RuntimeError"""
     items, seen, counts, warns = [], set(), {}, []
     params = {"inqryDiv": "1", "inqryBgnDt": bgn, "inqryEndDt": end}
+    if PK_HOOK:
+        PK_HOOK(pk)
     for kind in kinds:
-        res = core.call_all(PK, KINDS[kind], params, 1, 999, True, None, None)
+        res = core.call_all(pk, ops[kind], params, 1, 999, True, None, None)
         if not res.get("ok"):
             raise RuntimeError("%s 조회 실패: %s" % (kind, core.mask(str(res.get("error") or "알 수 없는 오류"))))
         got = 0
         for it in res["items"]:
-            sig = (kind, it.get("bidNtceNo"), it.get("bidNtceOrd"))
+            sig = (kind,) + tuple(str(it.get(k)) for k in key_fields)
             if sig in seen:
                 continue
             seen.add(sig)
@@ -418,67 +603,111 @@ def collect(kinds, bgn, end):
     return items, counts, warns
 
 
-def run(folder=None, now=None, scheduled=False):
-    """전체 수집 → 업체별 xlsx → 지난 파일 backup. 결과 요약 dict"""
+def _rows(items, cols):
+    return [[it.get(k) for k, _, _, _ in cols] for it in items]
+
+
+def _xcols(cols):
+    return [(t, w, f) for _, t, w, f in cols]
+
+
+# ======================================================================= 실행
+def run(folder=None, now=None, scheduled=False, apis=None):
+    """전체 수집 → 회원별 xlsx(입찰공고·사전규격) → 지난 파일 backup. 결과 요약 dict
+    apis = 등록된 API 번호 목록 (사전규격이 없으면 건너뛰고 경고)"""
     folder = folder or FOLDER
     now = (now or datetime.datetime.now()).replace(second=0, microsecond=0)
     day = now.strftime("%Y%m%d")
-    presets = load_presets(folder)
-    if not presets:
-        return {"ok": False, "error": "bizone 폴더에 검색조건 txt 파일이 없습니다."}
-    good = [p for p in presets if not p.get("error")]
-    kinds = [k for k in KINDS if any(k in p["kinds"] for p in good)]
+    try:
+        members, warns = load_members(folder)
+    except (RuntimeError, OSError) as e:
+        return {"ok": False, "error": str(e)}
+    active = [m for m in members if m["active"]]
+    if not active:
+        return {"ok": False, "error": "members.xlsx 에 사용 중인 업체가 없습니다.", "warnings": warns}
+    good = [m for m in active if not m.get("error")]
+    kinds = [k for k in KINDS if any(k in m["kinds"] for m in good)]
+    pre_kinds = [k for k in KINDS if any(k in m["kinds"] and m["pre"] for m in good)]
+    if pre_kinds and apis is not None and PRE_PK not in apis:
+        warns.append("사전규격정보서비스(%s)가 API 목록에 없어 사전규격은 건너뜀" % PRE_PK)
+        pre_kinds = []
     st = load_state()
     # 오늘 이미 예약 실행이 됐으면 오늘 파일의 시작 시각을 그대로 (다시 돌려도 오늘 파일이 줄어들지 않게)
     start, end = window(now, st.get("start") if st.get("day") == day else st.get("last"))
     bgn_s, end_s = start.strftime("%Y%m%d%H%M"), end.strftime("%Y%m%d%H%M")
-    out = {"ok": True, "date": day, "period": [bgn_s, end_s], "kinds": {}, "warnings": [], "results": [], "moved": 0}
-    items = []
-    if kinds:
-        try:
-            items, out["kinds"], out["warnings"] = collect(kinds, bgn_s, end_s)
-        except RuntimeError as e:
-            return dict(out, ok=False, error=str(e))
-    items.sort(key=lambda it: (str(it.get("bidClseDt") or "9999"), str(it.get("bidNtceNo") or "")))
+    out = {"ok": True, "date": day, "period": [bgn_s, end_s], "kinds": {}, "preKinds": {}, "warnings": warns,
+           "results": [], "moved": 0}
+    bids, pres = [], []
+    try:
+        if kinds:
+            bids, out["kinds"], w = collect(PK, KINDS, kinds, bgn_s, end_s, ("bidNtceNo", "bidNtceOrd"))
+            warns += w
+        if pre_kinds:
+            pres, out["preKinds"], w = collect(PRE_PK, PRE_KINDS, pre_kinds, bgn_s, end_s, ("bfSpecRgstNo",))
+            warns += ["사전규격 " + x for x in w]
+    except RuntimeError as e:
+        return dict(out, ok=False, error=str(e))
+    bids.sort(key=lambda it: (str(it.get("bidClseDt") or "9999"), str(it.get("bidNtceNo") or "")))
+    pres.sort(key=lambda it: (str(it.get("opninRgstClseDt") or "9999"), str(it.get("bfSpecRgstNo") or "")))
     period = "%s ~ %s" % (start.strftime("%Y-%m-%d %H:%M"), end.strftime("%Y-%m-%d %H:%M"))
     try:
-        _save_raw(day, items, {"period": [bgn_s, end_s], "kinds": out["kinds"]})
+        _save_raw("bids", day, bids, {"period": [bgn_s, end_s], "kinds": out["kinds"]})
         all_dir = os.path.join(folder, ALL_DIR)
         os.makedirs(_fs(all_dir), exist_ok=True)
-        name = "%s_all.xlsx" % day
-        write_xlsx(os.path.join(all_dir, name), "입찰공고 전체 (%s) · 공고일시 %s · %d건" % ("·".join(kinds), period, len(items)), items)
-        out["moved"] += move_old(all_dir, name)
-        out["all"] = {"file": name, "count": len(items)}
+        keep = {"%s_all.xlsx" % day}
+        write_xlsx(os.path.join(all_dir, "%s_all.xlsx" % day), [{
+            "name": "입찰공고", "cols": _xcols(BID_COLS), "rows": _rows(bids, BID_COLS), "link_text": "공고 보기",
+            "title": "입찰공고 전체 (%s) · 공고일시 %s · %d건" % ("·".join(kinds), period, len(bids))}])
+        if pre_kinds:
+            _save_raw("prespec", day, pres, {"period": [bgn_s, end_s], "kinds": out["preKinds"]})
+            keep.add("%s_pre_all.xlsx" % day)
+            write_xlsx(os.path.join(all_dir, "%s_pre_all.xlsx" % day), [{
+                "name": "사전규격", "cols": _xcols(PRE_COLS), "rows": _rows(pres, PRE_COLS), "link_text": "규격서",
+                "title": "사전규격 전체 (%s) · 접수일시 %s · %d건" % ("·".join(pre_kinds), period, len(pres))}])
+        out["moved"] += move_old(all_dir, keep)
+        out["all"] = {"bid": len(bids), "pre": len(pres) if pre_kinds else None, "files": sorted(keep)}
     except OSError as e:
         return dict(out, ok=False, error="파일 저장 실패 (NAS 폴더 쓰기 권한 확인): %s" % e.strerror)
-    for p in presets:
-        r = {"company": p["company"], "file": p["file"]}
+    for m in active:
+        r = {"code": m.get("code", ""), "name": m["name"], "row": m["row"]}
         out["results"].append(r)
-        if p.get("error"):
-            r["error"] = p["error"]
+        if m.get("error"):
+            r["error"] = m["error"]
             continue
-        rows, per = [], {}
-        for it in items:
-            hits = match(p, it)
-            if hits is None:
-                continue
-            for h in hits:
-                per[h] = per.get(h, 0) + 1
-            rows.append(dict(it, _일치=", ".join(hits)))
-        cond = "포함 %s" % ("전부" if p["all"] else ", ".join(p["include"]))
-        if p["exclude"]:
-            cond += " / 제외 " + ", ".join(p["exclude"])
-        cond += " / " + "·".join(p["kinds"])
-        name = "%s_bid.xlsx" % day
+        if not m.get("code"):
+            r["error"] = "회원코드가 없습니다"
+            continue
+        code, cond = m["code"], "포함 %s" % ("전부" if m["all"] else ", ".join(m["include"]))
+        if m["exclude"]:
+            cond += " / 제외 " + ", ".join(m["exclude"])
+        cond += " / " + "·".join(m["kinds"])
+        cdir = os.path.join(folder, code)
+        keep = set()
         try:
-            cdir = os.path.join(folder, p["company"])
             os.makedirs(_fs(cdir), exist_ok=True)
-            write_xlsx(os.path.join(cdir, name), "%s 입찰공고 · 공고일시 %s · %s · %d건" % (p["company"], period, cond, len(rows)), rows)
-            out["moved"] += move_old(cdir, name)
+            for kind_key, src, cols, name_key, suffix, label, link in (
+                    ("bid", bids, BID_COLS, "bidNtceNm", "", "입찰공고", "공고 보기"),
+                    ("pre", pres, PRE_COLS, "prdctClsfcNoNm", "_pre", "사전규격", "규격서")):
+                if kind_key == "pre" and not (m["pre"] and pre_kinds):
+                    continue
+                rows, per = [], {}
+                for it in src:
+                    hits = match(m, it, name_key)
+                    if hits is None:
+                        continue
+                    for h in hits:
+                        per[h] = per.get(h, 0) + 1
+                    rows.append(dict(it, _일치=", ".join(hits)))
+                fname = "%s_%s%s.xlsx" % (day, code, suffix)
+                write_xlsx(os.path.join(cdir, fname), [{
+                    "name": label, "cols": _xcols(cols), "rows": _rows(rows, cols), "link_text": link,
+                    "title": "[%s] %s %s · %s %s · %s · %d건" % (code, m["name"], label, "공고일시" if kind_key == "bid" else "접수일시",
+                                                            period, cond, len(rows))}])
+                keep.add(fname)
+                r[kind_key] = {"file": fname, "count": len(rows), "perKeyword": per}
+            out["moved"] += move_old(cdir, keep)
         except OSError as e:
             r["error"] = "파일 저장 실패 (NAS 폴더 쓰기 권한 확인): %s" % e.strerror
-            continue
-        r.update(count=len(rows), name=name, perKeyword=per)
     if scheduled:
         save_state({"last": end_s, "start": bgn_s, "day": day})
     return out
@@ -486,17 +715,18 @@ def run(folder=None, now=None, scheduled=False):
 
 # ======================================================================= 결과 파일 (웹 다운로드용)
 def list_files(folder=None):
-    """업체별 현재(오늘) 파일과 backup 개수"""
+    """회원 폴더별 현재(오늘) 파일과 backup 개수"""
     folder = folder or FOLDER
+    names = member_names()
     out = []
     try:
-        names = sorted(os.listdir(_fs(folder)))
+        dirs = sorted(os.listdir(_fs(folder)))
     except OSError:
         return out
-    for b in names:
+    for b in dirs:
         c = b.decode("utf-8", "replace")
         d = os.path.join(_fs(folder), b)
-        if not os.path.isdir(d) or not (c == ALL_DIR or COMPANY_RE.match(c)) or c == BACKUP_DIR:
+        if not os.path.isdir(d) or not (c == ALL_DIR or CODE_RE.match(c)):
             continue
         files = []
         for f in sorted(os.listdir(d)):
@@ -507,19 +737,20 @@ def list_files(folder=None):
                               "mtime": datetime.datetime.fromtimestamp(st.st_mtime).strftime("%Y-%m-%d %H:%M")})
         bdir = os.path.join(d, _fs(BACKUP_DIR))
         nb = len([f for f in os.listdir(bdir) if FILE_RE.match(f.decode("utf-8", "replace"))]) if os.path.isdir(bdir) else 0
-        out.append({"company": c, "files": files, "backup": nb})
-    out.sort(key=lambda x: (x["company"] != ALL_DIR, x["company"]))
+        out.append({"code": c, "name": "전체 공고" if c == ALL_DIR else names.get(c, ""), "files": files, "backup": nb})
+    out.sort(key=lambda x: (x["code"] != ALL_DIR, x["code"]))
     return out
 
 
-def file_path(company, name, backup=False, folder=None):
-    """다운로드할 파일의 바이트 경로 (이름 검사 통과 + 실제 파일일 때만), 아니면 None"""
+def file_path(code, name, backup=False, folder=None):
+    """다운로드할 파일의 바이트 경로 (이름 검사 통과 + 실제 파일일 때만), 아니면 None. code='' 이면 members.xlsx"""
     folder = folder or FOLDER
-    if not (company == ALL_DIR or (COMPANY_RE.match(company or "") and company.strip(".") and company != BACKUP_DIR)):
+    if code == "" and name == MEMBERS_FILE and not backup:
+        p = os.path.join(_fs(folder), _fs(MEMBERS_FILE))
+        return p if os.path.isfile(p) else None
+    if not (code == ALL_DIR or CODE_RE.match(code or "")) or not FILE_RE.match(name or ""):
         return None
-    if not FILE_RE.match(name or ""):
-        return None
-    parts = [folder, company] + ([BACKUP_DIR] if backup else []) + [name]
+    parts = [folder, code] + ([BACKUP_DIR] if backup else []) + [name]
     p = os.path.join(*[_fs(x) for x in parts])
     return p if os.path.isfile(p) else None
 
@@ -548,19 +779,21 @@ def main(argv=None):
     data = os.environ.get("NARA_DATA") or os.path.join(here, "data")
     import nara_app  # data 폴더 지정 + core.call_api 를 사용량 카운트 버전으로 바꿈 (권한 내리기 전에 읽어 둠)
     _drop_root(data)
-    nara_app._CTX.pk, nara_app._CTX.user = PK, "scheduler"
+    nara_app._CTX.user = "scheduler"
     started = datetime.datetime.now()
     try:
-        if PK not in core.load_apis():
+        apis = core.load_apis()
+        if PK not in apis:
             res = {"ok": False, "error": "API %s not registered" % PK}
         else:
-            res = nara_app.bizone.run(scheduled=not args.no_state)
+            res = nara_app.bizone.run(scheduled=not args.no_state, apis=apis)
     except Exception as e:  # 예약 실행이라 어디서 죽었는지 로그로 남김
         res = {"ok": False, "error": "%s: %s" % (type(e).__name__, core.mask(str(e)))}
     line = {"at": started.strftime("%Y-%m-%d %H:%M:%S"), "sec": round((datetime.datetime.now() - started).total_seconds(), 1),
             "ok": res.get("ok"), "error": res.get("error", ""), "period": res.get("period"), "kinds": res.get("kinds"),
-            "moved": res.get("moved"), "warnings": res.get("warnings"),
-            "results": [{k: r.get(k) for k in ("company", "count", "error")} for r in res.get("results", [])]}
+            "preKinds": res.get("preKinds"), "moved": res.get("moved"), "warnings": res.get("warnings"),
+            "results": [{"code": r.get("code"), "bid": (r.get("bid") or {}).get("count"), "pre": (r.get("pre") or {}).get("count"),
+                         "error": r.get("error")} for r in res.get("results", [])]}
     try:
         with open(os.path.join(data, "automate.log"), "a", encoding="utf-8") as f:
             f.write(json.dumps(line, ensure_ascii=False) + "\n")

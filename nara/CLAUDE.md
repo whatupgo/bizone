@@ -84,26 +84,30 @@ python dev\seed.py --reset   # dev/data 초기화
 - 작업 흐름: 수정 → `dev\test.ps1` → 커밋 → `git push origin main` → `dev\deploy.ps1` → File Station 업로드 → `-Check` → `-Mark`
   → `git push origin <새 deploy 태그>`. `git push --tags`/`--all` 은 쓰지 말 것(의도치 않은 태그·브랜치 공개 방지)
 
-## bizone 자동화 (그날 입찰공고 전체 1회 수집 → 업체별 xlsx)
-- 업체 조건: `web/blog/bizone/*.txt` — 작성법은 `bizone/README.txt`. 한 줄 형식 `업체 단어, 단어 -제외단어` 또는
-  항목 형식(`회사:` `포함:` `제외:` `구분:` 용역/물품/공사/전체(기본 용역) `금액:` 5000만~10억)
-- 로직 `nara/bizone.py` `run()`:
+## bizone 자동화 (그날 입찰공고·사전규격 전체 1회 수집 → 회원별 xlsx)
+- 회원 조건: `web/blog/bizone/members.xlsx` 첫 시트 한 줄 = 한 업체. 열(1행 제목으로 인식):
+  회원코드 | 업체명 | 포함 | 제외 | 구분(용역/물품/공사/전체, 기본 용역) | 금액(5000만~10억) | 사전규격(Y/N) | 사용(Y/N) | 메모
+  둘째 시트 '작성방법'. 파일이 없으면 예전 `*.txt` 조건을 옮겨 새로 만듦(한 번만)
+- 회원코드: 비면 6자리 일련번호 발급(엑셀에 적힌 코드·`data/members.json` 최댓값+1, 같은 업체명은 기존 코드 재사용)
+  → 엑셀에 다시 써 넣음(`write_members`, 우리 양식으로 다시 씀 — 사용자가 추가한 다른 열·서식은 사라짐). 엑셀이 열려 있어 실패하면 경고만
+- 로직 `nara/bizone.py` `run(apis=…)`:
   1. 기간 = 지난 예약 실행 끝 ~ 지금 (`data/automate_state.json`, 처음이면 24시간, 최대 7일. 같은 날 재실행은 그날 시작 시각 유지)
-  2. 업체들이 원하는 구분만 PPSSrch02 오퍼레이션으로 전체 페이지 조회(키워드 없이) → API 호출 수는 업체 수와 무관
-     (2026-12-01 실측: 24시간 2,879건, 호출 5번, 12초)
-  3. 원본 `data/bids/YYYYMMDD.json`(90일 보관) + `bizone/_all/YYYYMMDD_all.xlsx`, 업체별 `bizone/<업체>/YYYYMMDD_bid.xlsx`
-     (공고명에서 포함/제외 비교, 대소문자·띄어쓰기 무시. 입찰마감 빠른 순. 공사 예산 bdgtAmt → 배정예산 열)
-  4. 각 폴더의 지난 날짜 파일(`^\d{8}_[a-z]+\.(xlsx|csv)$`) → `backup/` 이동
-- xlsx 는 표준 라이브러리(zipfile)로 직접 생성 (`write_xlsx`: 틀 고정·자동필터·링크·천단위)
+  2. 입찰공고(15129394 `getBidPblancListInfo*PPSSrch02`)·사전규격(15129437 `getPublicPrcureThngInfo*PPSSrch`)을
+     회원들이 원하는 구분만 전체 페이지 조회(키워드 없이) → API 호출 수는 회원 수와 무관. 사용량은 `PK_HOOK` 으로 API별 카운트
+     (2026-12-01 실측: 24시간 용역 1,238건 + 사전규격 용역 440건, 8초)
+  3. 원본 `data/bids|prespec/YYYYMMDD.json`(90일) + `bizone/_all/YYYYMMDD_all.xlsx`·`YYYYMMDD_pre_all.xlsx`
+     회원별 `bizone/<회원코드>/YYYYMMDD_<코드>.xlsx`(입찰공고, 입찰마감 순) · `YYYYMMDD_<코드>_pre.xlsx`(사전규격, 열 구성 다름, 의견마감 순)
+     비교: 공고명(사전규격은 품명 prdctClsfcNoNm)에서 포함/제외, 대소문자·띄어쓰기 무시. 공사 예산 bdgtAmt → 배정예산 열
+  4. 각 폴더의 지난 날짜 파일(`^\d{8}_[A-Za-z0-9_]+\.(xlsx|csv)$`) → `backup/` 이동
+- xlsx 쓰기·읽기 모두 표준 라이브러리(zipfile·ElementTree) — `write_xlsx`(여러 시트), `read_xlsx`(공유문자열·숫자·인라인)
 - 웹: 관리자 **⚙ 자동화**(POST `api/automate`, 상태 기록 안 함 = 미리 돌려보기) / **📁 자동화 결과**
-  (GET `api/automate/files`, `api/automate/file?c=업체&f=파일[&b=1]`). bizone 폴더는 blog wsgi.py 에서 **웹 차단**
+  (GET `api/automate/files`, `api/automate/file?c=회원코드&f=파일[&b=1]`, `c=&f=members.xlsx`). bizone 폴더는 blog wsgi.py 에서 **웹 차단**
 - 예약: `python3 nara/bizone.py [--no-state]` (`bizone.main`) — DSM 작업 스케줄러가 평일 20:00 실행, 상태 기록.
   root 로 돌면 data 폴더 주인 권한으로 내려 실행(root 소유 파일 방지). 사용량은 사용자 `scheduler`,
   결과는 `data/automate.log` 에 JSON 한 줄씩, 마지막 콘솔 출력은 `data/automate.out`. 실패 시 종료코드 1.
   작업 스케줄러 스크립트 원문은 `dev/LOCAL_NOTES.md`
 - 로컬: `python dev\bizone_export.py [--folder 경로]` (상태 기록 안 함, 사용량 카운트 안 됨, 실제 API 사용)
-- 결과 폴더는 git 에서 제외(`.gitignore` `/bizone/*/`). 업체 조건 txt 도 제외(고객 정보, `bizone/README.txt` 만 커밋)
-
+- git 제외: 결과 폴더·`members.xlsx`·txt (고객 정보). `bizone/README.txt` 만 커밋
 ## 알려진 사항 / 개선 후보
 - `nara_app.py` 의 `NARA_DATA` 환경변수 지원은 로컬 개발용으로 추가됨(2026-11-30). NAS 동작은 동일
 - `index.html` 연결 실패 메시지에 PC판 문구("server.py가 실행 중인지") 남아 있음

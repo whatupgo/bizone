@@ -121,7 +121,7 @@
       <label class="chk"><input type="checkbox" id="allPages"> 전체 페이지 이어서 가져오기 (최대 20페이지)</label>
       <div class="btns">
         <button class="primary" id="runBtn">조회 실행</button>
-        <button type="button" id="autoBtn" class="admin-only" hidden title="그날 입찰공고 전체를 받아 bizone 폴더의 업체별 조건(txt)으로 나눠 업체별 엑셀로 저장 (평일 20:00 자동 실행)">⚙ 자동화</button>
+        <button type="button" id="autoBtn" class="admin-only" hidden title="그날 입찰공고·사전규격 전체를 받아 회원목록(bizone/members.xlsx) 조건으로 나눠 회원코드별 엑셀로 저장 (평일 20:00 자동 실행)">⚙ 자동화</button>
         <button type="button" id="autoFilesBtn" class="admin-only" hidden title="업체별 오늘 결과 엑셀 내려받기">📁 자동화 결과</button>
       </div>
       <div class="hint" id="kwHint"></div>
@@ -463,37 +463,45 @@ $("#form").onsubmit = e => { e.preventDefault(); run(); };
 $("#resetBtn").onclick = () => { localStorage.removeItem("nara.form." + CUR_API.pk + "." + CUR_OP.id); buildForm(); };
 $("#periodQuick").onclick = e => { const v = e.target.dataset.p; if (v !== undefined) setPeriod(v); };
 $("#refreshSpec").onclick = () => loadSpecs(true);
+const fileUrl = (c, f, b) => `api/automate/file?c=${encodeURIComponent(c)}&f=${encodeURIComponent(f)}${b ? "&b=1" : ""}`;
+const fmtDt = s => s ? `${s.slice(0,4)}-${s.slice(4,6)}-${s.slice(6,8)} ${s.slice(8,10)}:${s.slice(10,12)}` : "";
+const kindsTxt = o => Object.entries(o || {}).map(([k, n]) => `${esc(k)} ${n.toLocaleString("ko-KR")}건`).join(" · ");
+const perTxt = p => Object.entries(p || {}).map(([k, n]) => `${esc(k === "*" ? "전부" : k)} ${n}`).join(" · ") || "해당 없음";
 $("#autoBtn").onclick = async () => {
-  if (!confirm("지난 예약 실행 이후 올라온 입찰공고 전체를 받아\n업체별 조건(bizone/*.txt)으로 나눠 오늘 날짜 엑셀로 저장합니다. 진행할까요?\n(지난 파일은 backup 폴더로 옮겨지고, 구분별로 API 호출 몇 건 사용)")) return;
+  if (!confirm("지난 예약 실행 이후 올라온 입찰공고·사전규격 전체를 받아\n회원목록(bizone/members.xlsx) 조건으로 나눠 회원코드별 오늘 날짜 엑셀로 저장합니다. 진행할까요?\n(지난 파일은 backup 폴더로 옮겨지고, 구분별로 API 호출 몇 건 사용)")) return;
   const btn = $("#autoBtn"); btn.disabled = true; btn.innerHTML = '<span class="spin" style="border-color:var(--brand);border-right-color:transparent"></span>자동화 중…';
-  $("#result").innerHTML = '<div class="empty"><div class="big">자동화 실행 중…</div>검색조건 파일을 읽고 회사별로 조회·저장하고 있어요.</div>';
+  $("#result").innerHTML = '<div class="empty"><div class="big">자동화 실행 중…</div>입찰공고·사전규격을 받아 회원별로 나누고 있어요.</div>';
   const t0 = performance.now();
   try {
     const r = await post("/api/automate");
     const sec = ((performance.now() - t0) / 1000).toFixed(1);
-    if (!r.ok) { $("#result").innerHTML = `<div class="err-box">${esc(r.error || "자동화 실패")}</div>`; return; }
-    const fmtDt = s => s ? `${s.slice(0,4)}-${s.slice(4,6)}-${s.slice(6,8)} ${s.slice(8,10)}:${s.slice(10,12)}` : "";
+    const warn = (r.warnings || []).map(w => `<div class="err-box" style="margin-top:8px">${esc(w)}</div>`).join("");
+    if (!r.ok) { $("#result").innerHTML = `<div class="err-box">${esc(r.error || "자동화 실패")}</div>${warn}`; return; }
+    const allLinks = ((r.all && r.all.files) || []).map(f => `<a href="${fileUrl("_all", f)}">${esc(f)}</a>`).join(" · ");
     $("#result").innerHTML = `<div class="card"><h2>자동화 결과 <span style="font-weight:400;font-size:12px">(${sec}초)</span></h2>
-      <div class="hint">공고일시 ${fmtDt(r.period[0])} ~ ${fmtDt(r.period[1])} · ${Object.entries(r.kinds).map(([k, n]) => `${esc(k)} ${n.toLocaleString("ko-KR")}건`).join(" · ") || "조회 없음"}
-      ${r.all ? ` · <a href="${fileUrl("_all", r.all.file)}">전체 엑셀</a>` : ""}${r.moved ? ` · 지난 파일 ${r.moved}개 backup 으로 이동` : ""}</div>
-      ${(r.warnings || []).map(w => `<div class="err-box" style="margin-top:8px">${esc(w)}</div>`).join("")}` +
+      <div class="hint">기간 ${fmtDt(r.period[0])} ~ ${fmtDt(r.period[1])}<br>입찰공고: ${kindsTxt(r.kinds) || "조회 없음"}
+      ${Object.keys(r.preKinds || {}).length ? `<br>사전규격: ${kindsTxt(r.preKinds)}` : ""}<br>전체: ${allLinks}
+      ${r.moved ? ` · 지난 파일 ${r.moved}개 backup 으로 이동` : ""}</div>${warn}` +
       r.results.map(x => x.error
-        ? `<div class="err-box" style="margin-top:8px"><b>${esc(x.company)}</b> (${esc(x.file)}): ${esc(x.error)}</div>`
-        : `<div style="margin-top:10px"><b>${esc(x.company)}</b> — ${x.count.toLocaleString("ko-KR")}건 → <a href="${fileUrl(x.company, x.name)}">${esc(x.name)}</a>
-           <div class="hint">${Object.entries(x.perKeyword).map(([k, n]) => `${esc(k === "*" ? "전부" : k)} ${n}`).join(" · ") || "해당 공고 없음"}</div></div>`).join("") + `</div>`;
+        ? `<div class="err-box" style="margin-top:8px"><b>${esc(x.code || "-")} ${esc(x.name)}</b> (members.xlsx ${x.row}행): ${esc(x.error)}</div>`
+        : `<div style="margin-top:10px"><b>${esc(x.code)}</b> ${esc(x.name)}
+           <div>입찰공고 ${x.bid.count.toLocaleString("ko-KR")}건 → <a href="${fileUrl(x.code, x.bid.file)}">${esc(x.bid.file)}</a>
+             <span class="hint">${perTxt(x.bid.perKeyword)}</span></div>
+           ${x.pre ? `<div>사전규격 ${x.pre.count.toLocaleString("ko-KR")}건 → <a href="${fileUrl(x.code, x.pre.file)}">${esc(x.pre.file)}</a>
+             <span class="hint">${perTxt(x.pre.perKeyword)}</span></div>` : ""}</div>`).join("") + `</div>`;
     loadUsage();
   } catch (e) {
     $("#result").innerHTML = `<div class="err-box">서버와 연결이 끊겼습니다: ${esc(String(e))}</div>`;
   } finally { btn.disabled = false; btn.textContent = "⚙ 자동화"; }
 };
-const fileUrl = (c, f, b) => `api/automate/file?c=${encodeURIComponent(c)}&f=${encodeURIComponent(f)}${b ? "&b=1" : ""}`;
 $("#autoFilesBtn").onclick = async () => {
   const r = await fetch("/api/automate/files").then(r => r.json());
   if (!r.ok) { $("#result").innerHTML = `<div class="err-box">${esc(r.error || "목록을 못 읽었습니다")}</div>`; return; }
-  const st = r.state && r.state.last ? `마지막 예약 실행: 공고일시 ~${esc(r.state.last.replace(/^(\d{4})(\d\d)(\d\d)(\d\d)(\d\d)$/, "$1-$2-$3 $4:$5"))}` : "아직 예약 실행 기록 없음";
-  $("#result").innerHTML = `<div class="card"><h2>자동화 결과 파일</h2><div class="hint">${st} · 평일 20:00 자동 실행 · 지난 파일은 각 폴더의 backup 에 보관</div>` +
-    (r.companies.length ? r.companies.map(c => `<div style="margin-top:10px"><b>${c.company === "_all" ? "전체 공고" : esc(c.company)}</b>
-      ${c.files.map(f => ` · <a href="${fileUrl(c.company, f.name)}">${esc(f.name)}</a> <span class="hint">(${(f.size / 1024).toFixed(0)}KB, ${esc(f.mtime)})</span>`).join("") || " · 오늘 파일 없음"}
+  const st = r.state && r.state.last ? `마지막 예약 실행: ~${esc(fmtDt(r.state.last))}` : "아직 예약 실행 기록 없음";
+  $("#result").innerHTML = `<div class="card"><h2>자동화 결과 파일</h2><div class="hint">${st} · 평일 20:00 자동 실행 · 지난 파일은 각 폴더의 backup 에 보관
+      ${r.hasMembersFile ? ` · <a href="${fileUrl("", "members.xlsx")}">회원목록(members.xlsx)</a>` : ""}</div>` +
+    (r.members.length ? r.members.map(c => `<div style="margin-top:10px"><b>${c.code === "_all" ? "" : esc(c.code) + " "}${esc(c.name)}</b>
+      ${c.files.map(f => ` · <a href="${fileUrl(c.code, f.name)}">${esc(f.name)}</a> <span class="hint">(${(f.size / 1024).toFixed(0)}KB, ${esc(f.mtime)})</span>`).join("") || " · 오늘 파일 없음"}
       ${c.backup ? `<span class="hint"> · backup ${c.backup}개</span>` : ""}</div>`).join("") : `<div class="empty">아직 결과가 없습니다.</div>`) + `</div>`;
 };
 $("#addBtn").onclick = async () => {
