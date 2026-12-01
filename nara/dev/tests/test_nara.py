@@ -421,7 +421,7 @@ class TestAutomate(Base):
         self.assertEqual((ms[0]["include"], ms[0]["exclude"]), (["정보화", "유지보수"], ["청소"]))
         rows = b.read_xlsx(os.path.join(self.dir, "members.xlsx"))
         self.assertEqual(rows[0], ["회원코드", "입력일자", "사업명", "사업자번호", "이름", "연락처", "이메일", "포함", "제외",
-                                   "구분", "금액", "사전규격", "사용", "메모"])
+                                   "구분", "금액", "사전규격", "사용", "해지여부", "해지일자", "메모"])
         self.assertEqual([r[0] for r in rows[1:]], ["000001", "000002"])      # 엑셀에 코드가 채워짐
         # 새 줄 추가(코드 비움) + 기존 업체 이름 같은 줄 → 기존 코드 재사용, 새 업체는 다음 번호
         self.members([{"code": "000001", "name": "bizone", "include": "정보화"},
@@ -577,7 +577,7 @@ class TestAutomate(Base):
             return json.load(f)[nara_app.today()]
 
 
-class TestSignup(Base):
+class SignupBase(Base):
     ORIGIN = {"Origin": "https://bizone.dscloud.biz"}
     BIZ1, BIZ2 = "123-45-67891", "1111111119"    # 검증번호가 맞는 가짜 사업자번호
 
@@ -601,6 +601,8 @@ class TestSignup(Base):
     def rows(self):
         return nara_app.bizone.member_rows(self.dir)
 
+
+class TestSignup(SignupBase):
     def test_preflight_and_origin(self):
         r = Client().req("OPTIONS", "/nara/api/signup", headers=self.ORIGIN)
         self.assertEqual(r["status"], 204)
@@ -666,6 +668,108 @@ class TestSignup(Base):
         self.assertEqual(Client().get("/nara/api/signups")["status"], 401)
         self.assertEqual([x["email"] for x in a.get("/nara/api/signups")["json"]["members"]], ["lee@x.com"])
         self.assertEqual(Client().get("/bizone/members.xlsx")["status"], 404)          # 웹으로 못 받음
+
+
+class TestCancelAdmin(SignupBase):
+    def cancel(self, body, ip="203.0.113.77"):
+        return Client(ip).post("/nara/api/cancel", body, headers=self.ORIGIN)
+
+    def test_cancel_request(self):
+        self.sign({})                                                         # 가나정보 123-45-67891 / 010-1234-5678
+        self.assertEqual(self.cancel({"bizno": "123-45-67890", "phone": "01012345678"})["status"], 400)
+        self.assertEqual(self.cancel({"bizno": self.BIZ1, "phone": "12"})["status"], 400)
+        r = self.cancel({"bizno": self.BIZ1, "phone": "010-9999-9999"})      # 번호 불일치
+        self.assertEqual(r["status"], 404)
+        self.assertEqual(self.cancel({"bizno": self.BIZ2, "phone": "01012345678"})["status"], 404)
+        r = self.cancel({"bizno": "1234567891", "phone": "010 1234 5678"})
+        self.assertEqual((r["status"], r["json"]["state"], r["json"]["no"]), (200, "requested", 1))
+        self.assertEqual(dict(r["headers"])["Access-Control-Allow-Origin"], "https://bizone.dscloud.biz")
+        self.assertEqual(self.cancel({"bizno": self.BIZ1, "phone": "01012345678"})["json"]["state"], "pending")
+        (c,) = nara_app.bizone.cancel_rows(self.dir)
+        self.assertEqual((c["no"], c["code"], c["name"], c["bizno"], c["status"], c["cancel_date"]),
+                         ("1", "000001", "가나정보", "123-45-67891", "대기", ""))
+        self.assertRegex(c["requested"], r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$")
+        self.assertEqual(Client().req("OPTIONS", "/nara/api/cancel", headers=self.ORIGIN)["status"], 204)
+        self.assertEqual(Client().post("/nara/api/cancel", {"bizno": self.BIZ1}, headers={"Origin": "https://x.example"})["status"], 403)
+
+    def test_admin_page_hidden(self):
+        a = self.admin()
+        u = self.user(a)
+        for c in (Client(), u):                                               # 비로그인·일반 사용자 → 없는 주소처럼
+            r = c.get("/nara/admin")
+            self.assertEqual(r["status"], 404)
+            self.assertNotIn(b"Bizone", r["body"])
+        self.assertEqual(u.get("/nara/api/admin/members")["status"], 403)
+        self.assertEqual(Client().get("/nara/api/admin/members")["status"], 401)
+        r = a.get("/nara/admin")
+        self.assertEqual(r["status"], 200)
+        self.assertIn("noindex", dict(r["headers"]).get("X-Robots-Tag", ""))
+        # 허용 IP 목록이 있으면 그 밖에서는 관리자도 404
+        with open(nara_app.ADMIN_IPS, "w", encoding="utf-8") as f:
+            f.write("192.168.0.0/24  # 집\n")
+        try:
+            self.assertEqual(a.get("/nara/admin")["status"], 404)              # 테스트 클라이언트 IP 127.0.0.1
+            self.assertEqual(a.get("/nara/api/admin/members")["status"], 404)
+            a.ip = "192.168.0.7"
+            self.assertEqual(a.get("/nara/admin")["status"], 200)
+        finally:
+            os.remove(nara_app.ADMIN_IPS)
+
+    def test_admin_edit_add_delete(self):
+        self.sign({})
+        a = self.admin()
+        r = a.get("/nara/api/admin/members")["json"]
+        self.assertEqual([m["code"] for m in r["members"]], ["000001"])
+        self.assertIn(["cancelled", "해지여부"], r["cols"])
+        f = {k: v for k, v in r["members"][0].items() if not k.startswith("_") and k != "code"}
+        f.update(include="보안, 관제", active="N", memo="전화 상담")
+        self.assertTrue(a.post("/nara/api/admin/members/save", {"code": "000001", "fields": f})["json"]["ok"])
+        bad = dict(f, include="")
+        self.assertEqual(a.post("/nara/api/admin/members/save", {"code": "000001", "fields": bad})["status"], 400)
+        r = a.post("/nara/api/admin/members/save", {"code": "", "fields": {"name": "직접추가", "include": "*", "kinds": "물품"}})
+        self.assertTrue(r["json"]["ok"])
+        rows = self.rows()
+        self.assertEqual([(x["code"], x["name"], x["include"], x["active"]) for x in rows],
+                         [("000001", "가나정보", "보안, 관제", "N"), ("000002", "직접추가", "*", "")])
+        self.assertTrue(rows[1]["joined"])
+        self.assertTrue(a.post("/nara/api/admin/members/delete", {"code": "000002"})["json"]["ok"])
+        self.assertEqual(a.post("/nara/api/admin/members/delete", {"code": "000002"})["status"], 404)
+        self.assertEqual([x["code"] for x in self.rows()], ["000001"])
+
+    def test_approve_and_reject(self):
+        self.sign({})
+        self.sign({"name": "다라건설", "bizno": self.BIZ2, "phone": "02-555-6666"})
+        self.cancel({"bizno": self.BIZ1, "phone": "01012345678"})
+        self.cancel({"bizno": self.BIZ2, "phone": "025556666"})
+        a = self.admin()
+        cs = a.get("/nara/api/admin/cancels")["json"]["cancels"]
+        self.assertEqual([(c["no"], c["status"]) for c in cs], [("2", "대기"), ("1", "대기")])
+        r = a.post("/nara/api/admin/cancels/approve", {"no": "1"})
+        self.assertTrue(r["json"]["ok"], r["json"])
+        self.assertEqual(a.post("/nara/api/admin/cancels/approve", {"no": "1"})["status"], 400)   # 두 번 처리 안 됨
+        self.assertTrue(a.post("/nara/api/admin/cancels/reject", {"no": "2", "memo": "본인 확인 안 됨"})["json"]["ok"])
+        c1, c2 = sorted(nara_app.bizone.cancel_rows(self.dir), key=lambda c: c["no"])
+        self.assertEqual((c1["status"], c1["handled_by"]), ("승인", "admin"))
+        self.assertRegex(c1["cancel_date"], r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$")
+        self.assertEqual((c2["status"], c2["cancel_date"], c2["memo"]), ("반려", "", "본인 확인 안 됨"))
+        m1, m2 = self.rows()
+        self.assertEqual((m1["cancelled"], m1["cancel_date"], m1["active"]), ("Y", c1["cancel_date"], "N"))
+        self.assertEqual((m2.get("cancelled", ""), m2["active"]), ("", "Y"))
+        head = nara_app.bizone.read_xlsx(os.path.join(self.dir, "members.xlsx"))[0]
+        self.assertIn("해지여부", head)
+        self.assertIn("해지일자", head)
+        ms = {m["code"]: m for m in nara_app.bizone.load_members(self.dir)[0]}
+        self.assertFalse(ms["000001"]["active"])                              # 자동 수집에서 빠짐
+        self.assertTrue(ms["000002"]["active"])
+        self.assertEqual(self.cancel({"bizno": self.BIZ1, "phone": "01012345678"})["json"]["state"], "cancelled")
+        # 해지 회원이 다시 신청 → 재가입 (해지여부 지움, 사용 Y)
+        self.assertTrue(self.sign({})["json"]["already"])
+        m1 = self.rows()[0]
+        self.assertEqual((m1["cancelled"], m1["cancel_date"], m1["active"]), ("", "", "Y"))
+        self.assertIn("재가입", m1["memo"])
+        # cancels.xlsx 다운로드는 관리자만
+        self.assertEqual(a.get("/nara/api/automate/file?c=&f=cancels.xlsx")["status"], 200)
+        self.assertEqual(Client().get("/bizone/cancels.xlsx")["status"], 404)
 
 
 class TestParse(unittest.TestCase):

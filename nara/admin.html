@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Bizone 관리자</title>
+<style>
+:root{--ink:#140F3D;--ink2:#2A2560;--muted:#6B6890;--line:#E6E4F2;--bg:#F6F5FC;--card:#fff;--brand:#4B3BFF;--soft:#EFEDFF;
+  --mint:#00A57A;--mintbg:#E5FBF4;--hot:#E5484D;--hotbg:#FFECEC;--amber:#B07600;--amberbg:#FFF4DE}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:"Pretendard Variable",Pretendard,"Malgun Gothic",system-ui,sans-serif;background:var(--bg);color:var(--ink);font-size:14px;line-height:1.5}
+button,input,select,textarea{font:inherit;color:inherit}
+header{background:var(--ink);color:#fff;display:flex;align-items:center;gap:16px;padding:0 24px;height:60px;position:sticky;top:0;z-index:5}
+header h1{font-size:18px;display:flex;align-items:center;gap:10px}
+header h1 b{background:var(--brand);border-radius:8px;width:28px;height:28px;display:grid;place-items:center;font-size:15px}
+header .lock{font-size:12px;color:#B9B5E8;background:rgba(255,255,255,.08);padding:4px 10px;border-radius:99px}
+header .sp{flex:1}
+header a,header button{color:#D8D5FF;text-decoration:none;background:none;border:0;cursor:pointer;font-size:13px}
+header a:hover,header button:hover{color:#fff}
+main{max-width:1400px;margin:0 auto;padding:24px}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px 20px}
+.stat span{color:var(--muted);font-size:13px;font-weight:600}
+.stat b{display:block;font-size:28px;letter-spacing:-.5px;margin-top:2px}
+.stat.warn b{color:var(--hot)}
+.tabs{display:flex;gap:6px;margin:24px 0 14px;border-bottom:1px solid var(--line)}
+.tab{border:0;background:none;padding:12px 16px;font-weight:700;color:var(--muted);cursor:pointer;border-bottom:3px solid transparent;margin-bottom:-1px;display:flex;gap:8px;align-items:center}
+.tab[aria-selected="true"]{color:var(--brand);border-bottom-color:var(--brand)}
+.badge{font-size:11.5px;font-weight:800;background:var(--hot);color:#fff;border-radius:99px;padding:1px 8px}
+.tools{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+.tools input[type=search]{flex:1;min-width:220px;height:40px;border:1.5px solid var(--line);border-radius:10px;padding:0 12px;background:#fff}
+.tools select{height:40px;border:1.5px solid var(--line);border-radius:10px;padding:0 10px;background:#fff}
+.btn{height:40px;padding:0 16px;border-radius:10px;border:1.5px solid var(--line);background:#fff;font-weight:700;cursor:pointer;white-space:nowrap;display:inline-flex;align-items:center;gap:6px;text-decoration:none;color:var(--ink)}
+.btn:hover{border-color:var(--brand);color:var(--brand)}
+.btn.primary{background:var(--brand);border-color:var(--brand);color:#fff}
+.btn.primary:hover{background:#3B2BEF;color:#fff}
+.btn.danger{color:var(--hot)}
+.btn.danger:hover{border-color:var(--hot)}
+.btn.sm{height:30px;padding:0 10px;font-size:12.5px;border-radius:8px}
+.btn.ok{background:var(--mint);border-color:var(--mint);color:#fff}
+.tablewrap{background:#fff;border:1px solid var(--line);border-radius:16px;overflow:auto;max-height:calc(100vh - 330px)}
+table{border-collapse:collapse;width:100%;min-width:1100px}
+th,td{padding:10px 12px;text-align:left;border-bottom:1px solid var(--line);vertical-align:top}
+th{position:sticky;top:0;background:#FAFAFE;font-size:12.5px;color:var(--muted);font-weight:700;white-space:nowrap;z-index:1}
+tbody tr{cursor:pointer}
+tbody tr:hover{background:#FAF9FF}
+td.nowrap{white-space:nowrap}
+td.kw{min-width:170px;max-width:280px;color:var(--ink2)}
+.pill{display:inline-block;font-size:11.5px;font-weight:800;padding:2px 9px;border-radius:99px;white-space:nowrap}
+.p-on{background:var(--mintbg);color:var(--mint)}
+.p-off{background:#EEEEF4;color:var(--muted)}
+.p-cancel{background:var(--hotbg);color:var(--hot)}
+.p-wait{background:var(--amberbg);color:var(--amber)}
+.p-err{background:var(--hotbg);color:var(--hot)}
+.empty{padding:48px;text-align:center;color:var(--muted)}
+.hint{color:var(--muted);font-size:12.5px;margin-top:10px}
+dialog{border:0;border-radius:20px;padding:0;width:min(760px,calc(100% - 24px));max-height:calc(100% - 24px);margin:auto;box-shadow:0 30px 80px rgba(20,15,61,.35)}
+dialog::backdrop{background:rgba(20,15,61,.5)}
+.dlg-h{padding:18px 22px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px}
+.dlg-h h2{font-size:17px;flex:1}
+.dlg-b{padding:18px 22px;display:grid;grid-template-columns:1fr 1fr;gap:12px 14px;overflow:auto}
+.dlg-b .wide{grid-column:1/-1}
+.dlg-b label{display:block;font-size:12.5px;font-weight:700;color:var(--ink2);margin-bottom:4px}
+.dlg-b input,.dlg-b select{width:100%;height:40px;border:1.5px solid var(--line);border-radius:10px;padding:0 10px;background:var(--bg)}
+.dlg-b input:focus,.dlg-b select:focus{outline:none;border-color:var(--brand);background:#fff}
+.dlg-b input[readonly]{color:var(--muted)}
+.dlg-f{padding:14px 22px;border-top:1px solid var(--line);display:flex;gap:8px;align-items:center}
+.dlg-f .sp{flex:1}
+.msg{min-height:20px;font-size:13px;font-weight:700}
+.msg.err{color:var(--hot)}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(120px);background:var(--ink);color:#fff;padding:12px 20px;border-radius:12px;font-weight:700;transition:transform .3s;z-index:20}
+.toast.show{transform:translateX(-50%) translateY(0)}
+@media (max-width:760px){.stats{grid-template-columns:1fr 1fr}.dlg-b{grid-template-columns:1fr}main{padding:14px}header .lock{display:none}}
+</style>
+</head>
+<body>
+<header>
+  <h1><b>B</b>Bizone 관리자</h1>
+  <span class="lock">🔒 비공개 · 관리자 전용</span>
+  <span class="sp"></span>
+  <span id="me" style="font-size:13px;color:#B9B5E8"></span>
+  <a href="./">조회기</a>
+  <button id="logout">로그아웃</button>
+</header>
+<main>
+  <section class="stats">
+    <div class="stat"><span>전체 회원</span><b id="sAll">-</b></div>
+    <div class="stat"><span>사용 중</span><b id="sOn">-</b></div>
+    <div class="stat"><span>해지</span><b id="sCancel">-</b></div>
+    <div class="stat warn"><span>해지 승인 대기</span><b id="sWait">-</b></div>
+  </section>
+
+  <div class="tabs" role="tablist">
+    <button class="tab" role="tab" aria-selected="true" data-tab="members">👥 회원 관리</button>
+    <button class="tab" role="tab" aria-selected="false" data-tab="cancels">🚪 해지 신청 <span class="badge" id="waitBadge" hidden>0</span></button>
+  </div>
+
+  <section id="pMembers">
+    <div class="tools">
+      <input type="search" id="q" placeholder="사업명·사업자번호·이름·연락처·이메일·포함 단어 검색">
+      <select id="filter">
+        <option value="">전체</option><option value="on">사용 중</option><option value="off">사용 안 함</option>
+        <option value="cancel">해지</option><option value="err">조건 오류</option>
+      </select>
+      <button class="btn primary" id="addBtn">＋ 회원 추가</button>
+      <a class="btn" href="api/automate/file?c=&amp;f=members.xlsx">⬇ members.xlsx</a>
+    </div>
+    <div class="tablewrap"><table><thead id="mHead"></thead><tbody id="mBody"></tbody></table></div>
+    <p class="hint">줄을 누르면 고칠 수 있어요. 저장하면 bizone/members.xlsx 에 바로 반영되고, 평일 20시 자동 수집에 쓰입니다. 회원코드는 자동 발급·변경 불가.</p>
+  </section>
+
+  <section id="pCancels" hidden>
+    <div class="tools">
+      <select id="cFilter"><option value="대기">대기</option><option value="">전체</option><option value="승인">승인</option><option value="반려">반려</option></select>
+      <span class="sp" style="flex:1"></span>
+      <a class="btn" href="api/automate/file?c=&amp;f=cancels.xlsx">⬇ cancels.xlsx</a>
+    </div>
+    <div class="tablewrap"><table><thead><tr><th>접수번호</th><th>해지신청일시</th><th>회원코드</th><th>사업명</th><th>사업자번호</th><th>이름</th><th>연락처</th><th>이메일</th><th>상태</th><th>해지일자</th><th>처리자</th><th>메모</th><th></th></tr></thead><tbody id="cBody"></tbody></table></div>
+    <p class="hint">승인하면 cancels.xlsx 에 해지일자가 기록되고, members.xlsx 의 그 회원 줄에 해지여부 Y·해지일자·사용 N 이 들어가 자동 수집에서 빠집니다.</p>
+  </section>
+</main>
+
+<dialog id="dlg">
+  <form method="dialog" id="mForm">
+    <div class="dlg-h"><h2 id="dlgTitle">회원 정보</h2><span id="dlgState"></span></div>
+    <div class="dlg-b" id="dlgBody"></div>
+    <div class="dlg-f">
+      <button type="button" class="btn danger" id="delBtn">삭제</button>
+      <span class="msg" id="dlgMsg"></span>
+      <span class="sp"></span>
+      <button type="button" class="btn" id="cancelBtn">닫기</button>
+      <button type="submit" class="btn primary" id="saveBtn">저장</button>
+    </div>
+  </form>
+</dialog>
+<div class="toast" id="toast"></div>
+
+<script>
+"use strict";
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const get = u => fetch(u, {cache:"no-store"}).then(r => r.json());
+const post = (u, o) => fetch(u, {method:"POST", headers:{"Content-Type":"application/json","X-Requested-With":"nara"}, body:JSON.stringify(o || {})}).then(r => r.json());
+const yes = v => /^(y|yes|o|1|true|예|사용)$/i.test(String(v || "").trim());
+let COLS = [], MEMBERS = [], CANCELS = [], CUR = null;
+
+function toast(t){ const el = $("#toast"); el.textContent = t; el.classList.add("show"); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove("show"), 2200); }
+function state(m){
+  if (yes(m.cancelled)) return ["cancel", '<span class="pill p-cancel">해지</span>'];
+  if (m._error) return ["err", '<span class="pill p-err" title="' + esc(m._error) + '">조건 오류</span>'];
+  if (m._active) return ["on", '<span class="pill p-on">사용 중</span>'];
+  return ["off", '<span class="pill p-off">사용 안 함</span>'];
+}
+
+/* ---------- 회원 ---------- */
+const SHOW = [["code","코드"],["joined","입력일자"],["name","사업명"],["bizno","사업자번호"],["person","이름"],["phone","연락처"],
+  ["email","이메일"],["include","포함"],["exclude","제외"],["kinds","구분"],["pre","사전규격"]];
+async function loadMembers(){
+  const r = await get("api/admin/members");
+  if (!r.ok) { $("#mBody").innerHTML = `<tr><td class="empty" colspan="12">${esc(r.error || "불러오지 못했습니다")}</td></tr>`; return; }
+  COLS = r.cols; MEMBERS = r.members;
+  $("#mHead").innerHTML = "<tr>" + SHOW.map(c => `<th>${c[1]}</th>`).join("") + "<th>상태</th></tr>";
+  renderMembers(); stats();
+}
+function renderMembers(){
+  const q = $("#q").value.trim().toLowerCase().replace(/-/g, ""), f = $("#filter").value;
+  const rows = MEMBERS.filter(m => (!f || state(m)[0] === f) &&
+    (!q || ["name","bizno","person","phone","email","include","code"].some(k => String(m[k] || "").toLowerCase().replace(/-/g, "").includes(q))));
+  $("#mBody").innerHTML = rows.length ? rows.map(m => `<tr data-code="${esc(m.code)}">` +
+    SHOW.map(c => `<td class="${c[0] === "include" || c[0] === "exclude" ? "kw" : "nowrap"}">${esc(m[c[0]])}</td>`).join("") +
+    `<td class="nowrap">${state(m)[1]}</td></tr>`).join("")
+    : `<tr><td class="empty" colspan="12">${MEMBERS.length ? "조건에 맞는 회원이 없습니다." : "아직 회원이 없습니다."}</td></tr>`;
+}
+function field(k, label, v){
+  const wide = ["include","exclude","memo","email"].includes(k) ? " wide" : "";
+  const sel = (opts) => `<select name="${k}">${opts.map(o => `<option value="${o[0]}"${String(v || "") === o[0] ? " selected" : ""}>${o[1]}</option>`).join("")}</select>`;
+  let input;
+  if (k === "pre" || k === "active") input = sel([["Y","Y (예)"],["N","N (아니오)"]]);
+  else if (k === "cancelled") input = sel([["","아니오"],["Y","Y (해지)"]]);
+  else input = `<input name="${k}" value="${esc(v)}"${k === "code" ? " readonly" : ""} autocomplete="off">`;
+  if ((k === "pre" || k === "active") && !v) input = input.replace('value="Y"', 'value="Y" selected');
+  return `<div class="${wide.trim()}"><label>${esc(label)}</label>${input}</div>`;
+}
+function openMember(m){
+  CUR = m;
+  $("#dlgTitle").textContent = m ? `${m.name || "(이름 없음)"} — ${m.code || "코드 미발급"}` : "회원 추가";
+  $("#dlgState").innerHTML = m ? state(m)[1] : "";
+  $("#dlgBody").innerHTML = COLS.map(c => field(c[0], c[1], m ? m[c[0]] : (c[0] === "kinds" ? "용역" : ""))).join("") +
+    (m && m._error ? `<div class="wide msg err">⚠ ${esc(m._error)}</div>` : "");
+  $("#delBtn").hidden = !m; $("#dlgMsg").textContent = ""; $("#dlgMsg").className = "msg";
+  $("#dlg").showModal();
+}
+$("#mBody").onclick = e => { const tr = e.target.closest("tr[data-code]"); if (tr) openMember(MEMBERS.find(m => m.code === tr.dataset.code)); };
+$("#addBtn").onclick = () => openMember(null);
+$("#cancelBtn").onclick = () => $("#dlg").close();
+$("#q").oninput = renderMembers; $("#filter").onchange = renderMembers;
+$("#mForm").onsubmit = async e => {
+  e.preventDefault();
+  const fields = {}; new FormData($("#mForm")).forEach((v, k) => { if (k !== "code") fields[k] = v; });
+  $("#saveBtn").disabled = true;
+  const r = await post("api/admin/members/save", {code: CUR ? CUR.code : "", fields});
+  $("#saveBtn").disabled = false;
+  if (!r.ok) { $("#dlgMsg").textContent = r.error || "저장하지 못했습니다"; $("#dlgMsg").className = "msg err"; return; }
+  $("#dlg").close(); toast("저장했습니다"); loadMembers();
+};
+$("#delBtn").onclick = async () => {
+  if (!CUR || !confirm(`${CUR.name} (${CUR.code}) 회원을 members.xlsx 에서 삭제할까요?\n되돌릴 수 없습니다. 해지 처리만 하려면 '해지여부'를 Y 로 저장하세요.`)) return;
+  const r = await post("api/admin/members/delete", {code: CUR.code});
+  if (!r.ok) { alert(r.error); return; }
+  $("#dlg").close(); toast("삭제했습니다"); loadMembers();
+};
+
+/* ---------- 해지 신청 ---------- */
+async function loadCancels(){
+  const r = await get("api/admin/cancels");
+  if (!r.ok) { $("#cBody").innerHTML = `<tr><td class="empty" colspan="13">${esc(r.error || "불러오지 못했습니다")}</td></tr>`; return; }
+  CANCELS = r.cancels; renderCancels(); stats();
+}
+function renderCancels(){
+  const f = $("#cFilter").value, rows = CANCELS.filter(c => !f || c.status === f);
+  const pill = s => `<span class="pill ${s === "대기" ? "p-wait" : s === "승인" ? "p-cancel" : "p-off"}">${esc(s === "승인" ? "승인(해지)" : s)}</span>`;
+  $("#cBody").innerHTML = rows.length ? rows.map(c => `<tr style="cursor:default">
+    <td class="nowrap">${esc(c.no)}</td><td class="nowrap">${esc(c.requested)}</td><td class="nowrap">${esc(c.code)}</td><td class="nowrap">${esc(c.name)}</td>
+    <td class="nowrap">${esc(c.bizno)}</td><td class="nowrap">${esc(c.person)}</td><td class="nowrap">${esc(c.phone)}</td><td class="nowrap">${esc(c.email)}</td>
+    <td>${pill(c.status)}</td><td class="nowrap">${esc(c.cancel_date)}</td><td class="nowrap">${esc(c.handled_by)}</td><td class="kw">${esc(c.memo)}</td>
+    <td class="nowrap">${c.status === "대기" ? `<button class="btn sm ok" data-ok="${esc(c.no)}">승인</button> <button class="btn sm danger" data-no="${esc(c.no)}">반려</button>` : ""}</td></tr>`).join("")
+    : `<tr><td class="empty" colspan="13">${f === "대기" ? "승인을 기다리는 해지 신청이 없습니다." : "해지 신청이 없습니다."}</td></tr>`;
+}
+$("#cFilter").onchange = renderCancels;
+$("#cBody").onclick = async e => {
+  const ok = e.target.dataset.ok, no = e.target.dataset.no;
+  if (ok) {
+    const c = CANCELS.find(x => x.no === ok);
+    if (!confirm(`${c.name} (${c.bizno}) 해지를 승인할까요?\n\n· cancels.xlsx 에 해지일자 기록\n· members.xlsx 해지여부 Y, 사용 N`)) return;
+    const r = await post("api/admin/cancels/approve", {no: ok});
+    if (!r.ok) { alert(r.error); return; }
+    toast(r.warning || "해지 승인했습니다"); loadCancels(); loadMembers();
+  } else if (no) {
+    const memo = prompt("반려 사유(선택)를 입력하세요", "");
+    if (memo === null) return;
+    const r = await post("api/admin/cancels/reject", {no, memo});
+    if (!r.ok) { alert(r.error); return; }
+    toast("반려했습니다"); loadCancels();
+  }
+};
+
+/* ---------- 공통 ---------- */
+function stats(){
+  $("#sAll").textContent = MEMBERS.length;
+  $("#sOn").textContent = MEMBERS.filter(m => state(m)[0] === "on").length;
+  $("#sCancel").textContent = MEMBERS.filter(m => yes(m.cancelled)).length;
+  const w = CANCELS.filter(c => c.status === "대기").length;
+  $("#sWait").textContent = w; $("#waitBadge").textContent = w; $("#waitBadge").hidden = !w;
+}
+document.querySelectorAll(".tab").forEach(t => t.onclick = () => {
+  document.querySelectorAll(".tab").forEach(x => x.setAttribute("aria-selected", x === t));
+  $("#pMembers").hidden = t.dataset.tab !== "members"; $("#pCancels").hidden = t.dataset.tab !== "cancels";
+});
+$("#logout").onclick = async () => { await post("api/logout"); location.href = "login"; };
+get("api/me").then(r => { $("#me").textContent = r.user ? "👤 " + r.user : ""; });
+loadMembers(); loadCancels();
+</script>
+</body>
+</html>

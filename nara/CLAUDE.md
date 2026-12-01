@@ -118,7 +118,18 @@ python dev\seed.py --reset   # dev/data 초기화
   같은 사업자번호면 그 줄을 고침(입력일자·코드·사용·메모 유지). 최대 3,000줄 (**개인정보 — git·웹 공개 금지**)
 - members.xlsx 열: 회원코드|입력일자|사업명|사업자번호|이름|연락처|이메일|포함|제외|구분|금액|사전규격|사용|메모
   (예전 '업체명' 제목도 사업명으로 읽음. 쓰기는 `write_members` 가 우리 양식으로 다시 씀)
-- 관리자: `GET api/signups` (members.xlsx 줄, 입력일자 최신순) · 화면 버튼 **✉ 회원 신청**
+- members.xlsx 에 **해지여부·해지일자** 열 추가(사용 뒤). 해지여부 Y 면 `_member` 가 active=False → 자동 수집 제외.
+  해지한 회원이 같은 사업자번호로 다시 신청하면 재가입(해지여부·해지일자 지움, 사용 Y, 메모에 기록)
+- **해지신청** `api/signup` 과 같은 CORS 규칙의 `api/cancel` {bizno, phone}: 회원목록에 사업자번호+연락처가 함께 맞을 때만
+  `bizone/cancels.xlsx`(`CANCEL_COLS`: 접수번호|해지신청일시|회원코드|사업명|사업자번호|이름|연락처|이메일|상태|해지일자|처리자|메모)에
+  상태 '대기'로 추가. 불일치 404, 이미 대기·이미 해지면 state 로 알려 줌. 신청과 같은 IP 제한(`rate_ok`)
+- **관리자 페이지** `/nara/admin` (`admin.html`, STATIC 아님): 관리자 세션 + `data/admin_ips.txt`(있을 때만, IP/대역 한 줄씩)
+  아니면 **404 '없는 주소입니다'** (존재 자체를 숨김), `X-Robots-Tag: noindex`. 공개 홈페이지엔 링크 없음, 조회기 관리자 버튼 **👥 회원 관리**
+  API `api/admin/*`(관리자 구역): `GET members`(load_members 로 코드 발급 후 줄 + _error/_active), `POST members/save {code, fields}`
+  (code '' = 추가, `check_member` 로 조건 검증), `POST members/delete {code}`, `GET cancels`, `POST cancels/approve|reject {no, memo}`
+  — 승인: cancels 상태 승인·해지일자·처리자, members 해당 사업자번호 줄 해지여부 Y·해지일자·사용 N
+- `api/automate/file?c=&f=cancels.xlsx` 도 관리자 다운로드 허용 (`bizone.file_path`)
+- 예전 `GET api/signups` (members.xlsx 줄) 는 남아 있음
 - 홈페이지 로컬 미리보기(launch `bizone-home`, 8792)는 로컬 nara 서버(8770)로 보냄 → 둘 다 띄워서 시험.
   로컬 서버(dev/serve.py)는 `NARA_PRESETS=dev/data/bizone` 이라 blog/bizone 의 실제 members.xlsx 를 안 건드림
 

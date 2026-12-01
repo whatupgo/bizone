@@ -292,12 +292,13 @@ def fail(start_response, msg, status="200 OK", **kw):
     return reply(start_response, dict({"ok": False, "error": msg}, **kw), status)
 
 
-def page(start_response, name):
+def page(start_response, name, extra=None):
     with open(os.path.join(HERE, name), "rb") as f:
         body = f.read()
     start_response("200 OK", [("Content-Type", "text/html; charset=utf-8"), ("Content-Length", str(len(body))),
                               ("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline'; "
-                               "style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'")] + SEC)
+                               "style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'")]
+                   + SEC + (extra or []))
     return [body]
 
 
@@ -344,6 +345,143 @@ def _word_list(s, n_words=30, n_len=30):
     return ", ".join(out[:n_words])
 
 
+TOO_MANY = ("429 Too Many Requests", {"ok": False, "error": "요청이 많습니다. 잠시 후 다시 시도해 주세요."})
+
+
+def rate_ok(ip):
+    """홈페이지 신청·해지신청 공통: IP당 10분 5회. locked() 안에서 부를 것"""
+    now = time.time()
+    rate = {k: [t for t in ts if now - t < SIGNUP_RATE_SEC] for k, ts in jread(SIGNUP_RATE, {}).items()}
+    rate = {k: ts for k, ts in rate.items() if ts}
+    mine = rate.get(ip, [])
+    if len(mine) >= SIGNUP_RATE_N:
+        return False
+    rate[ip] = mine + [now]
+    jwrite(SIGNUP_RATE, rate)
+    return True
+
+
+def add_cancel(r):
+    """(HTTP 상태, 응답) — 홈페이지 해지신청: 사업자번호+연락처가 회원목록과 맞으면 cancels.xlsx 에 '대기'로 추가"""
+    b = r.body if isinstance(r.body, dict) else {}
+    if str(b.get("company_url", "") or "").strip():
+        return "200 OK", {"ok": True}
+    bizno, phone = re.sub(r"\D", "", r.s("bizno")), re.sub(r"\D", "", r.s("phone"))
+    if not valid_bizno(bizno):
+        return "400 Bad Request", {"ok": False, "error": "사업자등록번호 10자리를 다시 확인해 주세요."}
+    if not re.fullmatch(r"0\d{8,10}", phone):
+        return "400 Bad Request", {"ok": False, "error": "전화번호를 다시 확인해 주세요."}
+    with locked():
+        if not rate_ok(r.ip):
+            return TOO_MANY
+        member = next((m for m in bizone.member_rows() if re.sub(r"\D", "", m.get("bizno", "")) == bizno
+                       and re.sub(r"\D", "", m.get("phone", "")) == phone), None)
+        if not member:
+            return "404 Not Found", {"ok": False, "error": "일치하는 가입 정보가 없어요. 신청 때 입력한 사업자등록번호와 전화번호를 확인해 주세요."}
+        if bizone._yes(member.get("cancelled"), False):
+            return "200 OK", {"ok": True, "state": "cancelled", "message": "이미 해지된 회원입니다."}
+        rows = bizone.cancel_rows()
+        bz = member.get("bizno", "")
+        if any(c.get("bizno") == bz and c.get("status") == "대기" for c in rows):
+            return "200 OK", {"ok": True, "state": "pending", "message": "이미 해지 신청이 접수돼 있어요. 처리되면 연락드릴게요."}
+        no = max([int(c["no"]) for c in rows if str(c.get("no", "")).isdigit()] + [0]) + 1
+        rows.append({"no": str(no), "requested": now_str(), "code": member.get("code", ""), "name": member.get("name", ""),
+                     "bizno": bz, "person": member.get("person", ""), "phone": member.get("phone", ""),
+                     "email": member.get("email", ""), "status": "대기"})
+        bizone.write_cancels(rows)
+    return "200 OK", {"ok": True, "state": "requested", "no": no}
+
+
+# ----------------------------------------------------------------------- 관리자 페이지 (회원·해지)
+ADMIN_IPS = os.path.join(DATA, "admin_ips.txt")    # 있으면 이 IP/대역에서만 관리자 페이지 허용 (한 줄에 하나, 예: 192.168.0.0/24)
+MEMBER_EDIT_KEYS = [c[0] for c in bizone.MEMBER_COLS if c[0] != "code"]
+
+
+def admin_ip_ok(ip):
+    try:
+        with open(ADMIN_IPS, encoding="utf-8") as f:
+            nets = [x.split("#")[0].strip() for x in f if x.split("#")[0].strip()]
+    except OSError:
+        return True
+    try:
+        a = ipaddress.ip_address(ip)
+        return any(a in ipaddress.ip_network(n, strict=False) for n in nets)
+    except ValueError:
+        return False
+
+
+def admin_api(r, a, me):
+    """api/admin/* — 관리자 로그인 + (admin_ips.txt 가 있으면) 허용 IP. (상태, 응답)"""
+    if a == "members" and r.method == "GET":
+        with locked():
+            ms = {m.get("code"): m for m in bizone.load_members()[0]} if bizone.member_rows() else {}
+            rows = bizone.member_rows()
+        for row in rows:
+            m = ms.get(row.get("code"), {})
+            row["_error"] = m.get("error", "")
+            row["_active"] = bool(m.get("active"))
+        return "200 OK", {"ok": True, "members": rows, "cols": [[c[0], c[1]] for c in bizone.MEMBER_COLS]}
+    if a == "cancels" and r.method == "GET":
+        rows = bizone.cancel_rows()
+        rows.sort(key=lambda c: (c.get("status") != "대기", -(int(c["no"]) if str(c.get("no", "")).isdigit() else 0)))
+        return "200 OK", {"ok": True, "cancels": rows}
+    if r.method != "POST":
+        return "404 Not Found", {"ok": False, "error": "없는 기능입니다."}
+    if a == "members/save":
+        code = r.s("code")
+        f = r.body.get("fields") if isinstance(r.body.get("fields"), dict) else {}
+        vals = {k: _clean(f.get(k, ""), 600) for k in MEMBER_EDIT_KEYS}
+        err = bizone.check_member(vals)
+        if err:
+            return "400 Bad Request", {"ok": False, "error": err}
+        with locked():
+            rows = bizone.member_rows()
+            if code:
+                row = next((x for x in rows if x.get("code") == code), None)
+                if not row:
+                    return "404 Not Found", {"ok": False, "error": "없는 회원입니다(다른 곳에서 바뀌었을 수 있음). 새로고침하세요."}
+                row.update(vals)
+            else:
+                vals["joined"] = vals.get("joined") or now_str()
+                rows.append(vals)
+            bizone.save_member_rows(rows)
+        return "200 OK", {"ok": True}
+    if a == "members/delete":
+        code = r.s("code")
+        with locked():
+            rows = bizone.member_rows()
+            left = [x for x in rows if x.get("code") != code]
+            if not code or len(left) == len(rows):
+                return "404 Not Found", {"ok": False, "error": "없는 회원입니다."}
+            bizone.save_member_rows(left)
+        return "200 OK", {"ok": True}
+    if a in ("cancels/approve", "cancels/reject"):
+        no = r.s("no")
+        with locked():
+            rows = bizone.cancel_rows()
+            c = next((x for x in rows if x.get("no") == no), None)
+            if not c:
+                return "404 Not Found", {"ok": False, "error": "없는 해지 신청입니다."}
+            if c.get("status") != "대기":
+                return "400 Bad Request", {"ok": False, "error": "이미 처리된 신청입니다 (%s)." % c.get("status")}
+            stamp = now_str()
+            c.update(status="승인" if a.endswith("approve") else "반려", handled_by=me["name"],
+                     memo=_clean(r.body.get("memo", ""), 200) or c.get("memo", ""))
+            warn = ""
+            if a.endswith("approve"):
+                c["cancel_date"] = stamp
+                members = bizone.member_rows()
+                m = next((x for x in members if re.sub(r"\D", "", x.get("bizno", "")) == re.sub(r"\D", "", c.get("bizno", ""))), None)
+                if m:
+                    m.update(cancelled="Y", cancel_date=stamp, active="N")
+                    bizone.save_member_rows(members)
+                else:
+                    warn = "회원목록에서 이 사업자번호를 찾지 못해 해지 파일만 승인 처리했습니다."
+            bizone.write_cancels(rows)
+        return "200 OK", {"ok": True, "warning": warn}
+    return "404 Not Found", {"ok": False, "error": "없는 기능입니다."}
+
+
 def add_signup(r):
     """(HTTP 상태, 응답) — 홈페이지 신청 한 건 → bizone/members.xlsx. 같은 사업자번호는 그 줄을 고침"""
     b = r.body if isinstance(r.body, dict) else {}
@@ -374,15 +512,9 @@ def add_signup(r):
         return bad("공고 구분(용역·물품·공사)을 하나 이상 선택해 주세요.")
     if b.get("consent") is not True:
         return bad("개인정보 수집·이용에 동의해 주세요.")
-    now = time.time()
     with locked():
-        rate = {ip: [t for t in ts if now - t < SIGNUP_RATE_SEC] for ip, ts in jread(SIGNUP_RATE, {}).items()}
-        rate = {ip: ts for ip, ts in rate.items() if ts}
-        mine = rate.get(r.ip, [])
-        if len(mine) >= SIGNUP_RATE_N:
-            return "429 Too Many Requests", {"ok": False, "error": "요청이 많습니다. 잠시 후 다시 시도해 주세요."}
-        rate[r.ip] = mine + [now]
-        jwrite(SIGNUP_RATE, rate)
+        if not rate_ok(r.ip):
+            return TOO_MANY
         if len(bizone.member_rows()) >= SIGNUP_MAX:
             return "503 Service Unavailable", {"ok": False, "error": "접수가 잠시 중단됐습니다. 나중에 다시 시도해 주세요."}
         code, updated = bizone.add_member({
@@ -414,6 +546,11 @@ def _route(r, sr):
         return [b""]
     if r.method == "GET" and p in STATIC:
         return page(sr, STATIC[p])
+    if p in ("admin", "admin/"):                    # 관리자 페이지: 관리자 로그인 + 허용 IP 가 아니면 없는 주소처럼 404
+        me = session_user(r.cookies.get(COOKIE, ""))
+        if r.method != "GET" or not me or not me["admin"] or not admin_ip_ok(r.ip):
+            return fail(sr, "없는 주소입니다.", "404 Not Found")
+        return page(sr, "admin.html", [("X-Robots-Tag", "noindex, nofollow")])
     if p == "healthz":
         return reply(sr, {"ok": True, "python": sys.version.split()[0], "writable": os.access(DATA, os.W_OK),
                           "needSetup": not users()})
@@ -421,8 +558,8 @@ def _route(r, sr):
         return fail(sr, "없는 주소입니다.", "404 Not Found")
     a = p[4:]
 
-    # ---------- Bizone 홈페이지(다른 도메인)의 사전 신청 — CORS 허용 출처만
-    if a == "signup":
+    # ---------- Bizone 홈페이지(다른 도메인)의 서비스 신청·해지신청 — CORS 허용 출처만
+    if a in ("signup", "cancel"):
         cors = signup_cors(r)
         if r.env.get("HTTP_ORIGIN", "") not in SIGNUP_ORIGINS:
             return reply(sr, {"ok": False, "error": "허용되지 않은 요청입니다."}, "403 Forbidden", cors)
@@ -431,7 +568,7 @@ def _route(r, sr):
             return [b""]
         if r.method != "POST" or r.env.get("HTTP_X_REQUESTED_WITH") != "nara":
             return reply(sr, {"ok": False, "error": "잘못된 요청입니다."}, "403 Forbidden", cors)
-        status, obj = add_signup(r)
+        status, obj = add_signup(r) if a == "signup" else add_cancel(r)
         return reply(sr, obj, status, cors)
 
     if r.method == "POST" and r.env.get("HTTP_X_REQUESTED_WITH") != "nara":
@@ -519,6 +656,11 @@ def _route(r, sr):
     # ---------- 관리자 전용
     if not me["admin"]:
         return fail(sr, "관리자만 할 수 있습니다.", "403 Forbidden")
+    if a.startswith("admin/"):                     # 관리자 페이지 API (회원·해지)
+        if not admin_ip_ok(r.ip):
+            return fail(sr, "없는 주소입니다.", "404 Not Found")
+        status, obj = admin_api(r, a[6:], me)
+        return reply(sr, obj, status)
     if a == "users":
         return reply(sr, {"users": [{"name": n, "admin": bool(v.get("admin")), "created": v.get("created", "")}
                                     for n, v in sorted(users().items())]})

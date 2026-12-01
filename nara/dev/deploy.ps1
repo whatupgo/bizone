@@ -24,7 +24,8 @@ if ($Check) {
     $ProgressPreference = 'SilentlyContinue'
     $h = Invoke-RestMethod "$SITE/nara/healthz" -TimeoutSec 20
     "healthz: ok=$($h.ok) python=$($h.python) writable=$($h.writable) needSetup=$($h.needSetup)"
-    foreach ($f in Get-DeployFiles | Where-Object { $_.Rel -like '*.html' }) {
+    # admin.html 은 관리자 로그인 때만 /nara/admin 으로 나가서 밖에서 비교 불가 → 제외
+    foreach ($f in Get-DeployFiles | Where-Object { $_.Rel -like '*.html' -and $_.Rel -ne 'nara/admin.html' }) {
         $url = "$SITE/" + ($f.Rel -replace '^nara/index\.html$', 'nara/index.html')
         try {
             $r = Invoke-WebRequest -UseBasicParsing $url -TimeoutSec 20

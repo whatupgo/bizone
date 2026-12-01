@@ -123,7 +123,7 @@
         <button class="primary" id="runBtn">조회 실행</button>
         <button type="button" id="autoBtn" class="admin-only" hidden title="그날 입찰공고·사전규격 전체를 받아 회원목록(bizone/members.xlsx) 조건으로 나눠 회원코드별 엑셀로 저장 (평일 20:00 자동 실행)">⚙ 자동화</button>
         <button type="button" id="autoFilesBtn" class="admin-only" hidden title="업체별 오늘 결과 엑셀 내려받기">📁 자동화 결과</button>
-        <button type="button" id="signupsBtn" class="admin-only" hidden title="bizone.dscloud.biz 홈페이지 신청 (members.xlsx)">✉ 회원 신청</button>
+        <button type="button" id="signupsBtn" class="admin-only" hidden title="회원 관리·해지 승인 (관리자 페이지)">👥 회원 관리</button>
       </div>
       <div class="hint" id="kwHint"></div>
     </div>
@@ -517,7 +517,7 @@ async function showSignups(){
       rows.map(x => `<tr>${cols.map(c => `<td>${esc(x[c[0]])}</td>`).join("")}</tr>`).join("") + `</tbody></table></div>`
       : `<div class="empty">아직 신청이 없습니다.</div>`) + `</div>`;
 }
-$("#signupsBtn").onclick = showSignups;
+$("#signupsBtn").onclick = () => { location.href = "admin"; };
 $("#addBtn").onclick = async () => {
   const pk = $("#addPk").value.trim(); if (!pk) return;
   const r = await fetch("/api/add", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({pk})}).then(r => r.json());

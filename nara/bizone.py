@@ -70,7 +70,20 @@ MEMBER_COLS = [("code", "회원코드", 10, ("코드",)), ("joined", "입력일�
                ("phone", "연락처", 15, ("연락", "전화", "휴대")), ("email", "이메일", 26, ("메일",)),
                ("include", "포함", 40, ("포함", "검색어", "키워드")), ("exclude", "제외", 24, ("제외",)),
                ("kinds", "구분", 12, ("구분",)), ("amount", "금액", 14, ("금액",)), ("pre", "사전규격", 9, ("사전",)),
-               ("active", "사용", 6, ("사용",)), ("memo", "메모", 30, ("메모", "비고"))]
+               ("active", "사용", 6, ("사용",)), ("cancelled", "해지여부", 9, ("해지여부",)),
+               ("cancel_date", "해지일자", 17, ("해지일",)), ("memo", "메모", 30, ("메모", "비고"))]
+# 해지 신청 목록 (bizone/cancels.xlsx) — 홈페이지 해지신청 → 관리자 승인
+CANCELS_FILE = "cancels.xlsx"
+CANCEL_COLS = [("no", "접수번호", 9), ("requested", "해지신청일시", 17), ("code", "회원코드", 10), ("name", "사업명", 22),
+               ("bizno", "사업자번호", 14), ("person", "이름", 10), ("phone", "연락처", 15), ("email", "이메일", 26),
+               ("status", "상태", 8), ("cancel_date", "해지일자", 17), ("handled_by", "처리자", 10), ("memo", "메모", 30)]
+CANCEL_GUIDE = [
+    "해지 신청 목록 — bizone.dscloud.biz 홈페이지 '해지신청'(사업자번호+연락처가 회원목록과 일치할 때만 접수)",
+    "",
+    "상태: 대기 → 관리자 페이지에서 승인(해지) 또는 반려",
+    "해지일자: 승인한 날짜·시각. 승인하면 members.xlsx 의 그 회원 줄에 해지여부 Y·해지일자·사용 N 이 들어갑니다.",
+    "이 파일은 관리자 페이지가 관리합니다. 직접 고칠 때는 1행 제목을 바꾸지 마세요.",
+]
 GUIDE = [
     "회원 목록 작성 방법 — 첫 시트(회원목록)에 업체 한 줄씩",
     "",
@@ -81,6 +94,7 @@ GUIDE = [
     "입력일자: 홈페이지 신청 때 자동 기록 (직접 넣을 때는 비워 두거나 날짜 입력)",
     "사업명: 자유롭게 (한글 가능). 같은 사업명이면 같은 회원코드를 다시 씁니다.",
     "사업자번호·이름·연락처·이메일: 연락용 정보 (조회 조건에는 쓰이지 않음)",
+    "해지여부·해지일자: 관리자 페이지에서 해지 승인하면 자동으로 Y·날짜가 들어감. 해지여부 Y 이면 사용과 관계없이 건너뜀",
     "포함: 공고명(사전규격은 품명)에 들어갈 단어, 쉼표로 구분. 하나라도 있으면 포함. * 이면 전부",
     "제외: 공고명에 있으면 빼는 단어, 쉼표로 구분 (선택)",
     "구분: 용역 / 물품 / 공사 / 전체 — 쉼표로 여러 개 (선택, 기본 용역)",
@@ -353,7 +367,7 @@ def _member(rec, row_no):
             inc.append(w)
     m = {"row": row_no, "code": rec.get("code", ""), "name": rec.get("name", "").strip()[:60], "all": "*" in inc,
          "include": [w for w in inc if w != "*"][:30], "exclude": exc[:30], "pre": _yes(rec.get("pre")),
-         "active": _yes(rec.get("active")), "memo": rec.get("memo", "")}
+         "active": _yes(rec.get("active")) and not _yes(rec.get("cancelled"), False), "memo": rec.get("memo", "")}
     if not m["name"]:
         errs.append("업체명이 없습니다")
     if not m["include"] and not m["all"]:
@@ -476,6 +490,10 @@ def add_member(data, folder=None):
     for r in recs:
         if key and _digits(r.get("bizno")) == key:
             r.update({k: v for k, v in data.items() if k not in ("joined", "code")})
+            if _yes(r.get("cancelled"), False):     # 해지한 회원이 다시 신청 → 재가입
+                r.update(cancelled="", cancel_date="", active="Y",
+                         memo=("%s 재가입(전 해지일 %s)" % (data.get("joined", "")[:10], r.get("cancel_date", "")) +
+                               (" / " + r["memo"] if r.get("memo") else ""))[:200])
             updated = True
             break
     else:
@@ -484,6 +502,45 @@ def add_member(data, folder=None):
     load_members(folder)                           # 회원코드 발급 → 엑셀에 채워 넣음
     code = next((r.get("code", "") for r in member_rows(folder) if key and _digits(r.get("bizno")) == key), "")
     return code, updated
+
+
+def save_member_rows(recs, folder=None):
+    """관리자 페이지에서 고친 줄 목록 저장 → 회원코드 발급까지. 돌려줌: 회원 목록(_member 결과, error 포함)"""
+    folder = folder or FOLDER
+    os.makedirs(_fs(folder), exist_ok=True)
+    write_members(os.path.join(folder, MEMBERS_FILE), recs)
+    return load_members(folder)[0]
+
+
+def check_member(rec):
+    """한 줄이 자동화 조건으로 올바른지 — 오류 문구 또는 ''"""
+    return _member(rec, 0).get("error", "")
+
+
+# ---- 해지 신청 (cancels.xlsx)
+def cancel_rows(folder=None):
+    path = os.path.join(folder or FOLDER, CANCELS_FILE)
+    if not os.path.isfile(_fs(path)):
+        return []
+    rows = read_xlsx(path)
+    if not rows:
+        return []
+    idx = {h: i for i, h in enumerate(rows[0])}
+    out = []
+    for row in rows[1:]:
+        rec = {k: (row[idx[t]] if t in idx and idx[t] < len(row) else "") for k, t, _ in CANCEL_COLS}
+        if any(rec.values()):
+            out.append(rec)
+    return out
+
+
+def write_cancels(recs, folder=None):
+    folder = folder or FOLDER
+    os.makedirs(_fs(folder), exist_ok=True)
+    write_xlsx(os.path.join(folder, CANCELS_FILE),
+               [{"name": "해지신청", "cols": [(t, w, "s") for _, t, w in CANCEL_COLS],
+                 "rows": [[r.get(k, "") for k, _, _ in CANCEL_COLS] for r in recs]},
+                {"name": "안내", "cols": [], "rows": [[g] for g in CANCEL_GUIDE], "filter": False}])
 
 
 def load_members(folder=None, assign=True):
@@ -797,8 +854,8 @@ def list_files(folder=None):
 def file_path(code, name, backup=False, folder=None):
     """다운로드할 파일의 바이트 경로 (이름 검사 통과 + 실제 파일일 때만), 아니면 None. code='' 이면 members.xlsx"""
     folder = folder or FOLDER
-    if code == "" and name == MEMBERS_FILE and not backup:
-        p = os.path.join(_fs(folder), _fs(MEMBERS_FILE))
+    if code == "" and name in (MEMBERS_FILE, CANCELS_FILE) and not backup:
+        p = os.path.join(_fs(folder), _fs(name))
         return p if os.path.isfile(p) else None
     if not (code == ALL_DIR or CODE_RE.match(code or "")) or not FILE_RE.match(name or ""):
         return None
