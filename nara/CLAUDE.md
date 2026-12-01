@@ -65,7 +65,9 @@ python dev\seed.py --reset   # dev/data 초기화
 - **DSM 주소·업로드 방법·NAS 경로 등 운영 세부는 `dev/LOCAL_NOTES.md`** (git 제외 — 이 저장소는 GitHub 공개)
   File Station → web › blog › nara 에 덮어쓰기 업로드 (Claude in Chrome 으로는 FileStation.Upload API)
 - **업로드 금지**: `nara/data/`(운영 계정·키를 덮어씀), `nara/dev/`, `__pycache__/`, `.git/`, `.gitignore`
-- `.py` 변경: 2026-11-30 업로드 때는 uWSGI가 3초 뒤 스스로 재시작함(healthz uptime 으로 확인). 반영 안 되면 Web Station 에서 웹 서비스 재시작. html 은 즉시 반영
+- `.py` 변경: 업로드하면 uWSGI가 몇 초 뒤 스스로 재시작(blog `/api/health` uptime 으로 확인). html 은 즉시 반영.
+  **여러 .py 를 연달아 올리면 첫 파일에서 재시작이 시작돼 뒤 파일(예: wsgi.py)이 옛 내용으로 남을 수 있음**
+  (2026-12-01 실제 발생) → 마지막에 바뀐 동작을 직접 확인하고, 안 바뀌었으면 그 .py 를 한 번 더 올리면 됨
 - NAS 쪽 `data/` 는 http 사용자 쓰기 권한 필요 (`healthz` 의 `writable`)
 
 ## 버전 관리 (git)
