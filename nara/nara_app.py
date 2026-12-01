@@ -20,7 +20,7 @@ import sys
 import threading
 import time
 from contextlib import contextmanager
-from urllib.parse import parse_qsl
+from urllib.parse import parse_qsl, quote
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DATA = os.environ.get("NARA_DATA") or os.path.join(HERE, "data")  # 로컬 개발: dev/serve.py 가 dev/data 로 지정
@@ -409,16 +409,28 @@ def _route(r, sr):
     if a == "users":
         return reply(sr, {"users": [{"name": n, "admin": bool(v.get("admin")), "created": v.get("created", "")}
                                     for n, v in sorted(users().items())]})
+    if a == "automate/files":                      # 업체별 오늘 결과 파일 목록
+        return reply(sr, {"ok": True, "companies": bizone.list_files(), "state": bizone.load_state()})
+    if a == "automate/file":                       # 결과 파일 내려받기 (bizone 폴더는 웹 공개 안 함)
+        c, f = r.qs.get("c", ""), r.qs.get("f", "")
+        path = bizone.file_path(c, f, r.qs.get("b") == "1")
+        if not path:
+            return fail(sr, "파일이 없습니다.", "404 Not Found")
+        with open(path, "rb") as fh:
+            body = fh.read()
+        ctype = ("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" if f.endswith(".xlsx")
+                 else "text/csv; charset=utf-8")
+        dl = "%s_%s" % ("전체" if c == bizone.ALL_DIR else c, f)
+        sr("200 OK", [("Content-Type", ctype), ("Content-Length", str(len(body))),
+                      ("Content-Disposition", "attachment; filename=\"%s\"; filename*=UTF-8''%s" % (f, quote(dl)))] + SEC)
+        return [body]
     if r.method != "POST":
         return fail(sr, "없는 기능입니다.", "404 Not Found")
-    if a == "automate":                            # bizone/*.txt 검색조건 → 입찰공고 조회 → bizone/<회사명>/ CSV
+    if a == "automate":                            # 그날 입찰공고 전체 수집 → 업체별 xlsx (bizone.run)
         _CTX.pk, _CTX.user = bizone.PK, me["name"]
         if bizone.PK not in core.load_apis():
             return fail(sr, "입찰공고정보서비스(%s)가 API 목록에 없습니다." % bizone.PK)
-        res = bizone.run()
-        if not res:
-            return fail(sr, "bizone 폴더에 검색조건 txt 파일이 없습니다.")
-        return reply(sr, {"ok": True, "results": res})
+        return reply(sr, bizone.run())
     if a == "users/add":
         err = add_user(r.s("username"), str(r.body.get("password", "")), bool(r.body.get("admin")))
         return reply(sr, {"ok": not err, "error": err})

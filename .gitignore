@@ -9,4 +9,7 @@ __pycache__/
 *.tmp
 .lock
 /bizone/*/
+# 업체별 검색조건(고객 정보) - 공개 저장소에 올리지 않음. 작성법 README.txt 만
+/bizone/*.txt
+!/bizone/README.txt
 /nara/dev/LOCAL_NOTES.md

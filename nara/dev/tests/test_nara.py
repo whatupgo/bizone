@@ -7,6 +7,7 @@
 blog/wsgi.py → nara_app.handle() 를 실제 WSGI 요청처럼 불러서 확인한다.
 매 테스트마다 임시 폴더를 데이터 폴더로 쓰므로 운영·개발 데이터에 영향 없음.
 """
+import html
 import io
 import json
 import os
@@ -352,41 +353,142 @@ class TestAutomate(Base):
     def test_no_presets(self):
         self.assertFalse(self.admin().post("/nara/api/automate")["json"]["ok"])
 
-    def test_run_saves_csv_per_company(self):
-        import csv
-        self.write("bizone.txt", "bizone 정보화, 유지보수 ISMP\n# 주석\n../bad 정보화\n")
-        r1 = {"bidNtceNo": "R1", "bidNtceOrd": "000", "bidNtceNm": "=위험한 공고명",
-              "bidNtceDtlUrl": "https://www.g2b.go.kr/x?a=1&b=2"}
-        items = {
-            "정보화": [r1],
-            "유지보수": [{"bidNtceNo": "R2", "bidNtceOrd": "000", "bidNtceNm": "유지보수 용역"}, dict(r1)],  # 겹침 → 1건
-            "ISMP": [],
+    def fake_by_op(self, by_op):
+        """오퍼레이션별 공고 목록을 돌려주는 가짜 data.go.kr"""
+        calls = []
+
+        def f(base, op, params, key, page, rows):
+            calls.append({"op": op, "params": dict(params), "page": page})
+            items = by_op.get(op, [])
+            return {"ok": True, "url": "x", "status": 200, "resultCode": "00", "resultMsg": "OK",
+                    "totalCount": len(items), "pageNo": page, "numOfRows": rows, "items": items}
+        f.calls = calls
+        return f
+
+    def read_xlsx(self, path):
+        import zipfile
+        import re as _re
+        with zipfile.ZipFile(path) as z:
+            sheet = z.read("xl/worksheets/sheet1.xml").decode("utf-8")
+            rels = z.read("xl/worksheets/_rels/sheet1.xml.rels").decode("utf-8") if \
+                "xl/worksheets/_rels/sheet1.xml.rels" in z.namelist() else ""
+            for n in ("[Content_Types].xml", "xl/workbook.xml", "xl/styles.xml"):
+                z.read(n)
+        rows = []
+        for row in _re.findall(r"<row [^>]*>(.*?)</row>", sheet):
+            rows.append([html.unescape(v) for v in _re.findall(r"<t[^>]*>(.*?)</t>|<v>(.*?)</v>", row) for v in v if v])
+        return rows, rels
+
+    def bids(self):
+        return {
+            "getBidPblancListInfoServcPPSSrch02": [
+                {"bidNtceNo": "S1", "bidNtceOrd": "000", "bidNtceNm": "<정보화> 전략계획(ISP) 수립", "asignBdgtAmt": "300000000",
+                 "bidClseDt": "2026-12-10 10:00", "bidNtceDtlUrl": "https://www.g2b.go.kr/x?a=1&b=2"},
+                {"bidNtceNo": "S2", "bidNtceOrd": "000", "bidNtceNm": "청사 시설 유지 보수 및 청소 용역", "asignBdgtAmt": "50000000",
+                 "bidClseDt": "2026-12-05 10:00"},
+                {"bidNtceNo": "S3", "bidNtceOrd": "000", "bidNtceNm": "홈페이지 유지보수", "presmptPrce": "20000000",
+                 "bidClseDt": "2026-12-07 10:00"},
+                {"bidNtceNo": "S3", "bidNtceOrd": "000", "bidNtceNm": "홈페이지 유지보수", "presmptPrce": "20000000",
+                 "bidClseDt": "2026-12-07 10:00"},  # 같은 공고 두 번 → 1건
+            ],
+            "getBidPblancListInfoThngPPSSrch02": [
+                {"bidNtceNo": "T1", "bidNtceOrd": "000", "bidNtceNm": "서버 유지보수 부품 구매", "presmptPrce": "9000000"}],
         }
-        fake = fake_api(items)
-        with mock.patch.object(nara_app, "_orig_call_api", fake):
-            r = self.admin().post("/nara/api/automate")["json"]
-        self.assertTrue(r["ok"], r)
-        ok, bad = r["results"]
-        self.assertEqual(bad["company"], "../bad")
+
+    def test_parse_presets(self):
+        ps = nara_app.bizone.parse_presets(
+            "bizone 정보화, 유지보수 ISMP -청소 !경비\n# 주석\n../bad 정보화\n"
+            "회사: acme\n포함: *\n제외: 청소\n구분: 물품, 용역\n금액: 1억~10억\n"
+            "회사: x1\n포함: a\n구분: 우주\n금액: 많이\n", "t.txt")
+        self.assertEqual([p["company"] for p in ps], ["bizone", "../bad", "acme", "x1"])
+        b, bad, acme, x1 = ps
+        self.assertEqual((b["include"], b["exclude"], b["kinds"]), (["정보화", "유지보수", "ISMP"], ["청소", "경비"], ["용역"]))
         self.assertIn("error", bad)
-        self.assertEqual(ok["count"], 2)
-        self.assertEqual(ok["perKeyword"], {"정보화": 1, "유지보수": 2, "ISMP": 0})
-        self.assertEqual(len(fake.calls), 3)
-        self.assertTrue(all(c["params"]["inqryDiv"] == "1" for c in fake.calls))
-        path = os.path.join(self.dir, *ok["saved"].split("/")[1:])
-        self.assertTrue(path.endswith("_bid.csv") and os.path.isfile(path), path)
-        with open(path, encoding="utf-8-sig", newline="") as f:
-            rows = list(csv.reader(f))
-        self.assertEqual(rows[1][1], "공고번호")
-        self.assertEqual(rows[2][3], "'=위험한 공고명")
-        self.assertEqual(rows[2][-1], '=HYPERLINK("https://www.g2b.go.kr/x?a=1&b=2","공고 보기")')
+        self.assertTrue(acme["all"])
+        self.assertEqual((acme["kinds"], acme["amount"]), (["용역", "물품"], (10 ** 8, 10 ** 9)))
+        self.assertNotIn("error", acme)
+        self.assertIn("구분", x1["error"])
+        self.assertIn("금액", x1["error"])
+        self.assertEqual(nara_app.bizone.won("1억5000만"), 150000000)
+        self.assertEqual(nara_app.bizone.parse_amount("~3억"), (None, 3 * 10 ** 8))
+
+    def test_window(self):
+        import datetime as dt
+        w = nara_app.bizone.window
+        now = dt.datetime(2026, 12, 7, 20, 0)
+        self.assertEqual(w(now, None)[0], dt.datetime(2026, 12, 6, 20, 0))           # 처음: 24시간
+        self.assertEqual(w(now, "202612042000")[0], dt.datetime(2026, 12, 4, 20, 0))  # 월요일: 금요일 20시부터
+        self.assertEqual(w(now, "202611010000")[0], dt.datetime(2026, 11, 30, 20, 1))  # 최대 7일
+
+    def test_run_collects_once_and_splits(self):
+        import datetime as dt
+        self.write("bizone.txt", "bizone 정보화, 유지보수, ISMP -청소\n../bad 정보화\n")
+        self.write("acme.txt", "회사: acme\n포함: 유지보수\n구분: 전체\n금액: 1000만~\n")
+        # 어제 파일 → backup 으로 가야 함
+        os.makedirs(os.path.join(self.dir, "bizone"))
+        for n in ("20261130_bid.csv", "20261130_bid.xlsx"):
+            open(os.path.join(self.dir, "bizone", n), "w").close()
+        fake = self.fake_by_op(self.bids())
+        now = dt.datetime(2026, 12, 1, 20, 0)
+        with mock.patch.object(nara_app, "_orig_call_api", fake):
+            nara_app._CTX.pk = PK
+            r = nara_app.bizone.run(now=now, scheduled=True)
+        self.assertTrue(r["ok"], r)
+        # 업체 수와 상관없이 구분별 1번씩 (용역·물품·공사)
+        self.assertEqual(sorted(c["op"] for c in fake.calls), sorted(nara_app.bizone.KINDS.values()))
+        self.assertTrue(all("bidNtceNm" not in c["params"] for c in fake.calls))
+        self.assertEqual(fake.calls[0]["params"]["inqryBgnDt"], "202611302000")
+        self.assertEqual(r["kinds"], {"용역": 3, "물품": 1, "공사": 0})
+        res = {x["company"]: x for x in r["results"]}
+        self.assertIn("error", res["../bad"])
+        self.assertEqual(res["bizone"]["count"], 2)                     # S1(정보화), S3(유지보수). S2 는 청소로 제외
+        self.assertEqual(res["bizone"]["perKeyword"], {"정보화": 1, "유지보수": 1})
+        self.assertEqual(res["acme"]["count"], 2)                       # S2·S3. T1(9백만)은 금액 미달로 제외
+        rows, rels = self.read_xlsx(os.path.join(self.dir, "bizone", "20261201_bid.xlsx"))
+        self.assertIn("공고번호", rows[1])
+        self.assertEqual(rows[2][2], "S3")                              # 마감 빠른 순
+        self.assertIn("<정보화> 전략계획(ISP) 수립", rows[3])
+        self.assertIn("300000000", rows[3])
+        self.assertIn("https://www.g2b.go.kr/x?a=1&amp;b=2", rels)
+        # 지난 파일은 backup, 폴더엔 오늘 파일만
+        self.assertEqual(sorted(os.listdir(os.path.join(self.dir, "bizone"))), ["20261201_bid.xlsx", "backup"])
+        self.assertEqual(len(os.listdir(os.path.join(self.dir, "bizone", "backup"))), 2)
+        self.assertEqual(r["moved"], 2)
+        self.assertTrue(os.path.isfile(os.path.join(self.dir, "_all", "20261201_all.xlsx")))
+        self.assertTrue(os.path.isfile(os.path.join(TMP, "bids", "20261201.json")))
         self.assertFalse(os.path.exists(os.path.join(TMP, "bad")))
-        usage = self.admin_usage()
-        self.assertEqual(usage["api"][PK], 3)
+        self.assertEqual(nara_app.bizone.load_state(), {"last": "202612012000", "start": "202611302000", "day": "20261201"})
+        # 같은 날 다시 돌려도(수동) 오늘 파일의 시작 시각은 그대로
+        with mock.patch.object(nara_app, "_orig_call_api", fake):
+            r2 = nara_app.bizone.run(now=dt.datetime(2026, 12, 1, 21, 0))
+        self.assertEqual(r2["period"], ["202611302000", "202612012100"])
+
+    def test_web_automate_and_download(self):
+        self.write("bizone.txt", "bizone 정보화\n")
+        a = self.admin()
+        with mock.patch.object(nara_app, "_orig_call_api", self.fake_by_op(self.bids())):
+            r = a.post("/nara/api/automate")["json"]
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(r["results"][0]["count"], 1)
+        self.assertEqual(self.admin_usage()["api"][PK], 1)              # 용역만 필요 → 1번
+        self.assertEqual(nara_app.bizone.load_state(), {})              # 수동 실행은 상태 기록 안 함
+        lst = a.get("/nara/api/automate/files")["json"]
+        self.assertEqual([c["company"] for c in lst["companies"]], ["_all", "bizone"])
+        name = lst["companies"][1]["files"][0]["name"]
+        d = a.get("/nara/api/automate/file?c=bizone&f=" + name)
+        self.assertEqual(d["status"], 200)
+        self.assertTrue(d["body"].startswith(b"PK"))
+        self.assertIn("attachment", dict(d["headers"])["Content-Disposition"])
+        for bad in ("c=..&f=" + name, "c=bizone&f=../x.xlsx", "c=bizone&f=bizone.txt"):
+            self.assertEqual(a.get("/nara/api/automate/file?" + bad)["status"], 404, bad)
+        self.assertEqual(self.user(a).get("/nara/api/automate/files")["status"], 403)
+        # 블로그 정적 서빙으로는 bizone 폴더 접근 불가
+        with mock.patch.object(wsgi, "BASE_DIR", TMP):
+            self.assertEqual(Client().get("/bizone/bizone.txt")["status"], 404)
 
     def test_cli_scheduler(self):
         self.write("bizone.txt", "bizone 정보화\n")
-        fake = fake_api()
+        fake = self.fake_by_op(self.bids())
         with mock.patch.object(nara_app, "_orig_call_api", fake), mock.patch("builtins.print"):
             code = nara_app.bizone.main([])
         self.assertEqual(code, 0)
@@ -395,11 +497,13 @@ class TestAutomate(Base):
         self.assertEqual(u["user"], {"scheduler": 1})
         with open(os.path.join(TMP, "automate.log"), encoding="utf-8") as f:
             line = json.loads(f.read().splitlines()[-1])
-        self.assertEqual(line["error"], "")
+        self.assertTrue(line["ok"])
         self.assertEqual(line["results"][0]["count"], 1)
+        self.assertIn("last", nara_app.bizone.load_state())
         os.remove(os.path.join(self.dir, "bizone.txt"))
         with mock.patch("builtins.print"):
             self.assertEqual(nara_app.bizone.main([]), 1)  # 검색조건 없음 → 실패 코드
+
 
     def admin_usage(self):
         with open(nara_app.USAGE, encoding="utf-8") as f:

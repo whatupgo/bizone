@@ -82,18 +82,25 @@ python dev\seed.py --reset   # dev/data 초기화
 - 작업 흐름: 수정 → `dev\test.ps1` → 커밋 → `git push origin main` → `dev\deploy.ps1` → File Station 업로드 → `-Check` → `-Mark`
   → `git push origin <새 deploy 태그>`. `git push --tags`/`--all` 은 쓰지 말 것(의도치 않은 태그·브랜치 공개 방지)
 
-## bizone 자동화 (검색조건 txt → 입찰공고 CSV)
-- `web/blog/bizone/*.txt` 한 줄 = `회사명 키워드1, 키워드2 키워드3` (예: `bizone 정보화, 유지보수 ISMP ISP`)
-- 로직 `nara/bizone.py`: 입찰공고 용역 검색(최근 7일, 공고명=키워드별) → `bizone/<회사명>/<YYYYMMDD>_bid.csv`
-  (UTF-8 BOM, 상세URL 은 엑셀 HYPERLINK, 같은 날 재실행은 덮어씀)
-- 웹: 관리자 화면 '조회 실행' 옆 **⚙ 자동화** 버튼 → POST `api/automate`(관리자 전용, 사용량 카운트됨). NAS의 http 사용자가 bizone 폴더에 쓸 수 있어야 함
-- 예약: `python3 nara/bizone.py [--days 7]` (`bizone.main`) — DSM 작업 스케줄러가 평일 20:00 실행.
+## bizone 자동화 (그날 입찰공고 전체 1회 수집 → 업체별 xlsx)
+- 업체 조건: `web/blog/bizone/*.txt` — 작성법은 `bizone/README.txt`. 한 줄 형식 `업체 단어, 단어 -제외단어` 또는
+  항목 형식(`회사:` `포함:` `제외:` `구분:` 용역/물품/공사/전체(기본 용역) `금액:` 5000만~10억)
+- 로직 `nara/bizone.py` `run()`:
+  1. 기간 = 지난 예약 실행 끝 ~ 지금 (`data/automate_state.json`, 처음이면 24시간, 최대 7일. 같은 날 재실행은 그날 시작 시각 유지)
+  2. 업체들이 원하는 구분만 PPSSrch02 오퍼레이션으로 전체 페이지 조회(키워드 없이) → API 호출 수는 업체 수와 무관
+     (2026-12-01 실측: 24시간 2,879건, 호출 5번, 12초)
+  3. 원본 `data/bids/YYYYMMDD.json`(90일 보관) + `bizone/_all/YYYYMMDD_all.xlsx`, 업체별 `bizone/<업체>/YYYYMMDD_bid.xlsx`
+     (공고명에서 포함/제외 비교, 대소문자·띄어쓰기 무시. 입찰마감 빠른 순. 공사 예산 bdgtAmt → 배정예산 열)
+  4. 각 폴더의 지난 날짜 파일(`^\d{8}_[a-z]+\.(xlsx|csv)$`) → `backup/` 이동
+- xlsx 는 표준 라이브러리(zipfile)로 직접 생성 (`write_xlsx`: 틀 고정·자동필터·링크·천단위)
+- 웹: 관리자 **⚙ 자동화**(POST `api/automate`, 상태 기록 안 함 = 미리 돌려보기) / **📁 자동화 결과**
+  (GET `api/automate/files`, `api/automate/file?c=업체&f=파일[&b=1]`). bizone 폴더는 blog wsgi.py 에서 **웹 차단**
+- 예약: `python3 nara/bizone.py [--no-state]` (`bizone.main`) — DSM 작업 스케줄러가 평일 20:00 실행, 상태 기록.
   root 로 돌면 data 폴더 주인 권한으로 내려 실행(root 소유 파일 방지). 사용량은 사용자 `scheduler`,
   결과는 `data/automate.log` 에 JSON 한 줄씩, 마지막 콘솔 출력은 `data/automate.out`. 실패 시 종료코드 1.
   작업 스케줄러 스크립트 원문은 `dev/LOCAL_NOTES.md`
-- 로컬: `python dev\bizone_export.py [--days 7]` (로컬 bizone 폴더에 저장, 사용량 카운트 안 됨)
-- bizone 폴더는 wsgi.py 가 정적 파일로 공개 서빙함(누구나 URL로 열람 가능) — 공개 조달 정보만 넣을 것
-- 결과 CSV 는 git 에서 제외(`.gitignore` `/bizone/*/`)
+- 로컬: `python dev\bizone_export.py [--folder 경로]` (상태 기록 안 함, 사용량 카운트 안 됨, 실제 API 사용)
+- 결과 폴더는 git 에서 제외(`.gitignore` `/bizone/*/`). 업체 조건 txt 도 제외(고객 정보, `bizone/README.txt` 만 커밋)
 
 ## 알려진 사항 / 개선 후보
 - `nara_app.py` 의 `NARA_DATA` 환경변수 지원은 로컬 개발용으로 추가됨(2026-11-30). NAS 동작은 동일

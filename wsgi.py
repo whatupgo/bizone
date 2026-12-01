@@ -24,7 +24,7 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DATA_DIR = os.path.join(BASE_DIR, "data")          # 파이썬이 저장하는 파일 (웹에서 차단)
 STARTED = time.time()
 BLOCKED_EXT = {".py", ".pyc", ".pyo", ".ini", ".cfg", ".log", ".sqlite", ".db", ".env", ".toml", ".yml", ".yaml"}
-BLOCKED_DIRS = {"data", "__pycache__", "nara"}   # nara 는 위 라우터가 따로 처리
+BLOCKED_DIRS = {"data", "__pycache__", "nara", "bizone"}   # nara 는 위 라우터가 따로 처리, bizone(업체별 결과)은 나라 관리자 화면에서만
 
 mimetypes.add_type("text/javascript", ".js")
 mimetypes.add_type("image/svg+xml", ".svg")
