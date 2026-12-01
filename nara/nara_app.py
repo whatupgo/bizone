@@ -8,8 +8,10 @@ blog 사이트의 wsgi.py 가 /nara/ 로 들어온 요청을 이 모듈의 handl
 - 조회 로직은 core.py (PC판과 같은 코드) 를 그대로 사용한다.
 - 비밀 데이터(nara/data/*)는 이 모듈이 정해 둔 화면 파일 외에는 웹으로 내보내지 않는다.
 """
+import csv
 import datetime
 import hashlib
+import io
 import hmac
 import ipaddress
 import json
@@ -43,6 +45,14 @@ USERS = os.path.join(DATA, "users.json")
 SESSIONS = os.path.join(DATA, "sessions.json")
 USAGE = os.path.join(DATA, "usage.json")
 FAILS = os.path.join(DATA, "fails.json")
+SIGNUPS = os.path.join(DATA, "signups.json")          # Bizone 홈페이지 사전 신청 (개인정보 — 웹 공개 금지)
+SIGNUP_RATE = os.path.join(DATA, "signup_rate.json")
+SIGNUP_ORIGINS = {"https://bizone.dscloud.biz", "http://bizone.dscloud.biz",
+                  "http://127.0.0.1:8792", "http://localhost:8792"}   # 뒤 둘은 로컬 미리보기
+SIGNUP_FIELDS = ("물품", "용역", "공사", "IT·SW")
+SIGNUP_MAX = 5000
+SIGNUP_RATE_N, SIGNUP_RATE_SEC = 5, 600                 # IP당 10분 5회
+EMAIL_RE = re.compile(r"^[A-Za-z0-9._%+\-]+@[A-Za-z0-9\-]+(\.[A-Za-z0-9\-]+)*\.[A-Za-z]{2,}$")
 STATIC = {"": "index.html", "index.html": "index.html", "login": "login.html", "login.html": "login.html"}
 _TLOCK = threading.Lock()
 
@@ -293,6 +303,65 @@ def page(start_response, name):
     return [body]
 
 
+# ----------------------------------------------------------------------- Bizone 사전 신청
+def signup_cors(r):
+    o = r.env.get("HTTP_ORIGIN", "")
+    h = [("Vary", "Origin")]
+    if o in SIGNUP_ORIGINS:
+        h += [("Access-Control-Allow-Origin", o), ("Access-Control-Allow-Methods", "POST, OPTIONS"),
+              ("Access-Control-Allow-Headers", "Content-Type, X-Requested-With"), ("Access-Control-Max-Age", "86400")]
+    return h
+
+
+def now_str():
+    return datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+
+def add_signup(r):
+    """(HTTP 상태, 응답) — 홈페이지 사전 신청 한 건 저장. 같은 이메일은 갱신만"""
+    b = r.body if isinstance(r.body, dict) else {}
+    if str(b.get("company_url", "") or "").strip():      # 사람에겐 안 보이는 칸(봇 걸러내기) — 저장하지 않고 성공처럼
+        return "200 OK", {"ok": True}
+    email = r.s("email").lower()
+    field = r.s("field")
+    if len(email) > 254 or not EMAIL_RE.match(email):
+        return "400 Bad Request", {"ok": False, "error": "이메일 주소를 다시 확인해 주세요."}
+    if field not in SIGNUP_FIELDS:
+        return "400 Bad Request", {"ok": False, "error": "주력 분야를 선택해 주세요."}
+    if b.get("consent") is not True:
+        return "400 Bad Request", {"ok": False, "error": "개인정보 수집·이용에 동의해 주세요."}
+    now = time.time()
+    with locked():
+        rate = {ip: [t for t in ts if now - t < SIGNUP_RATE_SEC] for ip, ts in jread(SIGNUP_RATE, {}).items()}
+        rate = {ip: ts for ip, ts in rate.items() if ts}
+        mine = rate.get(r.ip, [])
+        if len(mine) >= SIGNUP_RATE_N:
+            return "429 Too Many Requests", {"ok": False, "error": "요청이 많습니다. 잠시 후 다시 시도해 주세요."}
+        rate[r.ip] = mine + [now]
+        jwrite(SIGNUP_RATE, rate)
+        rows = jread(SIGNUPS, [])
+        for row in rows:
+            if row.get("email") == email:
+                row.update(field=field, updated=now_str(), consent=now_str())
+                jwrite(SIGNUPS, rows)
+                return "200 OK", {"ok": True, "already": True}
+        if len(rows) >= SIGNUP_MAX:
+            return "503 Service Unavailable", {"ok": False, "error": "접수가 잠시 중단됐습니다. 나중에 다시 시도해 주세요."}
+        rows.append({"email": email, "field": field, "created": now_str(), "updated": now_str(), "consent": now_str()})
+        jwrite(SIGNUPS, rows)
+    return "200 OK", {"ok": True}
+
+
+def signups_csv():
+    out = io.StringIO()
+    w = csv.writer(out)
+    w.writerow(["이메일", "주력분야", "신청일시", "최근수정", "동의일시"])
+    for row in sorted(jread(SIGNUPS, []), key=lambda x: x.get("created", ""), reverse=True):
+        w.writerow([row.get("email", ""), row.get("field", ""), row.get("created", ""), row.get("updated", ""),
+                    row.get("consent", "")])
+    return ("﻿" + out.getvalue()).encode("utf-8")    # BOM: 엑셀에서 한글 안 깨지게
+
+
 def handle(environ, start_response, prefix="/nara"):
     """wsgi.py 에서 PATH_INFO 가 prefix 로 시작할 때 호출"""
     r = Req(environ, prefix)
@@ -321,6 +390,19 @@ def _route(r, sr):
     if not p.startswith("api/"):
         return fail(sr, "없는 주소입니다.", "404 Not Found")
     a = p[4:]
+
+    # ---------- Bizone 홈페이지(다른 도메인)의 사전 신청 — CORS 허용 출처만
+    if a == "signup":
+        cors = signup_cors(r)
+        if r.env.get("HTTP_ORIGIN", "") not in SIGNUP_ORIGINS:
+            return reply(sr, {"ok": False, "error": "허용되지 않은 요청입니다."}, "403 Forbidden", cors)
+        if r.method == "OPTIONS":
+            sr("204 No Content", cors + SEC)
+            return [b""]
+        if r.method != "POST" or r.env.get("HTTP_X_REQUESTED_WITH") != "nara":
+            return reply(sr, {"ok": False, "error": "잘못된 요청입니다."}, "403 Forbidden", cors)
+        status, obj = add_signup(r)
+        return reply(sr, obj, status, cors)
 
     if r.method == "POST" and r.env.get("HTTP_X_REQUESTED_WITH") != "nara":
         return fail(sr, "잘못된 요청입니다.", "403 Forbidden")
@@ -426,8 +508,24 @@ def _route(r, sr):
         sr("200 OK", [("Content-Type", ctype), ("Content-Length", str(len(body))),
                       ("Content-Disposition", "attachment; filename=\"%s\"; filename*=UTF-8''%s" % (f, quote(dl)))] + SEC)
         return [body]
+    if a == "signups":                             # 홈페이지 사전 신청 목록
+        rows = sorted(jread(SIGNUPS, []), key=lambda x: x.get("created", ""), reverse=True)
+        return reply(sr, {"ok": True, "signups": rows})
+    if a == "signups/csv":
+        body = signups_csv()
+        fn = "bizone_signups_%s.csv" % today().replace("-", "")
+        sr("200 OK", [("Content-Type", "text/csv; charset=utf-8"), ("Content-Length", str(len(body))),
+                      ("Content-Disposition", "attachment; filename=\"%s\"" % fn)] + SEC)
+        return [body]
     if r.method != "POST":
         return fail(sr, "없는 기능입니다.", "404 Not Found")
+    if a == "signups/delete":
+        email = r.s("email").lower()
+        with locked():
+            rows = jread(SIGNUPS, [])
+            left = [x for x in rows if x.get("email") != email]
+            jwrite(SIGNUPS, left)
+        return reply(sr, {"ok": len(left) < len(rows), "error": "" if len(left) < len(rows) else "없는 신청입니다."})
     if a == "automate":                            # 그날 입찰공고·사전규격 전체 수집 → 회원별 xlsx (bizone.run)
         _CTX.pk, _CTX.user = bizone.PK, me["name"]
         apis = core.load_apis()

@@ -576,6 +576,62 @@ class TestAutomate(Base):
             return json.load(f)[nara_app.today()]
 
 
+class TestSignup(Base):
+    ORIGIN = {"Origin": "https://bizone.dscloud.biz"}
+
+    def sign(self, body, ip="203.0.113.5", **kw):
+        b = dict({"email": "a@b.co.kr", "field": "용역", "consent": True}, **body)
+        return Client(ip).post("/nara/api/signup", b, headers=kw.get("headers", self.ORIGIN))
+
+    def test_preflight_and_origin(self):
+        r = Client().req("OPTIONS", "/nara/api/signup", headers=self.ORIGIN)
+        self.assertEqual(r["status"], 204)
+        h = dict(r["headers"])
+        self.assertEqual(h["Access-Control-Allow-Origin"], "https://bizone.dscloud.biz")
+        self.assertIn("X-Requested-With", h["Access-Control-Allow-Headers"])
+        r = self.sign({}, headers={"Origin": "https://evil.example"})
+        self.assertEqual(r["status"], 403)
+        self.assertNotIn("Access-Control-Allow-Origin", dict(r["headers"]))
+        self.assertEqual(self.sign({}, headers={})["status"], 403)          # Origin 없음
+        r = Client().post("/nara/api/signup", {"email": "a@b.co.kr"}, headers=self.ORIGIN, csrf=False)
+        self.assertEqual(r["status"], 403)                                   # X-Requested-With 없음
+
+    def test_save_dedupe_validate(self):
+        r = self.sign({"email": "Kim@Example.com"})
+        self.assertEqual(r["status"], 200, r["json"])
+        self.assertTrue(r["json"]["ok"])
+        self.assertEqual(dict(r["headers"])["Access-Control-Allow-Origin"], "https://bizone.dscloud.biz")
+        r = self.sign({"email": "kim@example.com", "field": "공사"})
+        self.assertTrue(r["json"].get("already"))
+        rows = nara_app.jread(nara_app.SIGNUPS, [])
+        self.assertEqual([(x["email"], x["field"]) for x in rows], [("kim@example.com", "공사")])
+        self.assertEqual(self.sign({"email": "nope"})["status"], 400)
+        self.assertEqual(self.sign({"field": "기타"})["status"], 400)
+        self.assertEqual(self.sign({"consent": False})["status"], 400)
+        self.sign({"email": "bot@x.com", "company_url": "http://spam"})   # 봇 칸 채우면 저장 안 함
+        self.assertEqual(len(nara_app.jread(nara_app.SIGNUPS, [])), 1)
+
+    def test_rate_limit(self):
+        for i in range(5):
+            self.assertEqual(self.sign({"email": "u%d@x.com" % i}, ip="198.51.100.9")["status"], 200)
+        self.assertEqual(self.sign({"email": "u9@x.com"}, ip="198.51.100.9")["status"], 429)
+        self.assertEqual(self.sign({"email": "u9@x.com"}, ip="198.51.100.10")["status"], 200)
+
+    def test_admin_list_csv_delete(self):
+        self.sign({"email": "lee@x.com"})
+        a = self.admin()
+        u = self.user(a)
+        self.assertEqual(u.get("/nara/api/signups")["status"], 403)
+        self.assertEqual(Client().get("/nara/api/signups")["status"], 401)
+        self.assertEqual([x["email"] for x in a.get("/nara/api/signups")["json"]["signups"]], ["lee@x.com"])
+        r = a.get("/nara/api/signups/csv")
+        self.assertTrue(r["body"].startswith(b"\xef\xbb\xbf"))
+        self.assertIn("lee@x.com", r["body"].decode("utf-8-sig"))
+        self.assertTrue(a.post("/nara/api/signups/delete", {"email": "lee@x.com"})["json"]["ok"])
+        self.assertEqual(a.get("/nara/api/signups")["json"]["signups"], [])
+        self.assertEqual(Client().get("/nara/data/signups.json")["status"], 404)
+
+
 class TestParse(unittest.TestCase):
     def test_normal(self):
         raw = json.dumps({"response": {"header": {"resultCode": "00", "resultMsg": "OK"},

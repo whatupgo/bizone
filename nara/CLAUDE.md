@@ -108,6 +108,15 @@ python dev\seed.py --reset   # dev/data 초기화
   작업 스케줄러 스크립트 원문은 `dev/LOCAL_NOTES.md`
 - 로컬: `python dev\bizone_export.py [--folder 경로]` (상태 기록 안 함, 사용량 카운트 안 됨, 실제 API 사용)
 - git 제외: 결과 폴더·`members.xlsx`·txt (고객 정보). `bizone/README.txt` 만 커밋
+## Bizone 홈페이지 사전 신청 (2026-12-01)
+- 홈페이지 `https://bizone.dscloud.biz/` (NAS `/web/index.html`, 원본 `D:\projects\web\bizone-home`, 정적 nginx라 파이썬 없음)
+  의 사전 신청 폼이 **다른 도메인**인 `https://blog.bizone.dscloud.biz/nara/api/signup` 으로 POST (CORS)
+- `api/signup`: 로그인 없이. `SIGNUP_ORIGINS` 출처만(그 외·Origin 없음 403), OPTIONS 프리플라이트 204,
+  POST 는 `X-Requested-With: nara` 필수. 이메일·분야(`SIGNUP_FIELDS`)·`consent: true` 검증, 숨은 칸 `company_url` 채우면 저장 안 함(봇),
+  IP당 10분 5회(`data/signup_rate.json`), 같은 이메일은 갱신, 최대 5,000건 → `data/signups.json` (**개인정보 — git·웹 공개 금지**)
+- 관리자: `GET api/signups`, `GET api/signups/csv`(BOM), `POST api/signups/delete {email}` · 화면 버튼 **✉ 사전 신청**
+- 홈페이지 로컬 미리보기(launch `bizone-home`, 8792)는 로컬 nara 서버(8770)로 보냄 → 둘 다 띄워서 시험
+
 ## 알려진 사항 / 개선 후보
 - `nara_app.py` 의 `NARA_DATA` 환경변수 지원은 로컬 개발용으로 추가됨(2026-11-30). NAS 동작은 동일
 - `index.html` 연결 실패 메시지에 PC판 문구("server.py가 실행 중인지") 남아 있음
