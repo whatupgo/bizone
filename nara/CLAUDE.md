@@ -130,6 +130,22 @@ python dev\seed.py --reset   # dev/data 초기화
   — 승인: cancels 상태 승인·해지일자·처리자, members 해당 사업자번호 줄 해지여부 Y·해지일자·사용 N
 - `api/automate/file?c=&f=cancels.xlsx` 도 관리자 다운로드 허용 (`bizone.file_path`)
 - 예전 `GET api/signups` (members.xlsx 줄) 는 남아 있음
+
+## 낙찰 결과 통계 리포트 (`report.py`, 2026-12-02) — 연간 회원 전용
+- members.xlsx **요금제** 열(무료/월간/연간, 이메일 뒤). '연간' + 사용 중 + 조건 오류 없음 → 매달 리포트 대상
+- 데이터: 낙찰정보서비스 15129397 `getScsbidListSttus{Servc,Thng,Cnstwk}PPSSrch`, **inqryDiv=2(개찰일시)**, 한 번에 7일까지(31일은 [07] 오류).
+  개찰 후 며칠 지나 낙찰 확정되는 건이 있어 **받은 날이 개찰일+14일 이전이면 다시 받음**(SETTLE_DAYS).
+  실측 페이지당 ~5초(999건), 용역 하루 ~600건 → 7일 구간 ≈ 5페이지
+- 원본: `data/awards/<servc|thng|cnstwk>/YYYYMM.json.gz` = {fetched:{YYYYMMDD: 받은날}, days:{YYYYMMDD:[필요한 칸만]}}, 13개월 보관
+- `ensure(kinds, days, today, budget)` 새 구간부터, 페이지 수 한도. 예약 실행 `bizone.main` → `report.daily()`:
+  사용 중 회원 구분의 최근 6개월(TREND_MONTHS) 보충(DAILY_BUDGET 100페이지) + 매달 5일(REPORT_DAY) 이후 지난달 연간 회원 리포트
+  (그달 데이터가 다 모였거나 15일 지나면). `data/report_state.json` 에 생성한 달 기록 → 같은 달 한 번만. 로그는 automate.log 의 `report`
+- 리포트 `bizone/<코드>/reports/YYYYMM_<코드>_report.xlsx` (FILE_RE 와 다른 이름이라 move_old 대상 아님):
+  요약(건수·금액·평균/중앙 낙찰률·평균 참가업체·단독응찰·우리 회사 낙찰·데이터 범위) · 낙찰률 분포 · 월별 추이 · 낙찰업체 TOP30 · 수요기관 TOP30 · 낙찰 목록
+- 관리자 페이지 탭 **📊 낙찰 리포트**: `GET api/admin/reports`(목록·수집 현황), `POST api/admin/reports/make {code, month}`
+  (요금제 상관없이 수동, WEB_BUDGET 5페이지만 보충 ~30초), `GET api/admin/reports/file?c=&f=` (REPORT_RE·코드 일치만)
+- uWSGI(root)가 만든 폴더·파일은 `_own()` 으로 데이터/회원 폴더 주인에게 넘김 (예약 실행은 권한 내려 돌므로)
+- 회원에게 자동 발송 기능은 없음 — 관리자가 내려받아 전달
 - 홈페이지 로컬 미리보기(launch `bizone-home`, 8792)는 로컬 nara 서버(8770)로 보냄 → 둘 다 띄워서 시험.
   로컬 서버(dev/serve.py)는 `NARA_PRESETS=dev/data/bizone` 이라 blog/bizone 의 실제 members.xlsx 를 안 건드림
 

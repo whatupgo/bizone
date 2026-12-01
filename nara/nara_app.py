@@ -29,6 +29,7 @@ if HERE not in sys.path:
     sys.path.insert(0, HERE)
 import core  # noqa: E402
 import bizone  # noqa: E402
+import report  # noqa: E402
 
 try:
     import fcntl  # NAS(리눅스)
@@ -421,12 +422,39 @@ def admin_api(r, a, me):
             row["_error"] = m.get("error", "")
             row["_active"] = bool(m.get("active"))
         return "200 OK", {"ok": True, "members": rows, "cols": [[c[0], c[1]] for c in bizone.MEMBER_COLS]}
+    if a == "reports" and r.method == "GET":       # 낙찰 결과 통계 리포트 목록 + 데이터 수집 현황
+        members = [m for m in bizone.load_members()[0] if m["active"] and not m.get("error")] if bizone.member_rows() else []
+        kinds = [k for k in report.AWARD_OPS if any(k in m["kinds"] for m in members)]
+        pm = report.prev_month(datetime.date.today())
+        t0, _ = report.trend_range(pm)
+        cov = report.coverage(kinds, t0, datetime.date.today())
+        return "200 OK", {"ok": True, "members": report.list_reports(), "defaultMonth": pm,
+                          "registered": report.AWARD_PK in core.load_apis(),
+                          "coverage": {k: {"got": g, "total": t} for k, (g, t) in cov.items()},
+                          "since": t0.isoformat(), "state": bizone._jread(report._state_path(), {}),
+                          "reportDay": report.REPORT_DAY, "trendMonths": report.TREND_MONTHS}
     if a == "cancels" and r.method == "GET":
         rows = bizone.cancel_rows()
         rows.sort(key=lambda c: (c.get("status") != "대기", -(int(c["no"]) if str(c.get("no", "")).isdigit() else 0)))
         return "200 OK", {"ok": True, "cancels": rows}
     if r.method != "POST":
         return "404 Not Found", {"ok": False, "error": "없는 기능입니다."}
+    if a == "reports/make":                        # 회원 한 명 리포트 만들기 (데이터가 모자라면 조금 보충)
+        code, ym = r.s("code"), r.s("month")
+        if not re.fullmatch(r"20\d{2}(0[1-9]|1[0-2])", ym):
+            return "400 Bad Request", {"ok": False, "error": "달(YYYYMM)을 확인해 주세요."}
+        if report.AWARD_PK not in core.load_apis():
+            return "400 Bad Request", {"ok": False, "error": "낙찰정보서비스(%s)가 API 목록에 없습니다." % report.AWARD_PK}
+        member = next((m for m in bizone.load_members()[0] if m.get("code") == code), None)
+        if not member:
+            return "404 Not Found", {"ok": False, "error": "없는 회원입니다."}
+        rec = next((x for x in bizone.member_rows() if x.get("code") == code), {})
+        _CTX.pk, _CTX.user = report.AWARD_PK, me["name"]
+        try:
+            _, s = report.build(member, rec, ym)
+        except RuntimeError as e:
+            return "400 Bad Request", {"ok": False, "error": str(e)}
+        return "200 OK", dict(s, ok=True)
     if a == "members/save":
         code = r.s("code")
         f = r.body.get("fields") if isinstance(r.body.get("fields"), dict) else {}
@@ -656,9 +684,20 @@ def _route(r, sr):
     # ---------- 관리자 전용
     if not me["admin"]:
         return fail(sr, "관리자만 할 수 있습니다.", "403 Forbidden")
-    if a.startswith("admin/"):                     # 관리자 페이지 API (회원·해지)
+    if a.startswith("admin/"):                     # 관리자 페이지 API (회원·해지·리포트)
         if not admin_ip_ok(r.ip):
             return fail(sr, "없는 주소입니다.", "404 Not Found")
+        if a == "admin/reports/file":              # 리포트 엑셀 내려받기
+            path = report.report_path(r.qs.get("c", ""), r.qs.get("f", ""))
+            if not path:
+                return fail(sr, "파일이 없습니다.", "404 Not Found")
+            with open(path, "rb") as fh:
+                body = fh.read()
+            f = r.qs.get("f", "")
+            sr("200 OK", [("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
+                          ("Content-Length", str(len(body))),
+                          ("Content-Disposition", "attachment; filename=\"%s\"" % f)] + SEC)
+            return [body]
         status, obj = admin_api(r, a[6:], me)
         return reply(sr, obj, status)
     if a == "users":

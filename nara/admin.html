@@ -54,6 +54,12 @@ td.kw{min-width:170px;max-width:280px;color:var(--ink2)}
 .p-wait{background:var(--amberbg);color:var(--amber)}
 .p-err{background:var(--hotbg);color:var(--hot)}
 .empty{padding:48px;text-align:center;color:var(--muted)}
+.infobox{background:#fff;border:1px solid var(--line);border-radius:14px;padding:14px 18px;margin-bottom:12px;font-size:13.5px;line-height:1.7}
+.infobox b{color:var(--ink)}
+.bar{display:inline-block;width:120px;height:8px;border-radius:99px;background:#EEEEF4;vertical-align:middle;overflow:hidden;margin:0 6px}
+.bar i{display:block;height:100%;background:var(--mint)}
+.files a{display:inline-block;margin:2px 8px 2px 0;color:var(--brand);font-weight:700;text-decoration:none}
+.files a:hover{text-decoration:underline}
 .hint{color:var(--muted);font-size:12.5px;margin-top:10px}
 dialog{border:0;border-radius:20px;padding:0;width:min(760px,calc(100% - 24px));max-height:calc(100% - 24px);margin:auto;box-shadow:0 30px 80px rgba(20,15,61,.35)}
 dialog::backdrop{background:rgba(20,15,61,.5)}
@@ -94,6 +100,7 @@ dialog::backdrop{background:rgba(20,15,61,.5)}
   <div class="tabs" role="tablist">
     <button class="tab" role="tab" aria-selected="true" data-tab="members">👥 회원 관리</button>
     <button class="tab" role="tab" aria-selected="false" data-tab="cancels">🚪 해지 신청 <span class="badge" id="waitBadge" hidden>0</span></button>
+    <button class="tab" role="tab" aria-selected="false" data-tab="reports">📊 낙찰 리포트</button>
   </div>
 
   <section id="pMembers">
@@ -118,6 +125,19 @@ dialog::backdrop{background:rgba(20,15,61,.5)}
     </div>
     <div class="tablewrap"><table><thead><tr><th>접수번호</th><th>해지신청일시</th><th>회원코드</th><th>사업명</th><th>사업자번호</th><th>이름</th><th>연락처</th><th>이메일</th><th>상태</th><th>해지일자</th><th>처리자</th><th>메모</th><th></th></tr></thead><tbody id="cBody"></tbody></table></div>
     <p class="hint">승인하면 cancels.xlsx 에 해지일자가 기록되고, members.xlsx 의 그 회원 줄에 해지여부 Y·해지일자·사용 N 이 들어가 자동 수집에서 빠집니다.</p>
+  </section>
+
+  <section id="pReports" hidden>
+    <div class="infobox" id="rInfo">불러오는 중…</div>
+    <div class="tools">
+      <label style="font-weight:700">리포트 달</label>
+      <input type="month" id="rMonth" style="height:40px;border:1.5px solid var(--line);border-radius:10px;padding:0 10px;background:#fff">
+      <select id="rFilter"><option value="연간">연간 회원만</option><option value="">전체 회원</option></select>
+    </div>
+    <div class="tablewrap"><table style="min-width:760px"><thead><tr><th>회원코드</th><th>사업명</th><th>요금제</th><th>리포트 파일</th><th></th></tr></thead><tbody id="rBody"></tbody></table></div>
+    <p class="hint">연간 회원은 매달 <b id="rDay">5</b>일 이후 저녁 자동 실행 때 지난달 리포트가 저절로 만들어집니다. '만들기'는 지금 바로 만들거나 다시 만들 때 씁니다(같은 달 파일은 덮어씀, 30초쯤 걸릴 수 있음).
+      수집이 덜 된 날은 리포트 요약에 표시되고, 매일 저녁 자동으로 채워집니다.<br>
+      리포트는 회원 조건(포함·제외·구분)에 맞는 낙찰 건으로 요약·낙찰률 분포·월별 추이·낙찰업체 TOP·수요기관 TOP·낙찰 목록을 담습니다. 회원에게는 내려받아 메일로 보내 주세요.</p>
   </section>
 </main>
 
@@ -155,7 +175,7 @@ function state(m){
 
 /* ---------- 회원 ---------- */
 const SHOW = [["code","코드"],["joined","입력일자"],["name","사업명"],["bizno","사업자번호"],["person","이름"],["phone","연락처"],
-  ["email","이메일"],["include","포함"],["exclude","제외"],["kinds","구분"],["pre","사전규격"]];
+  ["email","이메일"],["plan","요금제"],["include","포함"],["exclude","제외"],["kinds","구분"],["pre","사전규격"]];
 async function loadMembers(){
   const r = await get("api/admin/members");
   if (!r.ok) { $("#mBody").innerHTML = `<tr><td class="empty" colspan="12">${esc(r.error || "불러오지 못했습니다")}</td></tr>`; return; }
@@ -178,6 +198,7 @@ function field(k, label, v){
   let input;
   if (k === "pre" || k === "active") input = sel([["Y","Y (예)"],["N","N (아니오)"]]);
   else if (k === "cancelled") input = sel([["","아니오"],["Y","Y (해지)"]]);
+  else if (k === "plan") input = sel([["","무료 (비움)"],["무료","무료"],["월간","월간"],["연간","연간 (리포트 제공)"]]);
   else input = `<input name="${k}" value="${esc(v)}"${k === "code" ? " readonly" : ""} autocomplete="off">`;
   if ((k === "pre" || k === "active") && !v) input = input.replace('value="Y"', 'value="Y" selected');
   return `<div class="${wide.trim()}"><label>${esc(label)}</label>${input}</div>`;
@@ -245,6 +266,49 @@ $("#cBody").onclick = async e => {
   }
 };
 
+/* ---------- 낙찰 리포트 ---------- */
+let REPORTS = null;
+const ymInput = ym => ym.slice(0, 4) + "-" + ym.slice(4, 6);
+async function loadReports(){
+  const r = await get("api/admin/reports");
+  if (!r.ok) { $("#rInfo").textContent = r.error || "불러오지 못했습니다"; return; }
+  REPORTS = r;
+  if (!$("#rMonth").value) $("#rMonth").value = ymInput(r.defaultMonth);
+  $("#rDay").textContent = r.reportDay;
+  const cov = Object.entries(r.coverage).map(([k, c]) => {
+    const p = c.total ? Math.round(c.got * 100 / c.total) : 0;
+    return `${esc(k)} <span class="bar"><i style="width:${p}%"></i></span>${c.got}/${c.total}일`;
+  }).join(" &nbsp; · &nbsp; ");
+  const st = r.state && r.state.month ? `마지막 자동 생성: <b>${esc(r.state.month.slice(0,4))}년 ${+r.state.month.slice(4)}월분</b> (${esc(r.state.at)}, ${r.state.count}건)` : "아직 자동 생성 기록 없음";
+  $("#rInfo").innerHTML = (r.registered ? "" : `<div class="msg err">⚠ 낙찰정보서비스(15129397)가 조회기 API 목록에 없습니다. 조회기 '⚙ 관리'에서 등록하세요.</div>`) +
+    `<b>낙찰 데이터 수집</b> (${esc(r.since)} 부터, 최근 ${r.trendMonths}개월 · 매일 저녁 자동 보충): ${cov || "사용 중인 회원이 없습니다"}<br>${st}`;
+  renderReports();
+}
+function renderReports(){
+  if (!REPORTS) return;
+  const f = $("#rFilter").value;
+  const rows = REPORTS.members.filter(m => !m.cancelled && (!f || (m.plan || "") === f));
+  $("#rBody").innerHTML = rows.length ? rows.map(m => `<tr style="cursor:default">
+    <td class="nowrap">${esc(m.code)}</td><td class="nowrap">${esc(m.name)}</td>
+    <td>${m.plan === "연간" ? '<span class="pill p-on">연간</span>' : esc(m.plan || "무료")}</td>
+    <td class="files">${m.files.map(x => `<a href="api/admin/reports/file?c=${encodeURIComponent(m.code)}&f=${encodeURIComponent(x.name)}" title="${esc(x.mtime)} · ${(x.size/1024).toFixed(0)}KB">⬇ ${esc(x.month.slice(0,4))}.${esc(x.month.slice(4))}</a>`).join("") || '<span style="color:var(--muted)">없음</span>'}</td>
+    <td class="nowrap"><button class="btn sm" data-make="${esc(m.code)}">리포트 만들기</button></td></tr>`).join("")
+    : `<tr><td class="empty" colspan="5">${f ? "요금제가 연간인 회원이 없습니다. 회원 관리에서 요금제를 '연간'으로 바꾸세요." : "회원이 없습니다."}</td></tr>`;
+}
+$("#rFilter").onchange = renderReports;
+$("#rBody").onclick = async e => {
+  const code = e.target.dataset.make; if (!code) return;
+  const ym = $("#rMonth").value.replace("-", "");
+  if (!/^\d{6}$/.test(ym)) { alert("리포트 달을 고르세요"); return; }
+  const btn = e.target; btn.disabled = true; btn.textContent = "만드는 중…";
+  try {
+    const r = await post("api/admin/reports/make", {code, month: ym});
+    if (!r.ok) { alert(r.error || "만들지 못했습니다"); return; }
+    toast(`${r.name} ${ym.slice(0,4)}.${ym.slice(4)} 리포트 — 낙찰 ${r.count}건` + (r.incomplete ? " (데이터 일부 수집 중)" : ""));
+    loadReports();
+  } finally { btn.disabled = false; btn.textContent = "리포트 만들기"; }
+};
+
 /* ---------- 공통 ---------- */
 function stats(){
   $("#sAll").textContent = MEMBERS.length;
@@ -256,6 +320,8 @@ function stats(){
 document.querySelectorAll(".tab").forEach(t => t.onclick = () => {
   document.querySelectorAll(".tab").forEach(x => x.setAttribute("aria-selected", x === t));
   $("#pMembers").hidden = t.dataset.tab !== "members"; $("#pCancels").hidden = t.dataset.tab !== "cancels";
+  $("#pReports").hidden = t.dataset.tab !== "reports";
+  if (t.dataset.tab === "reports") loadReports();
 });
 $("#logout").onclick = async () => { await post("api/logout"); location.href = "login"; };
 get("api/me").then(r => { $("#me").textContent = r.user ? "👤 " + r.user : ""; });

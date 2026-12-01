@@ -68,6 +68,7 @@ MEMBER_COLS = [("code", "회원코드", 10, ("코드",)), ("joined", "입력일�
                ("name", "사업명", 22, ("업체", "회사", "회원명", "사업명", "상호")),
                ("bizno", "사업자번호", 14, ("사업자",)), ("person", "이름", 10, ("이름", "성명", "담당")),
                ("phone", "연락처", 15, ("연락", "전화", "휴대")), ("email", "이메일", 26, ("메일",)),
+               ("plan", "요금제", 8, ("요금제", "플랜")),
                ("include", "포함", 40, ("포함", "검색어", "키워드")), ("exclude", "제외", 24, ("제외",)),
                ("kinds", "구분", 12, ("구분",)), ("amount", "금액", 14, ("금액",)), ("pre", "사전규격", 9, ("사전",)),
                ("active", "사용", 6, ("사용",)), ("cancelled", "해지여부", 9, ("해지여부",)),
@@ -94,6 +95,7 @@ GUIDE = [
     "입력일자: 홈페이지 신청 때 자동 기록 (직접 넣을 때는 비워 두거나 날짜 입력)",
     "사업명: 자유롭게 (한글 가능). 같은 사업명이면 같은 회원코드를 다시 씁니다.",
     "사업자번호·이름·연락처·이메일: 연락용 정보 (조회 조건에는 쓰이지 않음)",
+    "요금제: 무료 / 월간 / 연간 (비우면 무료). 연간이면 매달 5일 이후 지난달 '낙찰 결과 통계 리포트'를 bizone/<회원코드>/reports/ 에 만듦",
     "해지여부·해지일자: 관리자 페이지에서 해지 승인하면 자동으로 Y·날짜가 들어감. 해지여부 Y 이면 사용과 관계없이 건너뜀",
     "포함: 공고명(사전규격은 품명)에 들어갈 단어, 쉼표로 구분. 하나라도 있으면 포함. * 이면 전부",
     "제외: 공고명에 있으면 빼는 단어, 쉼표로 구분 (선택)",
@@ -898,11 +900,22 @@ def main(argv=None):
             res = nara_app.bizone.run(scheduled=not args.no_state, apis=apis)
     except Exception as e:  # 예약 실행이라 어디서 죽었는지 로그로 남김
         res = {"ok": False, "error": "%s: %s" % (type(e).__name__, core.mask(str(e)))}
+    rep = None
+    try:  # 낙찰 결과 통계 리포트: 원본 보충 + 매달 연간 회원 리포트 (실패해도 입찰공고 자동화 결과에는 영향 없음)
+        import report
+        if report.AWARD_PK in core.load_apis():
+            rep = report.daily()
+            rep = {"calls": rep["calls"], "missing": rep["missing"], "warnings": rep["warnings"],
+                   "reports": [{"code": x.get("code"), "count": x.get("count"), "error": x.get("error")} for x in rep["reports"]]}
+        else:
+            rep = {"error": "낙찰정보서비스(%s)가 API 목록에 없음" % report.AWARD_PK}
+    except Exception as e:
+        rep = {"error": "%s: %s" % (type(e).__name__, core.mask(str(e)))}
     line = {"at": started.strftime("%Y-%m-%d %H:%M:%S"), "sec": round((datetime.datetime.now() - started).total_seconds(), 1),
             "ok": res.get("ok"), "error": res.get("error", ""), "period": res.get("period"), "kinds": res.get("kinds"),
             "preKinds": res.get("preKinds"), "moved": res.get("moved"), "warnings": res.get("warnings"),
             "results": [{"code": r.get("code"), "bid": (r.get("bid") or {}).get("count"), "pre": (r.get("pre") or {}).get("count"),
-                         "error": r.get("error")} for r in res.get("results", [])]}
+                         "error": r.get("error")} for r in res.get("results", [])], "report": rep}
     try:
         with open(os.path.join(data, "automate.log"), "a", encoding="utf-8") as f:
             f.write(json.dumps(line, ensure_ascii=False) + "\n")

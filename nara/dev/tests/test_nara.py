@@ -420,7 +420,7 @@ class TestAutomate(Base):
         self.assertEqual([(m["code"], m["name"]) for m in ms], [("000001", "bizone"), ("000002", "가나다상사")])
         self.assertEqual((ms[0]["include"], ms[0]["exclude"]), (["정보화", "유지보수"], ["청소"]))
         rows = b.read_xlsx(os.path.join(self.dir, "members.xlsx"))
-        self.assertEqual(rows[0], ["회원코드", "입력일자", "사업명", "사업자번호", "이름", "연락처", "이메일", "포함", "제외",
+        self.assertEqual(rows[0], ["회원코드", "입력일자", "사업명", "사업자번호", "이름", "연락처", "이메일", "요금제", "포함", "제외",
                                    "구분", "금액", "사전규격", "사용", "해지여부", "해지일자", "메모"])
         self.assertEqual([r[0] for r in rows[1:]], ["000001", "000002"])      # 엑셀에 코드가 채워짐
         # 새 줄 추가(코드 비움) + 기존 업체 이름 같은 줄 → 기존 코드 재사용, 새 업체는 다음 번호
@@ -770,6 +770,161 @@ class TestCancelAdmin(SignupBase):
         # cancels.xlsx 다운로드는 관리자만
         self.assertEqual(a.get("/nara/api/automate/file?c=&f=cancels.xlsx")["status"], 200)
         self.assertEqual(Client().get("/bizone/cancels.xlsx")["status"], 404)
+
+
+class TestReport(Base):
+    AWARD = "15129397"
+
+    def setUp(self):
+        super().setUp()
+        write_key(FAKE_KEY)
+        src = os.path.join(NARA, "data", "specs", self.AWARD + ".json")
+        if not os.path.exists(src):
+            self.skipTest("낙찰정보서비스 명세 캐시 없음")
+        shutil.copy2(src, os.path.join(TMP, "specs", self.AWARD + ".json"))
+        core.save_apis([PK, self.AWARD])
+        self.dir = os.path.join(TMP, "bizone")
+        os.makedirs(self.dir)
+        self.p = mock.patch.object(nara_app.bizone, "FOLDER", self.dir)
+        self.p.start()
+        self.b = nara_app.bizone
+        self.r = nara_app.report
+        self.b.write_members(os.path.join(self.dir, "members.xlsx"), [
+            {"name": "가나정보", "bizno": "123-45-67891", "include": "정보화, 홈페이지", "exclude": "청소", "plan": "연간"},
+            {"name": "월간사", "include": "정보화", "plan": "월간"},
+            {"name": "물품사", "include": "노트북", "kinds": "물품", "plan": "연간", "active": "N"}])
+
+    def tearDown(self):
+        self.p.stop()
+        super().tearDown()
+
+    def fake(self):
+        """개찰일 하루에 용역 3건 — 기간 안 날짜마다 만들어 줌"""
+        import datetime as dt
+        calls = []
+
+        def f(base, op, params, key, page, rows):
+            calls.append({"op": op, "div": params.get("inqryDiv"), "bgn": params["inqryBgnDt"], "end": params["inqryEndDt"]})
+            d = dt.datetime.strptime(params["inqryBgnDt"][:8], "%Y%m%d").date()
+            e = dt.datetime.strptime(params["inqryEndDt"][:8], "%Y%m%d").date()
+            items = []
+            while d <= e and "Servc" in op:
+                s = d.strftime("%Y-%m-%d")
+                n = d.strftime("%Y%m%d")
+                items += [
+                    {"bidNtceNo": "A%s1" % n, "bidNtceOrd": "000", "bidNtceNm": "정보화 시스템 유지보수", "prtcptCnum": "12",
+                     "bidwinnrNm": "가나정보", "bidwinnrBizno": "1234567891", "sucsfbidAmt": "100000000",
+                     "sucsfbidRate": "88.5", "rlOpengDt": s + " 10:00:00", "dminsttNm": "가시청"},
+                    {"bidNtceNo": "A%s2" % n, "bidNtceOrd": "000", "bidNtceNm": "청사 청소 용역", "prtcptCnum": "30",
+                     "bidwinnrNm": "청소왕", "bidwinnrBizno": "2222222222", "sucsfbidAmt": "5000000",
+                     "sucsfbidRate": "87.7", "rlOpengDt": s + " 11:00:00", "dminsttNm": "나군청"},
+                    {"bidNtceNo": "A%s3" % n, "bidNtceOrd": "000", "bidNtceNm": "홈페이지 고도화", "prtcptCnum": "1",
+                     "bidwinnrNm": "다라소프트", "bidwinnrBizno": "3333333333", "sucsfbidAmt": "30000000",
+                     "sucsfbidRate": "95.2", "rlOpengDt": s + " 14:00:00", "dminsttNm": "가시청"}]
+                d += dt.timedelta(days=1)
+            return {"ok": True, "url": "x", "status": 200, "resultCode": "00", "resultMsg": "OK", "totalCount": len(items),
+                    "pageNo": page, "numOfRows": rows, "items": items}
+        f.calls = calls
+        return f
+
+    def member(self, name="가나정보"):
+        ms, _ = self.b.load_members(self.dir)
+        m = next(x for x in ms if x["name"] == name)
+        rec = next(x for x in self.b.member_rows(self.dir) if x["code"] == m["code"])
+        return m, rec
+
+    def sheets(self, path):
+        import zipfile
+        import re as _re
+        out = {}
+        with zipfile.ZipFile(path) as z:
+            names = _re.findall(r'<sheet name="([^"]+)"', z.read("xl/workbook.xml").decode())
+            for i, n in enumerate(names, 1):
+                xml = z.read("xl/worksheets/sheet%d.xml" % i).decode()
+                out[html.unescape(n)] = [[html.unescape(a or b) for a, b in _re.findall(r"<t[^>]*>(.*?)</t>|<v>(.*?)</v>", row)]
+                                         for row in _re.findall(r"<row [^>]*>(.*?)</row>", xml)]
+        return out
+
+    def test_build_and_cache(self):
+        import datetime as dt
+        m, rec = self.member()
+        fake = self.fake()
+        with mock.patch.object(nara_app, "_orig_call_api", fake):
+            fname, s = self.r.build(m, rec, "202611", self.dir, dt.date(2026, 12, 10), budget=None)
+        self.assertEqual(fname, "202611_000001_report.xlsx")
+        self.assertTrue(all(c["div"] == "2" for c in fake.calls))                 # 개찰일시 기준
+        for c in fake.calls:                                                      # 7일 이하로 나눔, 오늘 이후 없음
+            a, b = dt.datetime.strptime(c["bgn"][:8], "%Y%m%d"), dt.datetime.strptime(c["end"][:8], "%Y%m%d")
+            self.assertLess((b - a).days, 7)
+            self.assertLess(c["end"][:8], "20261210")
+        self.assertEqual(min(c["bgn"] for c in fake.calls), "202606010000")       # 6개월 추이
+        # 11월 30일 × (정보화 1 + 홈페이지 1, 청소 제외) = 60건, 우리 회사(가나정보) 30건
+        self.assertEqual((s["count"], s["mine"], s["incomplete"]), (60, 30, False))
+        sh = self.sheets(os.path.join(self.dir, "000001", "reports", fname))
+        self.assertEqual(list(sh), ["요약", "낙찰률 분포", "월별 추이", "낙찰업체 TOP", "수요기관 TOP", "낙찰 목록"])
+        summ = {r[0]: r[1] for r in sh["요약"][2:] if len(r) == 2}
+        self.assertEqual(summ["낙찰 건수"], "60건")
+        self.assertEqual(summ["평균 낙찰률"], "91.85%")                            # (88.5+95.2)/2
+        self.assertEqual(summ["단독 응찰(1곳) 건수"], "30건")
+        self.assertIn("30건", summ["우리 회사 낙찰"])
+        self.assertEqual(len(sh["낙찰 목록"]) - 2, 60)
+        self.assertEqual(sh["낙찰업체 TOP"][2][:4], ["1", "가나정보", "1234567891", "30"])
+        self.assertEqual(sh["수요기관 TOP"][2][:3], ["1", "가시청", "60"])
+        self.assertEqual([r[0] for r in sh["월별 추이"][2:]], ["2026-06", "2026-07", "2026-08", "2026-09", "2026-10", "2026-11"])
+        # 다시 만들면: 확정 전(개찰 후 14일 안에 받은) 11/27~30 만 다시 받음
+        fake2 = self.fake()
+        with mock.patch.object(nara_app, "_orig_call_api", fake2):
+            self.r.build(m, rec, "202611", self.dir, dt.date(2026, 12, 10), budget=None)
+        self.assertTrue(fake2.calls)
+        self.assertTrue(all(c["bgn"][:8] >= "20261127" for c in fake2.calls), fake2.calls)
+
+    def test_budget_and_incomplete(self):
+        import datetime as dt
+        m, rec = self.member()
+        fake = self.fake()
+        with mock.patch.object(nara_app, "_orig_call_api", fake):
+            _, s = self.r.build(m, rec, "202611", self.dir, dt.date(2026, 12, 10), budget=2)
+        self.assertEqual(len(fake.calls), 2)
+        self.assertTrue(s["incomplete"])                    # 최근 구간부터 2번만 → 11월 앞부분 없음
+        self.assertIn("수집 전", self.sheets(os.path.join(self.dir, "000001", "reports", s["file"]))["요약"][14][1])
+
+    def test_daily_annual_only_once(self):
+        import datetime as dt
+        fake = self.fake()
+        with mock.patch.object(nara_app, "_orig_call_api", fake):
+            r = self.r.daily(dt.datetime(2026, 12, 3, 20, 0), self.dir)        # 5일 전: 데이터만 모음
+            self.assertEqual(r["reports"], [])
+            self.assertGreater(r["calls"], 0)
+            r = self.r.daily(dt.datetime(2026, 12, 6, 20, 0), self.dir)
+            self.assertEqual([(x["code"], x["month"]) for x in r["reports"]], [("000001", "202611")])   # 연간·사용 중만
+            r = self.r.daily(dt.datetime(2026, 12, 7, 20, 0), self.dir)        # 같은 달은 한 번만
+            self.assertEqual(r["reports"], [])
+        self.assertTrue(os.path.isfile(os.path.join(self.dir, "000001", "reports", "202611_000001_report.xlsx")))
+        self.assertFalse(os.path.exists(os.path.join(self.dir, "000002", "reports")))
+        self.assertTrue(all("Servc" in c["op"] for c in fake.calls))          # 사용 중 회원의 구분(용역)만 수집
+
+    def test_admin_api(self):
+        a = self.admin()
+        u = self.user(a)
+        self.assertEqual(u.get("/nara/api/admin/reports")["status"], 403)
+        r = a.get("/nara/api/admin/reports")["json"]
+        self.assertTrue(r["ok"] and r["registered"])
+        self.assertEqual([(m["code"], m["plan"]) for m in r["members"]], [("000001", "연간"), ("000002", "월간"), ("000003", "연간")])
+        fake = self.fake()
+        with mock.patch.object(nara_app, "_orig_call_api", fake):
+            r = a.post("/nara/api/admin/reports/make", {"code": "000002", "month": "202611"})["json"]   # 연간 아니어도 수동 생성 가능
+        self.assertTrue(r["ok"], r)
+        self.assertLessEqual(len(fake.calls), nara_app.report.WEB_BUDGET)
+        self.assertEqual(a.post("/nara/api/admin/reports/make", {"code": "000002", "month": "2026-11"})["status"], 400)
+        self.assertEqual(a.post("/nara/api/admin/reports/make", {"code": "999999", "month": "202611"})["status"], 404)
+        files = a.get("/nara/api/admin/reports")["json"]["members"][1]["files"]
+        self.assertEqual([f["name"] for f in files], ["202611_000002_report.xlsx"])
+        r = a.get("/nara/api/admin/reports/file?c=000002&f=202611_000002_report.xlsx")
+        self.assertEqual(r["status"], 200)
+        self.assertTrue(r["body"].startswith(b"PK"))
+        for bad in ("c=000002&f=../members.xlsx", "c=000001&f=202611_000002_report.xlsx", "c=..&f=x"):
+            self.assertEqual(a.get("/nara/api/admin/reports/file?" + bad)["status"], 404)
+        self.assertEqual(u.get("/nara/api/admin/reports/file?c=000002&f=202611_000002_report.xlsx")["status"], 403)
 
 
 class TestParse(unittest.TestCase):
