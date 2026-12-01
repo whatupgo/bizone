@@ -123,7 +123,7 @@
         <button class="primary" id="runBtn">조회 실행</button>
         <button type="button" id="autoBtn" class="admin-only" hidden title="그날 입찰공고·사전규격 전체를 받아 회원목록(bizone/members.xlsx) 조건으로 나눠 회원코드별 엑셀로 저장 (평일 20:00 자동 실행)">⚙ 자동화</button>
         <button type="button" id="autoFilesBtn" class="admin-only" hidden title="업체별 오늘 결과 엑셀 내려받기">📁 자동화 결과</button>
-        <button type="button" id="signupsBtn" class="admin-only" hidden title="bizone.dscloud.biz 홈페이지 사전 신청 목록">✉ 사전 신청</button>
+        <button type="button" id="signupsBtn" class="admin-only" hidden title="bizone.dscloud.biz 홈페이지 신청 (members.xlsx)">✉ 회원 신청</button>
       </div>
       <div class="hint" id="kwHint"></div>
     </div>
@@ -508,12 +508,13 @@ $("#autoFilesBtn").onclick = async () => {
 async function showSignups(){
   const r = await fetch("/api/signups").then(r => r.json());
   if (!r.ok) { $("#result").innerHTML = `<div class="err-box">${esc(r.error || "목록을 못 읽었습니다")}</div>`; return; }
-  const rows = r.signups;
-  $("#result").innerHTML = `<div class="card"><h2>홈페이지 사전 신청 <span style="font-weight:400;font-size:12px">(${rows.length}건 · bizone.dscloud.biz)</span></h2>
-    <div class="hint">개인정보입니다 — 오픈 안내 목적 외 사용 금지, 정식 오픈 후 1년 또는 철회 요청 시 삭제 · <a href="api/signups/csv">CSV 내려받기</a></div>` +
-    (rows.length ? `<table style="margin-top:10px;width:100%"><thead><tr><th>이메일</th><th>주력분야</th><th>신청일시</th><th>최근수정</th><th></th></tr></thead><tbody>` +
-      rows.map(x => `<tr><td>${esc(x.email)}</td><td>${esc(x.field)}</td><td>${esc(x.created)}</td><td>${esc(x.updated)}</td>
-        <td><button class="link" data-del-signup="${esc(x.email)}">삭제</button></td></tr>`).join("") + `</tbody></table>`
+  const rows = r.members, cols = [["code","회원코드"],["joined","입력일자"],["name","사업명"],["bizno","사업자번호"],["person","이름"],
+    ["phone","연락처"],["email","이메일"],["include","포함"],["exclude","제외"],["kinds","구분"],["active","사용"]];
+  $("#result").innerHTML = `<div class="card"><h2>회원 신청 목록 <span style="font-weight:400;font-size:12px">(${rows.length}건 · members.xlsx)</span></h2>
+    <div class="hint">bizone.dscloud.biz 홈페이지 신청이 members.xlsx 에 자동으로 추가됩니다 · 개인정보 — 서비스 제공 목적 외 사용 금지 ·
+      수정·삭제는 <a href="${fileUrl("", "members.xlsx")}">members.xlsx 내려받기</a> 후 엑셀에서 고쳐 File Station 으로 다시 올리세요</div>` +
+    (rows.length ? `<div style="overflow:auto"><table style="margin-top:10px;width:100%"><thead><tr>${cols.map(c => `<th>${c[1]}</th>`).join("")}</tr></thead><tbody>` +
+      rows.map(x => `<tr>${cols.map(c => `<td>${esc(x[c[0]])}</td>`).join("")}</tr>`).join("") + `</tbody></table></div>`
       : `<div class="empty">아직 신청이 없습니다.</div>`) + `</div>`;
 }
 $("#signupsBtn").onclick = showSignups;
@@ -524,10 +525,7 @@ $("#addBtn").onclick = async () => {
 };
 $("#apiList").onclick = async e => { const pk = e.target.dataset.rm; if (!pk || !confirm(pk + " 을(를) 목록에서 뺄까요?")) return;
   await fetch("/api/remove", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({pk})}); loadSpecs(); };
-$("#result").onclick = async e => {
-  const del = e.target.dataset.delSignup;
-  if (del) { if (!confirm(del + " 신청을 삭제할까요? (되돌릴 수 없음)")) return;
-    const r = await post("/api/signups/delete", {email: del}); if (!r.ok) alert(r.error); showSignups(); return; }
+$("#result").onclick = e => {
   const th = e.target.closest("th[data-sort]"); if (th) { const c = th.dataset.sort; SORT = {col:c, dir: SORT.col === c ? -SORT.dir : 1}; render(); return; }
   const pg = e.target.dataset.pg; if (pg) { $("#pageNo").value = pg; run(); return; }
   if (e.target.id === "csvBtn") { downloadCsv(); return; }

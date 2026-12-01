@@ -420,7 +420,8 @@ class TestAutomate(Base):
         self.assertEqual([(m["code"], m["name"]) for m in ms], [("000001", "bizone"), ("000002", "가나다상사")])
         self.assertEqual((ms[0]["include"], ms[0]["exclude"]), (["정보화", "유지보수"], ["청소"]))
         rows = b.read_xlsx(os.path.join(self.dir, "members.xlsx"))
-        self.assertEqual(rows[0][:3], ["회원코드", "업체명", "포함"])
+        self.assertEqual(rows[0], ["회원코드", "입력일자", "사업명", "사업자번호", "이름", "연락처", "이메일", "포함", "제외",
+                                   "구분", "금액", "사전규격", "사용", "메모"])
         self.assertEqual([r[0] for r in rows[1:]], ["000001", "000002"])      # 엑셀에 코드가 채워짐
         # 새 줄 추가(코드 비움) + 기존 업체 이름 같은 줄 → 기존 코드 재사용, 새 업체는 다음 번호
         self.members([{"code": "000001", "name": "bizone", "include": "정보화"},
@@ -578,10 +579,26 @@ class TestAutomate(Base):
 
 class TestSignup(Base):
     ORIGIN = {"Origin": "https://bizone.dscloud.biz"}
+    BIZ1, BIZ2 = "123-45-67891", "1111111119"    # 검증번호가 맞는 가짜 사업자번호
+
+    def setUp(self):
+        super().setUp()
+        self.dir = os.path.join(TMP, "bizone")
+        os.makedirs(self.dir)
+        self.p = mock.patch.object(nara_app.bizone, "FOLDER", self.dir)
+        self.p.start()
+
+    def tearDown(self):
+        self.p.stop()
+        super().tearDown()
 
     def sign(self, body, ip="203.0.113.5", **kw):
-        b = dict({"email": "a@b.co.kr", "field": "용역", "consent": True}, **body)
+        b = dict({"name": "가나정보", "bizno": self.BIZ1, "person": "홍길동", "phone": "010-1234-5678",
+                  "email": "a@b.co.kr", "include": "정보화, 유지보수", "exclude": "", "kinds": "용역", "consent": True}, **body)
         return Client(ip).post("/nara/api/signup", b, headers=kw.get("headers", self.ORIGIN))
+
+    def rows(self):
+        return nara_app.bizone.member_rows(self.dir)
 
     def test_preflight_and_origin(self):
         r = Client().req("OPTIONS", "/nara/api/signup", headers=self.ORIGIN)
@@ -596,20 +613,39 @@ class TestSignup(Base):
         r = Client().post("/nara/api/signup", {"email": "a@b.co.kr"}, headers=self.ORIGIN, csrf=False)
         self.assertEqual(r["status"], 403)                                   # X-Requested-With 없음
 
-    def test_save_dedupe_validate(self):
-        r = self.sign({"email": "Kim@Example.com"})
+    def test_save_to_members_xlsx(self):
+        r = self.sign({"email": "Kim@Example.com", "include": " 정보화 ,유지보수,,정보화\n 홈페이지 ", "exclude": "청소, 경비"})
         self.assertEqual(r["status"], 200, r["json"])
-        self.assertTrue(r["json"]["ok"])
+        self.assertEqual((r["json"]["ok"], r["json"]["already"], r["json"]["code"]), (True, False, "000001"))
         self.assertEqual(dict(r["headers"])["Access-Control-Allow-Origin"], "https://bizone.dscloud.biz")
-        r = self.sign({"email": "kim@example.com", "field": "공사"})
-        self.assertTrue(r["json"].get("already"))
-        rows = nara_app.jread(nara_app.SIGNUPS, [])
-        self.assertEqual([(x["email"], x["field"]) for x in rows], [("kim@example.com", "공사")])
-        self.assertEqual(self.sign({"email": "nope"})["status"], 400)
-        self.assertEqual(self.sign({"field": "기타"})["status"], 400)
-        self.assertEqual(self.sign({"consent": False})["status"], 400)
-        self.sign({"email": "bot@x.com", "company_url": "http://spam"})   # 봇 칸 채우면 저장 안 함
-        self.assertEqual(len(nara_app.jread(nara_app.SIGNUPS, [])), 1)
+        (row,) = self.rows()
+        self.assertEqual({k: row[k] for k in ("code", "name", "bizno", "person", "phone", "email", "include", "exclude",
+                                               "kinds", "pre", "active")},
+                         {"code": "000001", "name": "가나정보", "bizno": "123-45-67891", "person": "홍길동",
+                          "phone": "010-1234-5678", "email": "kim@example.com", "include": "정보화, 유지보수, 홈페이지",
+                          "exclude": "청소, 경비", "kinds": "용역", "pre": "Y", "active": "Y"})
+        self.assertRegex(row["joined"], r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$")
+        # 자동화가 읽는 조건으로도 그대로 쓰임
+        ms, _ = nara_app.bizone.load_members(self.dir)
+        self.assertEqual((ms[0]["include"], ms[0]["exclude"]), (["정보화", "유지보수", "홈페이지"], ["청소", "경비"]))
+        # 같은 사업자번호 → 그 줄을 고침 (입력일자·회원코드 유지), 다른 사업자 → 새 줄·새 코드
+        joined = row["joined"]
+        r = self.sign({"bizno": "1234567891", "phone": "0212345678", "kinds": "전체"})
+        self.assertTrue(r["json"]["already"])
+        r = self.sign({"name": "다라건설", "bizno": self.BIZ2})
+        self.assertEqual(r["json"]["code"], "000002")
+        rows = self.rows()
+        self.assertEqual([(x["code"], x["name"], x["phone"], x["kinds"]) for x in rows],
+                         [("000001", "가나정보", "02-1234-5678", "전체"), ("000002", "다라건설", "010-1234-5678", "용역")])
+        self.assertEqual(rows[0]["joined"], joined)
+
+    def test_validation(self):
+        for body in ({"name": ""}, {"bizno": "123-45-67890"}, {"bizno": "12345"}, {"person": " "},
+                     {"phone": "1234"}, {"email": "nope"}, {"include": " , ,"}, {"kinds": "기타"}, {"consent": False}):
+            r = self.sign(body, ip="192.0.2.%d" % (len(str(body)) % 200))
+            self.assertEqual(r["status"], 400, body)
+        self.sign({"company_url": "http://spam"})                      # 봇 칸 채우면 저장 안 함
+        self.assertEqual(self.rows(), [])
 
     def test_rate_limit(self):
         for i in range(5):
@@ -617,19 +653,14 @@ class TestSignup(Base):
         self.assertEqual(self.sign({"email": "u9@x.com"}, ip="198.51.100.9")["status"], 429)
         self.assertEqual(self.sign({"email": "u9@x.com"}, ip="198.51.100.10")["status"], 200)
 
-    def test_admin_list_csv_delete(self):
+    def test_admin_list(self):
         self.sign({"email": "lee@x.com"})
         a = self.admin()
         u = self.user(a)
         self.assertEqual(u.get("/nara/api/signups")["status"], 403)
         self.assertEqual(Client().get("/nara/api/signups")["status"], 401)
-        self.assertEqual([x["email"] for x in a.get("/nara/api/signups")["json"]["signups"]], ["lee@x.com"])
-        r = a.get("/nara/api/signups/csv")
-        self.assertTrue(r["body"].startswith(b"\xef\xbb\xbf"))
-        self.assertIn("lee@x.com", r["body"].decode("utf-8-sig"))
-        self.assertTrue(a.post("/nara/api/signups/delete", {"email": "lee@x.com"})["json"]["ok"])
-        self.assertEqual(a.get("/nara/api/signups")["json"]["signups"], [])
-        self.assertEqual(Client().get("/nara/data/signups.json")["status"], 404)
+        self.assertEqual([x["email"] for x in a.get("/nara/api/signups")["json"]["members"]], ["lee@x.com"])
+        self.assertEqual(Client().get("/bizone/members.xlsx")["status"], 404)          # 웹으로 못 받음
 
 
 class TestParse(unittest.TestCase):

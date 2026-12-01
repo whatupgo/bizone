@@ -64,16 +64,23 @@ PRE_COLS = [("_구분", "구분", 6, "s"), ("_일치", "일치 단어", 14, "s")
             ("bidNtceNoList", "입찰공고번호", 16, "s"), ("specDocFileUrl1", "규격문서1", 10, "u"), ("specDocFileUrl2", "규격문서2", 10, "u"),
             ("specDocFileUrl3", "규격문서3", 10, "u")]
 # 회원 목록 열 (제목에 이 글자가 들어 있으면 그 열로 인식)
-MEMBER_COLS = [("code", "회원코드", 11, ("코드",)), ("name", "업체명", 22, ("업체", "회사", "회원명")),
-               ("include", "포함", 40, ("포함", "검색어", "키워드")), ("exclude", "제외", 20, ("제외",)),
-               ("kinds", "구분", 14, ("구분",)), ("amount", "금액", 14, ("금액",)), ("pre", "사전규격", 9, ("사전",)),
+MEMBER_COLS = [("code", "회원코드", 10, ("코드",)), ("joined", "입력일자", 17, ("입력일", "신청일", "등록일", "가입")),
+               ("name", "사업명", 22, ("업체", "회사", "회원명", "사업명", "상호")),
+               ("bizno", "사업자번호", 14, ("사업자",)), ("person", "이름", 10, ("이름", "성명", "담당")),
+               ("phone", "연락처", 15, ("연락", "전화", "휴대")), ("email", "이메일", 26, ("메일",)),
+               ("include", "포함", 40, ("포함", "검색어", "키워드")), ("exclude", "제외", 24, ("제외",)),
+               ("kinds", "구분", 12, ("구분",)), ("amount", "금액", 14, ("금액",)), ("pre", "사전규격", 9, ("사전",)),
                ("active", "사용", 6, ("사용",)), ("memo", "메모", 30, ("메모", "비고"))]
 GUIDE = [
     "회원 목록 작성 방법 — 첫 시트(회원목록)에 업체 한 줄씩",
     "",
-    "회원코드: 비워 두세요. 평일 20시 자동 실행(또는 관리자 '⚙ 자동화') 때 000001 부터 순서대로 발급해 채워 넣습니다.",
+    "bizone.dscloud.biz 홈페이지에서 신청하면 이 파일 맨 아래에 한 줄이 자동으로 추가됩니다(같은 사업자번호는 그 줄을 고침).",
+    "",
+    "회원코드: 비워 두세요. 신청 즉시·평일 20시 자동 실행(또는 관리자 '⚙ 자동화') 때 000001 부터 순서대로 발급해 채워 넣습니다.",
     "          결과 폴더·파일 이름이 회원코드입니다 → bizone/000001/20261201_000001.xlsx (입찰공고), 20261201_000001_pre.xlsx (사전규격)",
-    "업체명: 자유롭게 (한글 가능). 같은 업체명이면 같은 회원코드를 다시 씁니다.",
+    "입력일자: 홈페이지 신청 때 자동 기록 (직접 넣을 때는 비워 두거나 날짜 입력)",
+    "사업명: 자유롭게 (한글 가능). 같은 사업명이면 같은 회원코드를 다시 씁니다.",
+    "사업자번호·이름·연락처·이메일: 연락용 정보 (조회 조건에는 쓰이지 않음)",
     "포함: 공고명(사전규격은 품명)에 들어갈 단어, 쉼표로 구분. 하나라도 있으면 포함. * 이면 전부",
     "제외: 공고명에 있으면 빼는 단어, 쉼표로 구분 (선택)",
     "구분: 용역 / 물품 / 공사 / 전체 — 쉼표로 여러 개 (선택, 기본 용역)",
@@ -426,6 +433,59 @@ def write_members(path, recs):
                       {"name": "작성방법", "cols": [], "rows": [[g] for g in GUIDE], "filter": False}])
 
 
+def _colmap(head):
+    """1행 = 열 이름 → {키: 열 번호} (제목에 MEMBER_COLS 의 글자가 들어 있으면 그 열)"""
+    colmap = {}
+    for i, h in enumerate(head):
+        for key, _, _, hints in MEMBER_COLS:
+            if key not in colmap and any(x in h for x in hints):
+                colmap[key] = i
+                break
+    if "name" not in colmap or "include" not in colmap:
+        raise RuntimeError("members.xlsx 1행에 '사업명(업체명)'·'포함' 열이 있어야 합니다")
+    return colmap
+
+
+def member_rows(folder=None):
+    """members.xlsx 의 줄들 [{키: 값}] (빈 줄 제외, 파일 없으면 [])"""
+    path = os.path.join(folder or FOLDER, MEMBERS_FILE)
+    if not os.path.isfile(_fs(path)):
+        return []
+    rows = read_xlsx(path)
+    if not rows:
+        return []
+    colmap = _colmap(rows[0])
+    recs = [{k: (row[i] if i < len(row) else "") for k, i in colmap.items()} for row in rows[1:]]
+    return [r for r in recs if any(r.values())]
+
+
+def _digits(s):
+    return re.sub(r"\D", "", str(s or ""))
+
+
+def add_member(data, folder=None):
+    """홈페이지 신청 한 건 → members.xlsx. 같은 사업자번호 줄이 있으면 그 줄을 고침(입력일자·코드·사용·메모 유지).
+    회원코드는 바로 발급. 돌려줌: (회원코드, 기존 줄을 고쳤는지)"""
+    folder = folder or FOLDER
+    path = os.path.join(folder, MEMBERS_FILE)
+    if not os.path.isfile(_fs(path)):
+        load_members(folder)                       # 빈 양식(또는 예전 txt 조건) 으로 새로 만듦
+    recs = member_rows(folder)
+    key = _digits(data.get("bizno"))
+    updated = False
+    for r in recs:
+        if key and _digits(r.get("bizno")) == key:
+            r.update({k: v for k, v in data.items() if k not in ("joined", "code")})
+            updated = True
+            break
+    else:
+        recs.append(dict({"pre": "Y", "active": "Y"}, **data))
+    write_members(path, recs)
+    load_members(folder)                           # 회원코드 발급 → 엑셀에 채워 넣음
+    code = next((r.get("code", "") for r in member_rows(folder) if key and _digits(r.get("bizno")) == key), "")
+    return code, updated
+
+
 def load_members(folder=None, assign=True):
     """members.xlsx → (회원 목록, 경고). 회원코드가 빈 줄은 6자리 일련번호를 발급해 엑셀에 채워 넣음"""
     folder = folder or FOLDER
@@ -442,15 +502,7 @@ def load_members(folder=None, assign=True):
         raise RuntimeError("members.xlsx 를 읽을 수 없습니다: %s" % e)
     if not rows:
         return [], warns
-    # 1행 = 열 이름 → 어느 열이 무엇인지
-    colmap = {}
-    for i, h in enumerate(rows[0]):
-        for key, _, _, hints in MEMBER_COLS:
-            if key not in colmap and any(x in h for x in hints):
-                colmap[key] = i
-                break
-    if "name" not in colmap or "include" not in colmap:
-        raise RuntimeError("members.xlsx 1행에 '업체명'·'포함' 열이 있어야 합니다")
+    colmap = _colmap(rows[0])
     db = _jread(_members_db_path(), {"members": {}})
     known = db.setdefault("members", {})
     by_name = {}

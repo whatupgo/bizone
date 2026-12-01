@@ -18,6 +18,8 @@ DEV = os.path.dirname(os.path.abspath(__file__))
 NARA = os.path.dirname(DEV)
 BLOG = os.path.dirname(NARA)
 os.environ.setdefault("NARA_DATA", os.path.join(DEV, "data"))
+# 회원목록·자동화 결과도 개발용 폴더로 (blog/bizone 의 실제 members.xlsx 를 건드리지 않게)
+os.environ.setdefault("NARA_PRESETS", os.path.join(os.environ["NARA_DATA"], "bizone"))
 os.makedirs(os.path.join(os.environ["NARA_DATA"], "specs"), exist_ok=True)
 sys.path.insert(0, BLOG)
 

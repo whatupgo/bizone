@@ -112,10 +112,15 @@ python dev\seed.py --reset   # dev/data 초기화
 - 홈페이지 `https://bizone.dscloud.biz/` (NAS `/web/index.html`, 원본 `D:\projects\web\bizone-home`, 정적 nginx라 파이썬 없음)
   의 사전 신청 폼이 **다른 도메인**인 `https://blog.bizone.dscloud.biz/nara/api/signup` 으로 POST (CORS)
 - `api/signup`: 로그인 없이. `SIGNUP_ORIGINS` 출처만(그 외·Origin 없음 403), OPTIONS 프리플라이트 204,
-  POST 는 `X-Requested-With: nara` 필수. 이메일·분야(`SIGNUP_FIELDS`)·`consent: true` 검증, 숨은 칸 `company_url` 채우면 저장 안 함(봇),
-  IP당 10분 5회(`data/signup_rate.json`), 같은 이메일은 갱신, 최대 5,000건 → `data/signups.json` (**개인정보 — git·웹 공개 금지**)
-- 관리자: `GET api/signups`, `GET api/signups/csv`(BOM), `POST api/signups/delete {email}` · 화면 버튼 **✉ 사전 신청**
-- 홈페이지 로컬 미리보기(launch `bizone-home`, 8792)는 로컬 nara 서버(8770)로 보냄 → 둘 다 띄워서 시험
+  POST 는 `X-Requested-With: nara` 필수. 사업명·사업자번호(검증번호)·이름·연락처·이메일·포함(필수)·제외·구분·`consent: true` 검증,
+  숨은 칸 `company_url` 채우면 저장 안 함(봇), IP당 10분 5회(`data/signup_rate.json`)
+  → `bizone.add_member()` 가 **`bizone/members.xlsx` 에 한 줄 추가**(입력일자 자동, 사전규격·사용 Y, 회원코드 즉시 발급).
+  같은 사업자번호면 그 줄을 고침(입력일자·코드·사용·메모 유지). 최대 3,000줄 (**개인정보 — git·웹 공개 금지**)
+- members.xlsx 열: 회원코드|입력일자|사업명|사업자번호|이름|연락처|이메일|포함|제외|구분|금액|사전규격|사용|메모
+  (예전 '업체명' 제목도 사업명으로 읽음. 쓰기는 `write_members` 가 우리 양식으로 다시 씀)
+- 관리자: `GET api/signups` (members.xlsx 줄, 입력일자 최신순) · 화면 버튼 **✉ 회원 신청**
+- 홈페이지 로컬 미리보기(launch `bizone-home`, 8792)는 로컬 nara 서버(8770)로 보냄 → 둘 다 띄워서 시험.
+  로컬 서버(dev/serve.py)는 `NARA_PRESETS=dev/data/bizone` 이라 blog/bizone 의 실제 members.xlsx 를 안 건드림
 
 ## 알려진 사항 / 개선 후보
 - `nara_app.py` 의 `NARA_DATA` 환경변수 지원은 로컬 개발용으로 추가됨(2026-11-30). NAS 동작은 동일
