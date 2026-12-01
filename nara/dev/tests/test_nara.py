@@ -594,7 +594,7 @@ class TestSignup(Base):
 
     def sign(self, body, ip="203.0.113.5", **kw):
         b = dict({"name": "가나정보", "bizno": self.BIZ1, "person": "홍길동", "phone": "010-1234-5678",
-                  "email": "a@b.co.kr", "include": "정보화, 유지보수", "exclude": "", "kinds": "용역", "consent": True}, **body)
+                  "email": "a@b.co.kr", "include": "정보화, 유지보수", "exclude": "", "kinds": ["용역"], "consent": True}, **body)
         return Client(ip).post("/nara/api/signup", b, headers=kw.get("headers", self.ORIGIN))
 
     def rows(self):
@@ -630,18 +630,20 @@ class TestSignup(Base):
         self.assertEqual((ms[0]["include"], ms[0]["exclude"]), (["정보화", "유지보수", "홈페이지"], ["청소", "경비"]))
         # 같은 사업자번호 → 그 줄을 고침 (입력일자·회원코드 유지), 다른 사업자 → 새 줄·새 코드
         joined = row["joined"]
-        r = self.sign({"bizno": "1234567891", "phone": "0212345678", "kinds": "전체"})
+        r = self.sign({"bizno": "1234567891", "phone": "0212345678", "kinds": ["공사", "용역", "용역"]})
         self.assertTrue(r["json"]["already"])
+        self.assertEqual(nara_app.bizone.load_members(self.dir)[0][0]["kinds"], ["용역", "공사"])   # 자동화가 두 구분 모두 조회
         r = self.sign({"name": "다라건설", "bizno": self.BIZ2})
         self.assertEqual(r["json"]["code"], "000002")
         rows = self.rows()
         self.assertEqual([(x["code"], x["name"], x["phone"], x["kinds"]) for x in rows],
-                         [("000001", "가나정보", "02-1234-5678", "전체"), ("000002", "다라건설", "010-1234-5678", "용역")])
+                         [("000001", "가나정보", "02-1234-5678", "용역, 공사"), ("000002", "다라건설", "010-1234-5678", "용역")])
         self.assertEqual(rows[0]["joined"], joined)
 
     def test_validation(self):
         for body in ({"name": ""}, {"bizno": "123-45-67890"}, {"bizno": "12345"}, {"person": " "},
-                     {"phone": "1234"}, {"email": "nope"}, {"include": " , ,"}, {"kinds": "기타"}, {"consent": False}):
+                     {"phone": "1234"}, {"email": "nope"}, {"include": " , ,"}, {"kinds": ["기타"]}, {"kinds": []},
+                     {"kinds": ["용역", "전체"]}, {"consent": False}):
             r = self.sign(body, ip="192.0.2.%d" % (len(str(body)) % 200))
             self.assertEqual(r["status"], 400, body)
         self.sign({"company_url": "http://spam"})                      # 봇 칸 채우면 저장 안 함

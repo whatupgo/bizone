@@ -47,7 +47,7 @@ FAILS = os.path.join(DATA, "fails.json")
 SIGNUP_RATE = os.path.join(DATA, "signup_rate.json")
 SIGNUP_ORIGINS = {"https://bizone.dscloud.biz", "http://bizone.dscloud.biz",
                   "http://127.0.0.1:8792", "http://localhost:8792"}   # 뒤 둘은 로컬 미리보기
-SIGNUP_KINDS = ("용역", "물품", "공사", "전체")
+SIGNUP_KINDS = ("용역", "물품", "공사")                 # 홈페이지 체크박스 (여러 개 선택 → "용역, 물품")
 SIGNUP_MAX = 3000                                       # members.xlsx 최대 줄 수 (넘으면 접수 중단)
 SIGNUP_RATE_N, SIGNUP_RATE_SEC = 5, 600                 # IP당 10분 5회
 EMAIL_RE = re.compile(r"^[A-Za-z0-9._%+\-]+@[A-Za-z0-9\-]+(\.[A-Za-z0-9\-]+)*\.[A-Za-z]{2,}$")
@@ -354,7 +354,10 @@ def add_signup(r):
     bizno, phone = re.sub(r"\D", "", r.s("bizno")), re.sub(r"\D", "", r.s("phone"))
     email = r.s("email").lower()
     include, exclude = _word_list(b.get("include")), _word_list(b.get("exclude"))
-    kinds = r.s("kinds") or "용역"
+    raw = b.get("kinds")
+    picked = [str(k).strip() for k in (raw if isinstance(raw, list) else re.split(r"[,，]", str(raw or "")))][:10]
+    picked = [k for k in picked if k]
+    kinds = ", ".join(k for k in SIGNUP_KINDS if k in picked)
     if not name:
         return bad("사업명을 입력해 주세요.")
     if not valid_bizno(bizno):
@@ -367,8 +370,8 @@ def add_signup(r):
         return bad("이메일 주소를 다시 확인해 주세요.")
     if not include:
         return bad("공고명 포함 단어를 하나 이상 입력해 주세요.")
-    if kinds not in SIGNUP_KINDS:
-        return bad("공고 구분을 선택해 주세요.")
+    if not picked or any(k not in SIGNUP_KINDS for k in picked):
+        return bad("공고 구분(용역·물품·공사)을 하나 이상 선택해 주세요.")
     if b.get("consent") is not True:
         return bad("개인정보 수집·이용에 동의해 주세요.")
     now = time.time()

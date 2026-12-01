@@ -1,4 +1,4 @@
-# 나라장터 OpenAPI 조회기 (nara)
+﻿# 나라장터 OpenAPI 조회기 (nara)
 
 조달청 나라장터 OpenAPI(data.go.kr)를 조회하는 로그인 기반 웹서비스.
 운영: https://blog.bizone.dscloud.biz/nara/ — 집 Synology NAS, Web Station + uWSGI, **Python 3.9.14**.
@@ -112,7 +112,7 @@ python dev\seed.py --reset   # dev/data 초기화
 - 홈페이지 `https://bizone.dscloud.biz/` (NAS `/web/index.html`, 원본 `D:\projects\web\bizone-home`, 정적 nginx라 파이썬 없음)
   의 사전 신청 폼이 **다른 도메인**인 `https://blog.bizone.dscloud.biz/nara/api/signup` 으로 POST (CORS)
 - `api/signup`: 로그인 없이. `SIGNUP_ORIGINS` 출처만(그 외·Origin 없음 403), OPTIONS 프리플라이트 204,
-  POST 는 `X-Requested-With: nara` 필수. 사업명·사업자번호(검증번호)·이름·연락처·이메일·포함(필수)·제외·구분·`consent: true` 검증,
+  POST 는 `X-Requested-With: nara` 필수. 사업명·사업자번호(검증번호)·이름·연락처·이메일·포함(필수)·제외·구분(용역/물품/공사 체크박스 여러 개 → "용역, 공사")·`consent: true` 검증,
   숨은 칸 `company_url` 채우면 저장 안 함(봇), IP당 10분 5회(`data/signup_rate.json`)
   → `bizone.add_member()` 가 **`bizone/members.xlsx` 에 한 줄 추가**(입력일자 자동, 사전규격·사용 Y, 회원코드 즉시 발급).
   같은 사업자번호면 그 줄을 고침(입력일자·코드·사용·메모 유지). 최대 3,000줄 (**개인정보 — git·웹 공개 금지**)
