@@ -772,6 +772,121 @@ class TestCancelAdmin(SignupBase):
         self.assertEqual(Client().get("/bizone/cancels.xlsx")["status"], 404)
 
 
+class TestKakao(SignupBase):
+    KEY = "0123456789abcdef0123456789abcdef"
+
+    def fake(self, fail_send=False):
+        """kakao._post 대신 — 호출 기록, 토큰 발급·메시지 전송 흉내"""
+        calls = []
+
+        def f(url, data, token=None):
+            calls.append({"url": url, "data": dict(data), "token": token})
+            if url.endswith("/oauth/token"):
+                if data["grant_type"] == "authorization_code":
+                    return {"access_token": "AT1", "expires_in": 21599, "refresh_token": "RT1",
+                            "refresh_token_expires_in": 5183999, "scope": "talk_message"}
+                return {"access_token": "AT2", "expires_in": 21599}
+            if fail_send:
+                raise nara_app.kakao.KakaoError("카카오 오류 -401: expired")
+            return {"result_code": 0}
+        f.calls = calls
+        return f
+
+    def connect(self, a, fake):
+        self.assertTrue(a.post("/nara/api/admin/kakao/key", {"rest_key": self.KEY})["json"]["ok"])
+        url = a.post("/nara/api/admin/kakao/login")["json"]["url"]
+        from urllib.parse import urlparse, parse_qs
+        q = parse_qs(urlparse(url).query)
+        self.assertEqual((q["client_id"][0], q["scope"][0]), (self.KEY, "talk_message"))
+        self.assertTrue(q["redirect_uri"][0].endswith("/nara/api/kakao/callback"))
+        with mock.patch.object(nara_app.kakao, "_post", fake):
+            r = Client().get("/nara/api/kakao/callback?code=C1&state=" + q["state"][0])   # 세션 쿠키 없이 state 로만
+        self.assertIn("카카오톡 연결 완료".encode(), r["body"])
+        return q["state"][0]
+
+    def test_connect_and_status_hides_secrets(self):
+        a = self.admin()
+        self.assertEqual(a.post("/nara/api/admin/kakao/key", {"rest_key": "short"})["status"], 400)
+        self.assertEqual(self.user(a).get("/nara/api/admin/kakao")["status"], 403)
+        fake = self.fake()
+        state = self.connect(a, fake)
+        tok = [c for c in fake.calls if c["url"].endswith("/oauth/token")][0]["data"]
+        self.assertEqual((tok["grant_type"], tok["code"], tok["client_id"]), ("authorization_code", "C1", self.KEY))
+        with mock.patch.object(nara_app.kakao, "_post", fake):                         # state 는 한 번만
+            r = Client().get("/nara/api/kakao/callback?code=C2&state=" + state)
+        self.assertIn("연결 실패".encode(), r["body"])
+        s = a.get("/nara/api/admin/kakao")
+        self.assertTrue(s["json"]["connected"])
+        self.assertEqual(s["json"]["keyTail"], "cdef")
+        for secret in (self.KEY, "AT1", "RT1"):
+            self.assertNotIn(secret.encode(), s["body"])
+        self.assertEqual(Client().get("/nara/data/kakao.json")["status"], 404)
+        with mock.patch.object(nara_app.kakao, "_post", fake):
+            self.assertTrue(a.post("/nara/api/admin/kakao/test")["json"]["ok"])
+        sent = fake.calls[-1]
+        self.assertTrue(sent["url"].endswith("/v2/api/talk/memo/default/send"))
+        self.assertEqual(sent["token"], "AT1")
+        self.assertIn("시험 메시지", json.loads(sent["data"]["template_object"])["text"])
+        self.assertTrue(a.post("/nara/api/admin/kakao/disconnect")["json"]["ok"])
+        self.assertFalse(a.get("/nara/api/admin/kakao")["json"]["connected"])
+
+    def test_bad_state_rejected(self):
+        a = self.admin()
+        a.post("/nara/api/admin/kakao/key", {"rest_key": self.KEY})
+        a.post("/nara/api/admin/kakao/login")
+        fake = self.fake()
+        with mock.patch.object(nara_app.kakao, "_post", fake):
+            r = Client().get("/nara/api/kakao/callback?code=C1&state=forged")
+        self.assertIn("연결 실패".encode(), r["body"])
+        self.assertEqual(fake.calls, [])
+
+    def test_notify_on_signup_and_cancel(self):
+        a = self.admin()
+        fake = self.fake()
+        self.connect(a, fake)
+        n = len(fake.calls)
+        with mock.patch.object(nara_app.kakao, "_post", fake):
+            self.assertTrue(self.sign({})["json"]["ok"])
+            self.assertTrue(self.sign({"kinds": ["용역", "공사"]})["json"]["already"])
+            self.assertEqual(Client("203.0.113.9").post("/nara/api/cancel", {"bizno": self.BIZ1, "phone": "01012345678"},
+                                                        headers=self.ORIGIN)["json"]["state"], "requested")
+        texts = [json.loads(c["data"]["template_object"]) for c in fake.calls[n:] if "template_object" in c["data"]]
+        self.assertEqual(len(texts), 3)
+        self.assertIn("새 서비스 신청", texts[0]["text"])
+        self.assertIn("가나정보", texts[0]["text"])
+        self.assertIn("회원번호 000001", texts[0]["text"])
+        self.assertIn("신청 내용 변경", texts[1]["text"])
+        self.assertIn("해지신청 접수", texts[2]["text"])
+        self.assertTrue(texts[2]["link"]["web_url"].endswith("/nara/admin"))
+        self.assertTrue(all(len(t["text"]) <= 200 for t in texts))
+
+    def test_signup_ok_when_kakao_fails_or_off(self):
+        fake = self.fake(fail_send=True)
+        with mock.patch.object(nara_app.kakao, "_post", fake):
+            self.assertTrue(self.sign({})["json"]["ok"])                                  # 연결 안 됨 → 호출 없음
+        self.assertEqual(fake.calls, [])
+        a = self.admin()
+        self.connect(a, self.fake())
+        with mock.patch.object(nara_app.kakao, "_post", fake):
+            r = self.sign({"name": "다라건설", "bizno": self.BIZ2})                          # 카톡 실패해도 신청 성공
+        self.assertTrue(r["json"]["ok"])
+        self.assertIn("보내기 실패", a.get("/nara/api/admin/kakao")["json"]["lastError"])
+
+    def test_refresh_when_expired(self):
+        a = self.admin()
+        self.connect(a, self.fake())
+        d = nara_app.kakao.load()
+        d["access_exp"] = 0
+        nara_app.kakao.save(d)
+        fake = self.fake()
+        with mock.patch.object(nara_app.kakao, "_post", fake):
+            self.assertTrue(a.post("/nara/api/admin/kakao/test")["json"]["ok"])
+        self.assertEqual(fake.calls[0]["data"]["grant_type"], "refresh_token")
+        self.assertEqual(fake.calls[0]["data"]["refresh_token"], "RT1")
+        self.assertEqual(fake.calls[1]["token"], "AT2")
+        self.assertEqual(nara_app.kakao.load()["refresh_token"], "RT1")                   # 새 리프레시 토큰 없으면 유지
+
+
 class TestReport(Base):
     AWARD = "15129397"
 

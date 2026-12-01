@@ -146,6 +146,17 @@ python dev\seed.py --reset   # dev/data 초기화
   (요금제 상관없이 수동, WEB_BUDGET 5페이지만 보충 ~30초), `GET api/admin/reports/file?c=&f=` (REPORT_RE·코드 일치만)
 - uWSGI(root)가 만든 폴더·파일은 `_own()` 으로 데이터/회원 폴더 주인에게 넘김 (예약 실행은 권한 내려 돌므로)
 - 회원에게 자동 발송 기능은 없음 — 관리자가 내려받아 전달
+
+## 카카오톡 알림 (`kakao.py`, 2026-12-02) — 관리자 본인 카톡 '나에게 보내기'
+- 신청(새/변경)·해지신청 접수 때 `kakao.notify()` (실패·미연결이어도 예외 없음, 락 밖에서 호출, 타임아웃 5초)
+- 설정: 관리자 페이지 탭 **🔔 카카오톡 알림** — REST API 키(32자 hex)·Client Secret(선택) 저장 → '카카오톡 연결' →
+  `kauth.kakao.com/oauth/authorize?scope=talk_message&state=` → 콜백 **`/nara/api/kakao/callback`** (로그인 구역 밖:
+  카카오에서 돌아오는 이동엔 SameSite=Strict 쿠키가 안 붙음 → 관리자가 만든 1회용 state 10분으로만 확인) → 토큰 교환
+- 카카오 디벨로퍼스: Web 사이트 도메인 `https://blog.bizone.dscloud.biz`, Redirect URI `https://blog.bizone.dscloud.biz/nara/api/kakao/callback`,
+  동의항목 talk_message. `base_url()` 은 *.dscloud.biz 면 항상 https
+- 저장 `data/kakao.json`(키·토큰, 권한 600, 응답·로그에 안 나감). 액세스 토큰 만료 5분 전 자동 갱신, 예약 실행이 매일 `kakao.refresh()`
+  (리프레시 토큰 2개월 — 남은 기간 1개월 미만일 때 새로 받음). 결과는 automate.log 의 `kakao`
+- API `api/admin/kakao`(GET 상태), `kakao/key`, `kakao/login`(→url), `kakao/test`, `kakao/disconnect` (POST)
 - 홈페이지 로컬 미리보기(launch `bizone-home`, 8792)는 로컬 nara 서버(8770)로 보냄 → 둘 다 띄워서 시험.
   로컬 서버(dev/serve.py)는 `NARA_PRESETS=dev/data/bizone` 이라 blog/bizone 의 실제 members.xlsx 를 안 건드림
 

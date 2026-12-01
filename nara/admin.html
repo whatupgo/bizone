@@ -35,6 +35,7 @@ main{max-width:1400px;margin:0 auto;padding:24px}
 .btn:hover{border-color:var(--brand);color:var(--brand)}
 .btn.primary{background:var(--brand);border-color:var(--brand);color:#fff}
 .btn.primary:hover{background:#3B2BEF;color:#fff}
+.btn:disabled{opacity:.4;cursor:not-allowed;pointer-events:none}
 .btn.danger{color:var(--hot)}
 .btn.danger:hover{border-color:var(--hot)}
 .btn.sm{height:30px;padding:0 10px;font-size:12.5px;border-radius:8px}
@@ -58,6 +59,21 @@ td.kw{min-width:170px;max-width:280px;color:var(--ink2)}
 .infobox b{color:var(--ink)}
 .bar{display:inline-block;width:120px;height:8px;border-radius:99px;background:#EEEEF4;vertical-align:middle;overflow:hidden;margin:0 6px}
 .bar i{display:block;height:100%;background:var(--mint)}
+.kgrid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.kcard{background:#fff;border:1px solid var(--line);border-radius:16px;padding:20px 22px}
+.kcard h3{font-size:15px;margin-bottom:10px}
+.kstate{font-size:14px;line-height:1.8;margin-bottom:12px}
+.kstate .big{font-size:18px;font-weight:800}
+.kbtns{display:flex;gap:8px;flex-wrap:wrap}
+.kform{display:grid;gap:6px}
+.kform label{font-weight:700;font-size:13px;margin-top:6px}
+.kform input{height:40px;border:1.5px solid var(--line);border-radius:10px;padding:0 12px;background:var(--bg);font-family:ui-monospace,Consolas,monospace}
+.kform .btn{justify-self:start;margin-top:8px}
+.guide ol{padding-left:20px;display:grid;gap:10px;font-size:13.5px}
+.guide a{color:var(--brand);font-weight:700}
+.copy{display:flex;gap:6px;align-items:center;margin-top:4px}
+.copy code{flex:1;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:6px 10px;font-size:12.5px;word-break:break-all}
+@media (max-width:900px){.kgrid{grid-template-columns:1fr}}
 .files a{display:inline-block;margin:2px 8px 2px 0;color:var(--brand);font-weight:700;text-decoration:none}
 .files a:hover{text-decoration:underline}
 .hint{color:var(--muted);font-size:12.5px;margin-top:10px}
@@ -101,6 +117,7 @@ dialog::backdrop{background:rgba(20,15,61,.5)}
     <button class="tab" role="tab" aria-selected="true" data-tab="members">👥 회원 관리</button>
     <button class="tab" role="tab" aria-selected="false" data-tab="cancels">🚪 해지 신청 <span class="badge" id="waitBadge" hidden>0</span></button>
     <button class="tab" role="tab" aria-selected="false" data-tab="reports">📊 낙찰 리포트</button>
+    <button class="tab" role="tab" aria-selected="false" data-tab="kakao">🔔 카카오톡 알림 <span class="badge" id="kakaoBadge" hidden>!</span></button>
   </div>
 
   <section id="pMembers">
@@ -138,6 +155,43 @@ dialog::backdrop{background:rgba(20,15,61,.5)}
     <p class="hint">연간 회원은 매달 <b id="rDay">5</b>일 이후 저녁 자동 실행 때 지난달 리포트가 저절로 만들어집니다. '만들기'는 지금 바로 만들거나 다시 만들 때 씁니다(같은 달 파일은 덮어씀, 30초쯤 걸릴 수 있음).
       수집이 덜 된 날은 리포트 요약에 표시되고, 매일 저녁 자동으로 채워집니다.<br>
       리포트는 회원 조건(포함·제외·구분)에 맞는 낙찰 건으로 요약·낙찰률 분포·월별 추이·낙찰업체 TOP·수요기관 TOP·낙찰 목록을 담습니다. 회원에게는 내려받아 메일로 보내 주세요.</p>
+  </section>
+
+  <section id="pKakao" hidden>
+    <div class="kgrid">
+      <div class="kcard">
+        <h3>연결 상태</h3>
+        <div id="kState" class="kstate">불러오는 중…</div>
+        <div class="kbtns">
+          <button class="btn primary" id="kLogin">💬 카카오톡 연결</button>
+          <button class="btn" id="kTest">시험 메시지 보내기</button>
+          <button class="btn danger" id="kOff">연결 끊기</button>
+        </div>
+        <p class="hint">연결되면 홈페이지 <b>서비스 신청·신청 변경·해지신청</b>이 들어올 때마다 내 카카오톡 '나와의 채팅'으로 알림이 옵니다.
+          로그인 유지 토큰은 매일 저녁 자동 갱신됩니다.</p>
+        <h3 style="margin-top:22px">앱 키 저장</h3>
+        <form id="kForm" class="kform" autocomplete="off">
+          <label>REST API 키 <span class="hint" id="kKeyNow"></span></label>
+          <input id="kKey" placeholder="카카오 디벨로퍼스 [앱 키] 의 REST API 키 (32자)" spellcheck="false">
+          <label>Client Secret <span class="hint">(보안 메뉴에서 켰을 때만, 선택)</span></label>
+          <input id="kSecret" placeholder="사용 안 하면 비워 두세요" spellcheck="false">
+          <button class="btn primary" type="submit">저장</button>
+          <span class="msg" id="kMsg"></span>
+        </form>
+      </div>
+      <div class="kcard guide">
+        <h3>처음 한 번 설정 (카카오 디벨로퍼스)</h3>
+        <ol>
+          <li><a href="https://developers.kakao.com/console/app" target="_blank" rel="noopener">developers.kakao.com</a> 로그인 → <b>애플리케이션 추가하기</b> (앱 이름 예: Bizone 알림)</li>
+          <li><b>[앱 키]</b>에서 <b>REST API 키</b>를 복사해 왼쪽 '앱 키 저장'에 붙여넣고 저장</li>
+          <li><b>[플랫폼] → Web 플랫폼 등록</b> → 사이트 도메인:<div class="copy"><code id="gSite"></code><button type="button" class="btn sm" data-copy="gSite">복사</button></div></li>
+          <li><b>[카카오 로그인]</b> → 활성화 설정 <b>ON</b> → <b>Redirect URI 등록</b>:<div class="copy"><code id="gRedirect"></code><button type="button" class="btn sm" data-copy="gRedirect">복사</button></div></li>
+          <li><b>[카카오 로그인] → [동의항목]</b> → <b>카카오톡 메시지 전송(talk_message)</b> 을 '선택 동의'로 설정</li>
+          <li>왼쪽 <b>💬 카카오톡 연결</b> → 내 카카오 계정으로 로그인·동의 → 돌아오면 <b>시험 메시지 보내기</b></li>
+        </ol>
+        <p class="hint">알림은 관리자 본인 카카오톡으로만 갑니다(고객에게 보내는 알림톡은 별도 유료 서비스). 키와 토큰은 서버 비공개 폴더(data/kakao.json)에만 저장됩니다.</p>
+      </div>
+    </div>
   </section>
 </main>
 
@@ -309,6 +363,47 @@ $("#rBody").onclick = async e => {
   } finally { btn.disabled = false; btn.textContent = "리포트 만들기"; }
 };
 
+/* ---------- 카카오톡 알림 ---------- */
+async function loadKakao(){
+  const s = await get("api/admin/kakao");
+  if (!s.ok) { $("#kState").textContent = s.error || "불러오지 못했습니다"; return; }
+  $("#gSite").textContent = s.site; $("#gRedirect").textContent = s.redirectUri;
+  $("#kKeyNow").textContent = s.hasKey ? `(저장됨: ****${s.keyTail}${s.hasSecret ? " · Secret 있음" : ""})` : "(아직 없음)";
+  $("#kState").innerHTML = (s.connected
+      ? `<span class="big" style="color:var(--mint)">● 연결됨</span><br>연결: ${esc(s.connectedAt)} · 로그인 유지 만료 예정: ${esc(s.refreshExp)}`
+      : `<span class="big" style="color:var(--muted)">○ 연결 안 됨</span><br>${s.hasKey ? "'카카오톡 연결'을 눌러 로그인하세요." : "먼저 아래에 REST API 키를 저장하세요."}`) +
+    (s.lastSent ? `<br>마지막 알림: ${esc(s.lastSent)}` : "") +
+    (s.lastError ? `<br><span class="msg err">⚠ ${esc(s.lastError)}</span>` : "");
+  $("#kLogin").textContent = s.connected ? "💬 다시 연결" : "💬 카카오톡 연결";
+  $("#kLogin").disabled = !s.hasKey; $("#kTest").disabled = !s.connected; $("#kOff").disabled = !s.connected;
+  $("#kakaoBadge").hidden = !(s.lastError || (s.hasKey && !s.connected));
+}
+$("#kForm").onsubmit = async e => {
+  e.preventDefault();
+  const r = await post("api/admin/kakao/key", {rest_key: $("#kKey").value.trim(), client_secret: $("#kSecret").value.trim()});
+  $("#kMsg").textContent = r.ok ? "저장했습니다. 이제 '카카오톡 연결'을 누르세요." : r.error; $("#kMsg").className = "msg" + (r.ok ? "" : " err");
+  if (r.ok) { $("#kKey").value = ""; $("#kSecret").value = ""; loadKakao(); }
+};
+$("#kLogin").onclick = async () => {
+  const r = await post("api/admin/kakao/login");
+  if (!r.ok) { alert(r.error); return; }
+  location.href = r.url;
+};
+$("#kTest").onclick = async () => {
+  $("#kTest").disabled = true;
+  const r = await post("api/admin/kakao/test");
+  $("#kTest").disabled = false;
+  if (!r.ok) { alert(r.error); } else toast("카카오톡으로 시험 메시지를 보냈어요");
+  loadKakao();
+};
+$("#kOff").onclick = async () => {
+  if (!confirm("카카오톡 알림 연결을 끊을까요? (앱 키는 남겨 둡니다)")) return;
+  await post("api/admin/kakao/disconnect"); toast("연결을 끊었습니다"); loadKakao();
+};
+document.querySelectorAll("[data-copy]").forEach(b => b.onclick = () => {
+  navigator.clipboard.writeText($("#" + b.dataset.copy).textContent).then(() => toast("복사했습니다"));
+});
+
 /* ---------- 공통 ---------- */
 function stats(){
   $("#sAll").textContent = MEMBERS.length;
@@ -320,9 +415,13 @@ function stats(){
 document.querySelectorAll(".tab").forEach(t => t.onclick = () => {
   document.querySelectorAll(".tab").forEach(x => x.setAttribute("aria-selected", x === t));
   $("#pMembers").hidden = t.dataset.tab !== "members"; $("#pCancels").hidden = t.dataset.tab !== "cancels";
-  $("#pReports").hidden = t.dataset.tab !== "reports";
+  $("#pReports").hidden = t.dataset.tab !== "reports"; $("#pKakao").hidden = t.dataset.tab !== "kakao";
   if (t.dataset.tab === "reports") loadReports();
+  if (t.dataset.tab === "kakao") loadKakao();
+  history.replaceState(null, "", "#" + t.dataset.tab);
 });
+loadKakao();
+if (location.hash.length > 1) { const t = document.querySelector(`.tab[data-tab="${location.hash.slice(1)}"]`); if (t) t.click(); }
 $("#logout").onclick = async () => { await post("api/logout"); location.href = "login"; };
 get("api/me").then(r => { $("#me").textContent = r.user ? "👤 " + r.user : ""; });
 loadMembers(); loadCancels();

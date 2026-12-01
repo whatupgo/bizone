@@ -30,6 +30,7 @@ if HERE not in sys.path:
 import core  # noqa: E402
 import bizone  # noqa: E402
 import report  # noqa: E402
+import kakao  # noqa: E402
 
 try:
     import fcntl  # NAS(리눅스)
@@ -390,7 +391,45 @@ def add_cancel(r):
                      "bizno": bz, "person": member.get("person", ""), "phone": member.get("phone", ""),
                      "email": member.get("email", ""), "status": "대기"})
         bizone.write_cancels(rows)
+    kakao.notify("[Bizone] 해지신청 접수 🚪\n%s (%s) · %s\n%s %s\n관리자 페이지에서 승인해 주세요 (접수 %d번)"
+                 % (member.get("name", ""), member.get("code", ""), bz, member.get("person", ""), member.get("phone", ""), no),
+                 admin_url(r))
     return "200 OK", {"ok": True, "state": "requested", "no": no}
+
+
+def base_url(r):
+    """이 서버의 바깥 주소 (카카오 로그인 Redirect URI·알림 링크) — 운영 도메인은 항상 https"""
+    host = re.sub(r"[^A-Za-z0-9.:\-]", "", r.env.get("HTTP_HOST") or r.env.get("SERVER_NAME") or "localhost")
+    scheme = "https" if host.split(":")[0].endswith(".dscloud.biz") or r.https else "http"
+    return "%s://%s" % (scheme, host)
+
+
+def admin_url(r):
+    return base_url(r) + r.prefix + "admin"
+
+
+def kakao_redirect(r):
+    return base_url(r) + r.prefix + "api/kakao/callback"
+
+
+def kakao_page(sr, ok, msg, r):
+    """카카오 로그인 콜백 결과 화면 → 잠시 뒤 관리자 페이지로"""
+    body = ("<!DOCTYPE html><html lang='ko'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
+            "<meta name='robots' content='noindex'><meta http-equiv='refresh' content='%d;url=%s'><title>카카오톡 연결</title>"
+            "<style>body{font-family:system-ui,'Malgun Gothic',sans-serif;background:#F6F5FC;color:#140F3D;display:grid;place-items:center;"
+            "min-height:100vh;margin:0}.c{background:#fff;border-radius:20px;padding:36px 32px;max-width:420px;text-align:center;"
+            "box-shadow:0 20px 50px rgba(20,15,61,.12)}.i{font-size:44px}h1{font-size:20px;margin:10px 0}p{color:#6B6890}"
+            "a{color:#4B3BFF;font-weight:700}</style></head><body><div class='c'><div class='i'>%s</div><h1>%s</h1><p>%s</p>"
+            "<p><a href='%s'>관리자 페이지로 돌아가기</a></p></div></body></html>"
+            % (2 if ok else 30, r.prefix + "admin#kakao", "✅" if ok else "⚠️", "카카오톡 연결 완료" if ok else "카카오톡 연결 실패",
+               html_escape(msg), r.prefix + "admin#kakao")).encode("utf-8")
+    sr("200 OK", [("Content-Type", "text/html; charset=utf-8"), ("Content-Length", str(len(body))),
+                  ("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'")] + SEC)
+    return [body]
+
+
+def html_escape(s):
+    return str(s).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;").replace("'", "&#39;")
 
 
 # ----------------------------------------------------------------------- 관리자 페이지 (회원·해지)
@@ -433,12 +472,41 @@ def admin_api(r, a, me):
                           "coverage": {k: {"got": g, "total": t} for k, (g, t) in cov.items()},
                           "since": t0.isoformat(), "state": bizone._jread(report._state_path(), {}),
                           "reportDay": report.REPORT_DAY, "trendMonths": report.TREND_MONTHS}
+    if a == "kakao" and r.method == "GET":         # 카카오톡 알림 연결 상태
+        return "200 OK", dict(kakao.status(), ok=True, redirectUri=kakao_redirect(r), site=base_url(r))
     if a == "cancels" and r.method == "GET":
         rows = bizone.cancel_rows()
         rows.sort(key=lambda c: (c.get("status") != "대기", -(int(c["no"]) if str(c.get("no", "")).isdigit() else 0)))
         return "200 OK", {"ok": True, "cancels": rows}
     if r.method != "POST":
         return "404 Not Found", {"ok": False, "error": "없는 기능입니다."}
+    if a == "kakao/key":
+        key, secret = r.s("rest_key"), r.s("client_secret")
+        if not re.fullmatch(r"[0-9a-fA-F]{32}", key):
+            return "400 Bad Request", {"ok": False, "error": "REST API 키는 영문·숫자 32자입니다. [앱 키] 화면의 'REST API 키'를 넣어 주세요."}
+        if secret and not re.fullmatch(r"[A-Za-z0-9_\-]{8,100}", secret):
+            return "400 Bad Request", {"ok": False, "error": "Client Secret 형식을 확인해 주세요."}
+        with locked():
+            kakao.set_key(key, secret)
+        return "200 OK", {"ok": True}
+    if a == "kakao/login":
+        try:
+            with locked():
+                url = kakao.login_url(kakao_redirect(r))
+        except kakao.KakaoError as e:
+            return "400 Bad Request", {"ok": False, "error": str(e)}
+        return "200 OK", {"ok": True, "url": url}
+    if a == "kakao/test":
+        try:
+            kakao.send("[Bizone] 카카오톡 알림 시험 메시지예요 🔔\n홈페이지 서비스 신청·해지신청이 들어오면 이렇게 알려 드려요.\n(%s, %s)"
+                       % (now_str()[:16], me["name"]), admin_url(r))
+        except kakao.KakaoError as e:
+            return "400 Bad Request", {"ok": False, "error": str(e)}
+        return "200 OK", {"ok": True}
+    if a == "kakao/disconnect":
+        with locked():
+            kakao.disconnect()
+        return "200 OK", {"ok": True}
     if a == "reports/make":                        # 회원 한 명 리포트 만들기 (데이터가 모자라면 조금 보충)
         code, ym = r.s("code"), r.s("month")
         if not re.fullmatch(r"20\d{2}(0[1-9]|1[0-2])", ym):
@@ -549,6 +617,10 @@ def add_signup(r):
             "joined": now_str(), "name": name, "bizno": "%s-%s-%s" % (bizno[:3], bizno[3:5], bizno[5:]),
             "person": person, "phone": fmt_phone(phone), "email": email, "include": include, "exclude": exclude,
             "kinds": kinds, "pre": "Y" if b.get("pre") is True else "N"})
+    kakao.notify("[Bizone] %s\n%s · %s %s\n구분: %s · 사전규격 %s\n포함: %s%s\n회원번호 %s"
+                 % ("신청 내용 변경 ✏️" if updated else "새 서비스 신청 🎉", name, person, fmt_phone(phone), kinds,
+                    "Y" if b.get("pre") is True else "N", include, ("\n제외: " + exclude) if exclude else "", code),
+                 admin_url(r))
     return "200 OK", {"ok": True, "already": updated, "code": code}
 
 
@@ -598,6 +670,13 @@ def _route(r, sr):
             return reply(sr, {"ok": False, "error": "잘못된 요청입니다."}, "403 Forbidden", cors)
         status, obj = add_signup(r) if a == "signup" else add_cancel(r)
         return reply(sr, obj, status, cors)
+
+    # ---------- 카카오 로그인 콜백 (카카오에서 돌아오는 이동이라 세션 쿠키가 안 붙음 → 관리자가 만든 1회용 state 로 확인)
+    if a == "kakao/callback" and r.method == "GET":
+        ok, msg = kakao.callback(r.qs.get("code", ""), r.qs.get("state", ""))
+        if r.qs.get("error"):
+            ok, msg = False, "카카오 로그인이 취소됐거나 동의하지 않았습니다 (%s)." % _clean(r.qs.get("error"), 40)
+        return kakao_page(sr, ok, msg, r)
 
     if r.method == "POST" and r.env.get("HTTP_X_REQUESTED_WITH") != "nara":
         return fail(sr, "잘못된 요청입니다.", "403 Forbidden")
