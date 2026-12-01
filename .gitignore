@@ -1,0 +1,12 @@
+# 운영 비밀·실행 데이터 — 절대 커밋하지 않음 (인증키, 계정, 세션, 사용량)
+/data/
+/nara/data/
+# 로컬 개발 데이터 (인증키 사본, 개발 계정 비밀번호)
+/nara/dev/data/
+
+__pycache__/
+*.py[co]
+*.tmp
+.lock
+/bizone/*/
+/nara/dev/LOCAL_NOTES.md

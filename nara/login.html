@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>로그인 · 나라장터 OpenAPI 조회기</title>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;min-height:100vh;display:grid;place-items:center;background:#14213d;
+       font:15px/1.5 "Pretendard","Malgun Gothic","Apple SD Gothic Neo",system-ui,sans-serif;color:#1b2433}
+  .box{width:min(380px,92vw);background:#fff;border-radius:14px;padding:30px 28px;box-shadow:0 20px 60px rgba(0,0,0,.35)}
+  h1{font-size:19px;margin:0 0 4px}
+  p.sub{margin:0 0 22px;color:#5b6677;font-size:13px}
+  label{display:block;font-size:13px;color:#5b6677;margin:12px 0 4px}
+  input{width:100%;padding:10px 12px;border:1px solid #dfe4ec;border-radius:8px;font:inherit}
+  input:focus{outline:2px solid #e8f0fc;border-color:#1f5fbf}
+  button{width:100%;margin-top:20px;padding:11px;border:0;border-radius:8px;background:#1f5fbf;color:#fff;font:inherit;font-weight:700;cursor:pointer}
+  button:disabled{opacity:.6}
+  .err{color:#c0322b;font-size:13px;min-height:20px;margin-top:10px;white-space:pre-wrap}
+  .setup{background:#fff8e6;border:1px solid #f3d28b;border-radius:8px;padding:10px 12px;font-size:13px;color:#6b4b00;margin-bottom:6px}
+  [hidden]{display:none!important}
+</style>
+</head>
+<body>
+<form class="box" id="f">
+  <h1>나라장터 OpenAPI 조회기</h1>
+  <p class="sub" id="sub">등록된 사용자만 이용할 수 있습니다.</p>
+  <div class="setup" id="setupNote" hidden>처음 설치되었습니다. 사용할 <b>관리자 아이디와 비밀번호</b>를 정해 주세요. (8자 이상, 문자+숫자)</div>
+  <label for="u">아이디</label><input id="u" autocomplete="username" required autofocus>
+  <label for="p">비밀번호</label><input id="p" type="password" autocomplete="current-password" required>
+  <div id="p2wrap" hidden><label for="p2">비밀번호 확인</label><input id="p2" type="password" autocomplete="new-password"></div>
+  <button id="b">로그인</button>
+  <div class="err" id="e"></div>
+</form>
+<script>
+const $ = id => document.getElementById(id);
+let SETUP = false;
+const post = (a, obj) => fetch("api/" + a, {method:"POST", credentials:"same-origin",
+  headers:{"Content-Type":"application/json","X-Requested-With":"nara"}, body: JSON.stringify(obj)});
+
+(async () => {
+  try {
+    const r = await fetch("api/setup-status");
+    if (!(r.headers.get("content-type") || "").includes("json")) throw 0;
+    const s = await r.json();
+    if (s.needSetup) {
+      if (!s.allowed) { $("e").textContent = "아직 관리자가 없습니다. 최초 설정은 NAS와 같은 내부망(집 공유기)에 연결된 PC에서 해 주세요."; $("b").disabled = true; return; }
+      SETUP = true;
+      $("setupNote").hidden = false; $("p2wrap").hidden = false; $("p2").required = true;
+      $("p").autocomplete = "new-password"; $("b").textContent = "관리자 만들고 시작";
+      $("sub").textContent = "최초 설정";
+    }
+  } catch (x) {
+    $("e").textContent = "파이썬 서버가 응답하지 않습니다.\nWeb Station에서 이 사이트의 스크립트 언어(Python, wsgi.py)를 확인하세요.";
+    $("b").disabled = true;
+  }
+})();
+
+$("f").onsubmit = async ev => {
+  ev.preventDefault();
+  const b = $("b"), e = $("e");
+  e.textContent = "";
+  if (SETUP && $("p").value !== $("p2").value) { e.textContent = "비밀번호가 서로 다릅니다."; return; }
+  b.disabled = true;
+  try {
+    const r = await post(SETUP ? "setup" : "login", {username: $("u").value.trim(), password: $("p").value});
+    const j = await r.json();
+    if (j.ok) { location.href = "./"; return; }
+    e.textContent = j.error || "로그인 실패";
+  } catch (x) { e.textContent = "서버에 연결할 수 없습니다."; }
+  b.disabled = false;
+};
+</script>
+</body>
+</html>

@@ -1,0 +1,472 @@
+# -*- coding: utf-8 -*-
+"""
+나라장터 OpenAPI 조회기 — WSGI(파이썬) 버전
+blog 사이트의 wsgi.py 가 /nara/ 로 들어온 요청을 이 모듈의 handle() 로 넘긴다.
+
+- Synology Web Station uWSGI(여러 프로세스) 환경을 고려해 세션·사용량·계정을 모두 파일에 저장하고
+  파일 잠금(fcntl)으로 동시 수정을 막는다.
+- 조회 로직은 core.py (PC판과 같은 코드) 를 그대로 사용한다.
+- 비밀 데이터(nara/data/*)는 이 모듈이 정해 둔 화면 파일 외에는 웹으로 내보내지 않는다.
+"""
+import datetime
+import hashlib
+import hmac
+import ipaddress
+import json
+import os
+import re
+import secrets
+import sys
+import threading
+import time
+from contextlib import contextmanager
+from urllib.parse import parse_qsl
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+DATA = os.environ.get("NARA_DATA") or os.path.join(HERE, "data")  # 로컬 개발: dev/serve.py 가 dev/data 로 지정
+os.environ["NARA_DATA"] = DATA                # core.py 가 같은 폴더를 쓰도록 (import 전에 지정)
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+import core  # noqa: E402
+import bizone  # noqa: E402
+
+try:
+    import fcntl  # NAS(리눅스)
+except ImportError:  # Windows 시험용
+    fcntl = None
+
+COOKIE = "NARASID"
+SESSION_SEC = 12 * 3600
+DAILY_LIMIT = 1000
+PBKDF2_ITER = 240_000
+USERS = os.path.join(DATA, "users.json")
+SESSIONS = os.path.join(DATA, "sessions.json")
+USAGE = os.path.join(DATA, "usage.json")
+FAILS = os.path.join(DATA, "fails.json")
+STATIC = {"": "index.html", "index.html": "index.html", "login": "login.html", "login.html": "login.html"}
+_TLOCK = threading.Lock()
+
+os.makedirs(os.path.join(DATA, "specs"), exist_ok=True)
+
+
+# ======================================================================= 파일 저장소 (프로세스 간 잠금)
+@contextmanager
+def locked():
+    with _TLOCK:
+        f = open(os.path.join(DATA, ".lock"), "a+")
+        try:
+            if fcntl:
+                fcntl.flock(f, fcntl.LOCK_EX)
+            yield
+        finally:
+            if fcntl:
+                fcntl.flock(f, fcntl.LOCK_UN)
+            f.close()
+
+
+def jread(path, default):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return default
+
+
+def jwrite(path, obj):
+    tmp = "%s.%s.tmp" % (path, secrets.token_hex(4))
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(obj, f, ensure_ascii=False, indent=1)
+    os.replace(tmp, path)
+
+
+def today():
+    return datetime.date.today().isoformat()
+
+
+# ======================================================================= 사용자
+NAME_RE = re.compile(r"^[A-Za-z0-9_.\-가-힣]{2,30}$")
+
+
+def hash_pw(pw, salt=None):
+    salt = salt or secrets.token_hex(16)
+    h = hashlib.pbkdf2_hmac("sha256", pw.encode("utf-8"), bytes.fromhex(salt), PBKDF2_ITER).hex()
+    return "pbkdf2$%d$%s$%s" % (PBKDF2_ITER, salt, h)
+
+
+def check_pw(pw, stored):
+    try:
+        _, it, salt, h = stored.split("$")
+        calc = hashlib.pbkdf2_hmac("sha256", pw.encode("utf-8"), bytes.fromhex(salt), int(it)).hex()
+        return hmac.compare_digest(calc, h)
+    except Exception:
+        return False
+
+
+def validate_pw(pw):
+    if len(pw) < 8:
+        return "비밀번호는 8자 이상이어야 합니다."
+    if pw.isdigit() or not re.search(r"\d", pw):
+        return "비밀번호에 숫자와 문자를 섞어 주세요."
+    return ""
+
+
+def users():
+    return jread(USERS, {})
+
+
+def add_user(name, pw, admin=False):
+    if not NAME_RE.match(name or ""):
+        return "아이디는 2~30자의 한글·영문·숫자·._- 만 쓸 수 있습니다."
+    err = validate_pw(pw or "")
+    if err:
+        return err
+    with locked():
+        u = users()
+        if name in u:
+            return "이미 있는 아이디입니다."
+        u[name] = {"pw": hash_pw(pw), "admin": bool(admin), "created": today(), "ver": 1}
+        jwrite(USERS, u)
+    return ""
+
+
+def bump_ver(name):
+    """비밀번호 변경·재설정·삭제 시 그 사용자의 기존 로그인을 모두 끊는다"""
+    with locked():
+        s = jread(SESSIONS, {})
+        for k in [k for k, v in s.items() if v.get("user") == name]:
+            s.pop(k)
+        jwrite(SESSIONS, s)
+
+
+# ======================================================================= 세션 (파일 저장 → 여러 uWSGI 프로세스가 공유)
+def new_session(name):
+    sid = secrets.token_urlsafe(32)
+    with locked():
+        s = jread(SESSIONS, {})
+        now = time.time()
+        s = {k: v for k, v in s.items() if v.get("exp", 0) > now}
+        s[hashlib.sha256(sid.encode()).hexdigest()] = {"user": name, "exp": now + SESSION_SEC}
+        jwrite(SESSIONS, s)
+    return sid
+
+
+def session_user(sid):
+    if not sid:
+        return None
+    rec = jread(SESSIONS, {}).get(hashlib.sha256(sid.encode()).hexdigest())
+    if not rec or rec.get("exp", 0) < time.time():
+        return None
+    u = users().get(rec["user"])
+    if not u:
+        return None
+    return {"name": rec["user"], "admin": bool(u.get("admin"))}
+
+
+def drop_session(sid):
+    with locked():
+        s = jread(SESSIONS, {})
+        s.pop(hashlib.sha256(sid.encode()).hexdigest(), None)
+        jwrite(SESSIONS, s)
+
+
+# ======================================================================= 로그인 실패 제한
+def too_many_fails(ip):
+    now = time.time()
+    return len([t for t in jread(FAILS, {}).get(ip, []) if now - t < 600]) >= 5
+
+
+def note_fail(ip):
+    with locked():
+        f = jread(FAILS, {})
+        now = time.time()
+        f = {k: [t for t in v if now - t < 600] for k, v in f.items()}
+        f = {k: v for k, v in f.items() if v}
+        f.setdefault(ip, []).append(now)
+        jwrite(FAILS, f)
+
+
+def is_private(ip):
+    try:
+        a = ipaddress.ip_address(ip)
+        return a.is_private or a.is_loopback
+    except ValueError:
+        return False
+
+
+# ======================================================================= 사용량 (API별 하루 한도)
+_CTX = threading.local()
+_orig_call_api = core.call_api
+
+
+def counted_call_api(base, op, params, key, page, rows):
+    pk, user = getattr(_CTX, "pk", "?"), getattr(_CTX, "user", "?")
+    with locked():
+        u = jread(USAGE, {})
+        d = u.setdefault(today(), {"api": {}, "user": {}})
+        if d["api"].get(pk, 0) >= DAILY_LIMIT:
+            return {"ok": False, "url": "", "error": "오늘 이 API의 호출 한도(%d건)를 모두 썼습니다." % DAILY_LIMIT,
+                    "hint": "자정 이후에 다시 시도하세요."}
+        d["api"][pk] = d["api"].get(pk, 0) + 1
+        d["user"][user] = d["user"].get(user, 0) + 1
+        for k in sorted(u)[:-30]:
+            u.pop(k, None)
+        jwrite(USAGE, u)
+    return _orig_call_api(base, op, params, key, page, rows)
+
+
+core.call_api = counted_call_api
+
+
+# ======================================================================= 요청 처리
+class Req:
+    def __init__(self, environ, prefix):
+        self.env = environ
+        self.method = environ.get("REQUEST_METHOD", "GET")
+        self.path = (environ.get("PATH_INFO") or "/")[len(prefix):].lstrip("/")
+        self.qs = dict(parse_qsl(environ.get("QUERY_STRING", "")))
+        self.prefix = prefix.rstrip("/") + "/"
+        self.cookies = {}
+        for part in (environ.get("HTTP_COOKIE") or "").split(";"):
+            k, _, v = part.strip().partition("=")
+            if k:
+                self.cookies[k] = v
+        self._body = None
+
+    @property
+    def body(self):
+        if self._body is None:
+            try:
+                n = int(self.env.get("CONTENT_LENGTH") or 0)
+            except ValueError:
+                n = 0
+            if n > 1_000_000:
+                raise ValueError("요청이 너무 큽니다.")
+            raw = self.env["wsgi.input"].read(n) if n > 0 else b""
+            try:
+                self._body = json.loads(raw.decode("utf-8") or "{}")
+            except ValueError:
+                self._body = {}
+        return self._body
+
+    def s(self, k):
+        return str(self.body.get(k, "") or "").strip()
+
+    @property
+    def ip(self):
+        ip = self.env.get("REMOTE_ADDR", "")
+        if ip in ("127.0.0.1", "::1") and self.env.get("HTTP_X_FORWARDED_FOR"):
+            ip = self.env["HTTP_X_FORWARDED_FOR"].split(",")[0].strip()
+        return ip
+
+    @property
+    def https(self):
+        return (self.env.get("HTTPS", "").lower() in ("on", "1") or self.env.get("wsgi.url_scheme") == "https"
+                or self.env.get("HTTP_X_FORWARDED_PROTO", "").lower() == "https")
+
+    def cookie(self, value, max_age):
+        a = "%s=%s; Path=%s; HttpOnly; SameSite=Strict; Max-Age=%d" % (COOKIE, value, self.prefix, max_age)
+        return a + ("; Secure" if self.https else "")
+
+
+SEC = [("X-Content-Type-Options", "nosniff"), ("X-Frame-Options", "DENY"), ("Referrer-Policy", "same-origin"),
+       ("Cache-Control", "no-store")]
+
+
+def reply(start_response, obj, status="200 OK", extra=None):
+    body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+    start_response(status, [("Content-Type", "application/json; charset=utf-8"), ("Content-Length", str(len(body)))]
+                   + SEC + (extra or []))
+    return [body]
+
+
+def fail(start_response, msg, status="200 OK", **kw):
+    return reply(start_response, dict({"ok": False, "error": msg}, **kw), status)
+
+
+def page(start_response, name):
+    with open(os.path.join(HERE, name), "rb") as f:
+        body = f.read()
+    start_response("200 OK", [("Content-Type", "text/html; charset=utf-8"), ("Content-Length", str(len(body))),
+                              ("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline'; "
+                               "style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'")] + SEC)
+    return [body]
+
+
+def handle(environ, start_response, prefix="/nara"):
+    """wsgi.py 에서 PATH_INFO 가 prefix 로 시작할 때 호출"""
+    r = Req(environ, prefix)
+    try:
+        return _route(r, start_response)
+    except Exception as e:
+        key, _ = core.get_key()
+        try:  # NAS uWSGI 의 stderr 는 ASCII 일 수 있음 → 한글 오류 메시지로 로그 쓰다 죽지 않게
+            sys.stderr.write(("[nara] %s\n" % core.mask(repr(e), key)).encode("ascii", "backslashreplace").decode("ascii"))
+        except Exception:
+            pass
+        return fail(start_response, core.mask("서버 오류: %s" % e, key), "500 Internal Server Error")
+
+
+def _route(r, sr):
+    p = r.path
+    # /nara → /nara/ (상대경로 화면이 제대로 동작하도록)
+    if p == "" and not (r.env.get("PATH_INFO") or "").endswith("/"):
+        sr("301 Moved Permanently", [("Location", r.prefix)])
+        return [b""]
+    if r.method == "GET" and p in STATIC:
+        return page(sr, STATIC[p])
+    if p == "healthz":
+        return reply(sr, {"ok": True, "python": sys.version.split()[0], "writable": os.access(DATA, os.W_OK),
+                          "needSetup": not users()})
+    if not p.startswith("api/"):
+        return fail(sr, "없는 주소입니다.", "404 Not Found")
+    a = p[4:]
+
+    if r.method == "POST" and r.env.get("HTTP_X_REQUESTED_WITH") != "nara":
+        return fail(sr, "잘못된 요청입니다.", "403 Forbidden")
+
+    # ---------- 로그인 없이
+    if a == "setup-status":
+        return reply(sr, {"needSetup": not users(), "allowed": is_private(r.ip)})
+    if a == "setup" and r.method == "POST":
+        if users():
+            return fail(sr, "이미 관리자가 있습니다.", "403 Forbidden")
+        if not is_private(r.ip):
+            return fail(sr, "최초 관리자 설정은 내부망(같은 공유기)에서만 할 수 있습니다.", "403 Forbidden")
+        err = add_user(r.s("username"), str(r.body.get("password", "")), True)
+        if err:
+            return fail(sr, err)
+        return reply(sr, {"ok": True}, extra=[("Set-Cookie", r.cookie(new_session(r.s("username")), SESSION_SEC))])
+    if a == "login" and r.method == "POST":
+        if too_many_fails(r.ip):
+            return fail(sr, "로그인 실패가 많아 10분간 잠겼습니다.", "429 Too Many Requests")
+        rec = users().get(r.s("username"))
+        if not rec or not check_pw(str(r.body.get("password", "")), rec["pw"]):
+            note_fail(r.ip)
+            time.sleep(0.7)
+            return fail(sr, "아이디 또는 비밀번호가 틀렸습니다.", "401 Unauthorized")
+        return reply(sr, {"ok": True}, extra=[("Set-Cookie", r.cookie(new_session(r.s("username")), SESSION_SEC))])
+
+    # ---------- 로그인 필요
+    sid = r.cookies.get(COOKIE, "")
+    me = session_user(sid)
+    if not me:
+        return fail(sr, "로그인이 필요합니다.", "401 Unauthorized", login=True)
+
+    if a == "me":
+        return reply(sr, {"user": me["name"], "admin": me["admin"]})
+    if a == "logout":
+        drop_session(sid)
+        return reply(sr, {"ok": True}, extra=[("Set-Cookie", r.cookie("", 0))])
+    if a == "specs":
+        refresh = r.qs.get("refresh") == "1" and me["admin"]
+        out, errs = [], []
+        for pk in core.load_apis():
+            try:
+                out.append(core.fetch_spec(pk, refresh))
+            except Exception as e:
+                errs.append("%s: %s" % (pk, e))
+        return reply(sr, {"apis": out, "errors": errs})
+    if a == "key-status":
+        k, src = core.get_key()
+        return reply(sr, {"hasKey": bool(k), "source": src if me["admin"] else "", "length": len(k) if me["admin"] else 0})
+    if a == "usage":
+        d = jread(USAGE, {}).get(today(), {"api": {}, "user": {}})
+        out = {"date": today(), "limit": DAILY_LIMIT, "api": d.get("api", {}), "mine": d.get("user", {}).get(me["name"], 0)}
+        if me["admin"]:
+            out["user"] = d.get("user", {})
+        return reply(sr, out)
+    if a == "call" and r.method == "POST":
+        pk = r.s("pk")
+        if pk not in core.load_apis():
+            return fail(sr, "등록되지 않은 API입니다.", "400 Bad Request")
+        op = r.s("op")
+        if not re.match(r"^[A-Za-z0-9_]+$", op):
+            return fail(sr, "잘못된 오퍼레이션입니다.")
+        kws = [k.strip() for k in re.split(r"[,\n]", str(r.body.get("keywords", ""))) if k.strip()][:10]
+        params = {str(k): str(v) for k, v in (r.body.get("params") or {}).items() if re.match(r"^[A-Za-z0-9_]+$", str(k))}
+        _CTX.pk, _CTX.user = pk, me["name"]
+        res = core.call_all(pk, op, params, max(1, int(r.body.get("pageNo") or 1)),
+                            max(1, min(999, int(r.body.get("numOfRows") or 100))),
+                            bool(r.body.get("allPages")), r.s("kwParam"), kws)
+        return reply(sr, res)
+    if a == "password" and r.method == "POST":
+        new = str(r.body.get("new", ""))
+        with locked():
+            u = users()
+            if not check_pw(str(r.body.get("old", "")), u[me["name"]]["pw"]):
+                return fail(sr, "현재 비밀번호가 틀렸습니다.")
+            err = validate_pw(new)
+            if err:
+                return fail(sr, err)
+            u[me["name"]]["pw"] = hash_pw(new)
+            jwrite(USERS, u)
+        bump_ver(me["name"])                       # 다른 기기 로그인 끊기
+        return reply(sr, {"ok": True}, extra=[("Set-Cookie", r.cookie(new_session(me["name"]), SESSION_SEC))])
+
+    # ---------- 관리자 전용
+    if not me["admin"]:
+        return fail(sr, "관리자만 할 수 있습니다.", "403 Forbidden")
+    if a == "users":
+        return reply(sr, {"users": [{"name": n, "admin": bool(v.get("admin")), "created": v.get("created", "")}
+                                    for n, v in sorted(users().items())]})
+    if r.method != "POST":
+        return fail(sr, "없는 기능입니다.", "404 Not Found")
+    if a == "automate":                            # bizone/*.txt 검색조건 → 입찰공고 조회 → bizone/<회사명>/ CSV
+        _CTX.pk, _CTX.user = bizone.PK, me["name"]
+        if bizone.PK not in core.load_apis():
+            return fail(sr, "입찰공고정보서비스(%s)가 API 목록에 없습니다." % bizone.PK)
+        res = bizone.run()
+        if not res:
+            return fail(sr, "bizone 폴더에 검색조건 txt 파일이 없습니다.")
+        return reply(sr, {"ok": True, "results": res})
+    if a == "users/add":
+        err = add_user(r.s("username"), str(r.body.get("password", "")), bool(r.body.get("admin")))
+        return reply(sr, {"ok": not err, "error": err})
+    if a == "users/delete":
+        n = r.s("username")
+        if n == me["name"]:
+            return fail(sr, "자기 자신은 삭제할 수 없습니다.")
+        with locked():
+            u = users()
+            u.pop(n, None)
+            jwrite(USERS, u)
+        bump_ver(n)
+        return reply(sr, {"ok": True})
+    if a == "users/reset":
+        n, pw = r.s("username"), str(r.body.get("password", ""))
+        err = validate_pw(pw)
+        if err:
+            return fail(sr, err)
+        with locked():
+            u = users()
+            if n not in u:
+                return fail(sr, "없는 사용자입니다.")
+            u[n]["pw"] = hash_pw(pw)
+            jwrite(USERS, u)
+        bump_ver(n)
+        return reply(sr, {"ok": True})
+    if a == "key":
+        k = r.s("key")
+        if not k:
+            if os.path.exists(core.KEY_FILE):
+                os.remove(core.KEY_FILE)
+            return reply(sr, {"ok": True, "cleared": True})
+        if not re.match(r"^[A-Za-z0-9+/=%]{20,200}$", k):
+            return fail(sr, "인증키 형식이 올바르지 않습니다.")
+        with open(core.KEY_FILE, "w", encoding="utf-8") as f:
+            f.write(k)
+        return reply(sr, {"ok": True})
+    if a == "add":
+        pk = re.sub(r"\D", "", r.s("pk"))
+        if not pk:
+            return fail(sr, "publicDataPk(숫자)를 입력하세요.")
+        spec = core.fetch_spec(pk, refresh=True)
+        lst = core.load_apis()
+        if pk not in lst:
+            lst.append(pk)
+            core.save_apis(lst)
+        return reply(sr, {"ok": True, "title": spec["title"]})
+    if a == "remove":
+        core.save_apis([x for x in core.load_apis() if x != r.s("pk")])
+        return reply(sr, {"ok": True})
+    return fail(sr, "없는 기능입니다.", "404 Not Found")

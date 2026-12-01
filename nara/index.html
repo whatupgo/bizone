@@ -1,0 +1,562 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>나라장터 OpenAPI 조회기</title>
+<style>
+  :root{
+    --bg:#f4f6f9; --panel:#fff; --ink:#1b2433; --sub:#5b6677; --line:#dfe4ec;
+    --brand:#1f5fbf; --brand-2:#e8f0fc; --ok:#13795b; --warn:#b54708; --err:#c0322b;
+    --mono: ui-monospace, Consolas, "D2Coding", monospace;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 "Pretendard","Malgun Gothic","Apple SD Gothic Neo",system-ui,sans-serif}
+  header{background:#14213d;color:#fff;padding:12px 20px;display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+  header h1{font-size:17px;margin:0;font-weight:700;letter-spacing:-.2px}
+  header .sub{color:#b8c4dc;font-size:12.5px}
+  header .sp{flex:1}
+  .keybadge{font-size:12.5px;padding:4px 10px;border-radius:99px;background:#2b3a5c;cursor:pointer;border:0;color:#fff}
+  .keybadge.ok{background:#17694f}
+  .keybadge.no{background:#a3352d}
+  .hbtn{font-size:12.5px;padding:4px 10px;border-radius:7px;background:transparent;border:1px solid #3c4d72;color:#e3e9f6;cursor:pointer}
+  .hbtn:hover{background:#22325a}
+  .usage{font-size:12px;color:#b8c4dc}
+  [hidden]{display:none!important}
+  .utable{width:100%;font-size:13px;border-collapse:collapse;margin-top:6px}
+  .utable td,.utable th{padding:6px 8px;border-bottom:1px solid #eef1f5;text-align:left;position:static;background:none;cursor:default}
+  .sec{margin-top:18px;padding-top:12px;border-top:1px solid var(--line)}
+  .sec h4{margin:0 0 8px;font-size:14px}
+  main{display:grid;grid-template-columns:380px minmax(0,1fr);gap:16px;padding:16px;align-items:start}
+  main>section{min-width:0}
+  @media (max-width:980px){main{grid-template-columns:minmax(0,1fr)}}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+  .card h2{font-size:14px;margin:0 0 10px;color:var(--sub);font-weight:600}
+  label.f{display:block;margin:9px 0 3px;font-size:12.5px;color:var(--sub)}
+  label.f b{color:var(--ink);font-weight:600}
+  label.f .req{color:var(--err);margin-left:3px}
+  label.f code{font-family:var(--mono);font-size:11px;color:#8a94a6;margin-left:4px}
+  input,select,textarea{width:100%;padding:7px 9px;border:1px solid var(--line);border-radius:7px;font:inherit;background:#fff;color:var(--ink)}
+  input:focus,select:focus{outline:2px solid var(--brand-2);border-color:var(--brand)}
+  .row2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .hint{font-size:11.5px;color:#7a8597;margin-top:3px}
+  .opdesc{font-size:12.5px;color:var(--sub);background:#f7f9fc;border:1px solid var(--line);border-radius:7px;padding:8px 10px;margin-top:8px;max-height:110px;overflow:auto}
+  .btns{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap}
+  button{font:inherit;border-radius:7px;border:1px solid var(--line);background:#fff;padding:7px 12px;cursor:pointer;color:var(--ink)}
+  button.primary{background:var(--brand);border-color:var(--brand);color:#fff;font-weight:600;flex:1;padding:9px}
+  button:disabled{opacity:.55;cursor:wait}
+  button.link{border:0;background:none;color:var(--brand);padding:0;font-size:12.5px}
+  .chk{display:flex;align-items:center;gap:6px;font-size:12.5px;margin-top:10px;color:var(--sub)}
+  .chk input{width:auto}
+  .quick{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+  .quick button{font-size:12px;padding:3px 9px;border-radius:99px;background:var(--brand-2);border-color:#cfdcf3;color:var(--brand)}
+  .status{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
+  .pill{font-size:12.5px;padding:3px 10px;border-radius:99px;background:#eef1f6}
+  .pill.ok{background:#e3f4ec;color:var(--ok)}
+  .pill.err{background:#fbe9e7;color:var(--err)}
+  .big{font-size:20px;font-weight:700}
+  .toolbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px}
+  .toolbar #flt{width:240px;max-width:100%}
+  .tablewrap{overflow:auto;max-height:calc(100vh - 260px);border:1px solid var(--line);border-radius:8px;background:#fff}
+  table{border-collapse:collapse;width:100%;font-size:13px}
+  th,td{padding:7px 9px;border-bottom:1px solid #edf0f5;text-align:left;vertical-align:top;white-space:nowrap}
+  td.wrap{white-space:normal;min-width:260px;max-width:460px}
+  th{position:sticky;top:0;background:#f1f4f9;font-weight:600;color:#3b4658;cursor:pointer;user-select:none;z-index:1}
+  th small{display:block;font-family:var(--mono);font-weight:400;color:#97a1b2;font-size:10.5px}
+  tbody tr:hover{background:#f6f9ff;cursor:pointer}
+  td.num{text-align:right;font-variant-numeric:tabular-nums}
+  .err-box{border:1px solid #f1c3be;background:#fff6f5;color:#7a1f19;border-radius:8px;padding:12px 14px;white-space:pre-wrap;font-size:13px}
+  .err-box .h{color:#5b3a00;background:#fff4d6;border-radius:6px;padding:8px 10px;margin-top:8px}
+  pre{font-family:var(--mono);font-size:12px;background:#0f1726;color:#d6e2ff;padding:12px;border-radius:8px;overflow:auto;max-height:420px;white-space:pre-wrap;word-break:break-all}
+  .empty{color:var(--sub);text-align:center;padding:50px 10px}
+  .empty .big{color:#9aa5b8}
+  dialog{border:0;border-radius:12px;padding:0;max-width:820px;width:92vw;box-shadow:0 20px 60px rgba(0,0,0,.3)}
+  dialog::backdrop{background:rgba(15,23,38,.45)}
+  .dlg-h{padding:14px 18px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px}
+  .dlg-h h3{margin:0;font-size:15px;flex:1}
+  .dlg-b{padding:8px 18px 18px;max-height:70vh;overflow:auto}
+  .kv{display:grid;grid-template-columns:200px 1fr;border-bottom:1px solid #f0f2f6;padding:6px 0;font-size:13px}
+  .kv .k{color:var(--sub)} .kv .k code{display:block;font-family:var(--mono);font-size:10.5px;color:#a0a9b8}
+  .kv .v{word-break:break-all}
+  .kv.blank{display:none}
+  .showblank .kv.blank{display:grid}
+  .apilist{font-size:12.5px;margin-top:6px}
+  .apilist div{display:flex;justify-content:space-between;padding:3px 0;border-bottom:1px dashed var(--line)}
+  details summary{cursor:pointer;color:var(--sub);font-size:12.5px;margin-top:12px}
+  .spin{display:inline-block;width:14px;height:14px;border:2px solid #fff;border-right-color:transparent;border-radius:50%;animation:r .8s linear infinite;vertical-align:-2px;margin-right:6px}
+  @keyframes r{to{transform:rotate(360deg)}}
+</style>
+</head>
+<body>
+<header>
+  <h1>나라장터 OpenAPI 조회기</h1>
+  <span class="sub">공공데이터포털(data.go.kr) · 조달청 나라장터</span>
+  <span class="sp"></span>
+  <span id="usage" class="usage" title="오늘 API별 호출 수 (개발계정 하루 1,000건)"></span>
+  <button id="keyBadge" class="keybadge admin-only" hidden>인증키 확인 중…</button>
+  <button id="adminBtn" class="hbtn admin-only" hidden>⚙ 관리</button>
+  <button id="pwBtn" class="hbtn" title="내 비밀번호 변경">👤 <span id="meName"></span></button>
+  <button id="logoutBtn" class="hbtn">로그아웃</button>
+</header>
+
+<main>
+  <section>
+    <div class="card">
+      <h2>1. 조회할 서비스·기능</h2>
+      <label class="f"><b>API 서비스</b></label>
+      <select id="apiSel"></select>
+      <label class="f"><b>오퍼레이션(기능)</b></label>
+      <select id="opSel"></select>
+      <div id="opDesc" class="opdesc"></div>
+    </div>
+
+    <div class="card" style="margin-top:12px">
+      <h2>2. 검색 조건 <button class="link" id="resetBtn" style="float:right">조건 초기화</button></h2>
+      <div id="periodQuick" class="quick"></div>
+      <form id="form" autocomplete="off"></form>
+      <div class="row2" style="margin-top:6px">
+        <div><label class="f"><b>페이지 번호</b><code>pageNo</code></label><input id="pageNo" type="number" min="1" value="1"></div>
+        <div><label class="f"><b>한 페이지 결과 수</b><code>numOfRows</code></label><input id="numOfRows" type="number" min="1" max="999" value="100"></div>
+      </div>
+      <label class="chk"><input type="checkbox" id="allPages"> 전체 페이지 이어서 가져오기 (최대 20페이지)</label>
+      <div class="btns">
+        <button class="primary" id="runBtn">조회 실행</button>
+        <button type="button" id="autoBtn" class="admin-only" hidden title="NAS bizone 폴더의 txt 검색조건으로 입찰공고(용역, 최근 7일)를 조회해 bizone/회사명/실행일자_bid.csv 로 저장">⚙ 자동화</button>
+      </div>
+      <div class="hint" id="kwHint"></div>
+    </div>
+
+    <div class="card admin-only" style="margin-top:12px" hidden>
+      <h2>API 목록 관리 <span style="font-weight:400;font-size:12px">(관리자)</span></h2>
+      <div id="apiList" class="apilist"></div>
+      <div class="row2" style="margin-top:8px;grid-template-columns:1fr auto">
+        <input id="addPk" autocomplete="off" inputmode="numeric" placeholder="publicDataPk 예) 15129462 (발주계획)">
+        <button id="addBtn">추가</button>
+      </div>
+      <div class="hint">활용신청한 API를 추가하면 검색조건이 자동으로 만들어집니다.</div>
+      <button class="link" id="refreshSpec" style="margin-top:8px">명세 새로고침 (data.go.kr에서 다시 읽기)</button>
+    </div>
+  </section>
+
+  <section class="card" id="resultCard">
+    <div id="result"><div class="empty"><div class="big">조회 결과가 여기에 표시됩니다</div>왼쪽에서 오퍼레이션과 조건을 고르고 <b>조회 실행</b>을 누르세요.</div></div>
+  </section>
+</main>
+
+<dialog id="keyDlg">
+  <div class="dlg-h"><h3>인증키 설정</h3><button onclick="keyDlg.close()">닫기</button></div>
+  <div class="dlg-b">
+    <p id="keyState" style="margin-top:8px"></p>
+    <p style="font-size:13px;color:var(--sub)">data.go.kr → 마이페이지 → <b>활용신청 현황</b> → 신청한 API → <b>일반 인증키(Decoding)</b>를 복사해서 직접 붙여 넣으세요.<br>
+    키는 서버의 <code>data/key.txt</code>에만 저장되고 화면·기록에는 나오지 않습니다. (환경변수 <code>DATA_GO_KR_KEY</code>가 있으면 그것을 먼저 씁니다)</p>
+    <input id="keyInput" type="password" autocomplete="new-password" placeholder="인증키 붙여넣기">
+    <div class="btns"><button class="primary" id="keySave">저장</button><button id="keyClear">key.txt 삭제</button></div>
+  </div>
+</dialog>
+
+<dialog id="adminDlg">
+  <div class="dlg-h"><h3>관리</h3><button onclick="adminDlg.close()">닫기</button></div>
+  <div class="dlg-b">
+    <div class="sec" style="border:0;margin-top:6px;padding-top:0">
+      <h4>사용자</h4>
+      <table class="utable"><thead><tr><th>아이디</th><th>권한</th><th>등록일</th><th>오늘 호출</th><th></th></tr></thead><tbody id="userRows"></tbody></table>
+    </div>
+    <div class="sec">
+      <h4>사용자 추가</h4>
+      <div class="row2"><input id="nuName" placeholder="아이디" autocomplete="off"><input id="nuPw" type="password" placeholder="초기 비밀번호 (8자 이상, 문자+숫자)" autocomplete="new-password"></div>
+      <label class="chk"><input type="checkbox" id="nuAdmin"> 관리자 권한</label>
+      <div class="btns"><button class="primary" id="nuAdd">추가</button></div>
+    </div>
+    <div class="sec">
+      <h4>오늘 API 사용량</h4>
+      <table class="utable"><tbody id="apiUsage"></tbody></table>
+    </div>
+  </div>
+</dialog>
+
+<dialog id="pwDlg">
+  <div class="dlg-h"><h3>내 비밀번호 변경</h3><button onclick="pwDlg.close()">닫기</button></div>
+  <div class="dlg-b">
+    <label class="f"><b>현재 비밀번호</b></label><input id="pwOld" type="password" autocomplete="current-password">
+    <label class="f"><b>새 비밀번호</b> (8자 이상, 문자+숫자)</label><input id="pwNew" type="password" autocomplete="new-password">
+    <label class="f"><b>새 비밀번호 확인</b></label><input id="pwNew2" type="password" autocomplete="new-password">
+    <div class="btns"><button class="primary" id="pwSave">변경</button></div>
+  </div>
+</dialog>
+
+<dialog id="rowDlg">
+  <div class="dlg-h"><h3 id="rowTitle">상세</h3><label class="chk" style="margin:0"><input type="checkbox" id="showBlank"> 빈 값도 보기</label><button onclick="rowDlg.close()">닫기</button></div>
+  <div class="dlg-b" id="rowBody"></div>
+</dialog>
+
+<script>
+const $ = s => document.querySelector(s);
+const _fetch = window.fetch.bind(window);
+// 화면 코드의 "/api/xxx" 를 현재 폴더 기준 "api/xxx" 로 바꿔 보낸다 (/nara/ 처럼 하위 경로에서 동작)
+const apiUrl = url => (typeof url === "string" && url.startsWith("/api/")) ? url.slice(1) : url;
+window.fetch = async (url, opt = {}) => {
+  opt.headers = Object.assign({"X-Requested-With": "nara"}, opt.headers || {});
+  opt.credentials = "same-origin";
+  const r = await _fetch(apiUrl(url), opt);
+  if (r.status === 401) { location.href = "login"; throw new Error("로그인이 필요합니다"); }
+  return r;
+};
+let ME = {user:"", admin:false};
+const post = (url, obj) => fetch(url, {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(obj || {})}).then(r => r.json());
+let APIS = [], CUR_API = null, CUR_OP = null, LAST = null, VIEW = [], SORT = {col:null, dir:1}, SHOW_ALL_COLS = false;
+
+/* ---------- 검색조건별 입력 도우미 ---------- */
+const SIDO = [["11","서울"],["26","부산"],["27","대구"],["28","인천"],["29","광주"],["30","대전"],["31","울산"],["36","세종"],["41","경기"],["42","강원"],["51","강원특별자치도"],["43","충북"],["44","충남"],["45","전북"],["52","전북특별자치도"],["46","전남"],["47","경북"],["48","경남"],["50","제주"]];
+const HELP = {
+  inqryDiv: p => (!["15129394","15129437"].includes(CUR_API.pk)
+    ? {type:"list", opts:[["1","1"],["2","2"],["3","3"]], def:"1", hint:"조회구분 코드. 보통 1 = 기간(등록·게시일시) 조회입니다. 정확한 값은 data.go.kr 참고문서를 보세요."}
+    : {type:"select", opts: CUR_API.pk==="15129437"
+      ? [["1","1 : 등록일시 기준 (기간 조회)"],["2","2 : 사전규격등록번호 기준"]]
+      : (CUR_OP.id.includes("PPSSrch")
+          ? [["1","1 : 공고게시일시 기준"],["2","2 : 개찰일시 기준"]]
+          : [["1","1 : 공고게시(등록)일시 기준 (기간 조회)"],["2","2 : 입찰공고번호 기준"],["3","3 : 변경일시 기준"]]),
+      hint:"기간으로 찾을 땐 1, 번호로 찾을 땐 2를 고르고 번호 칸을 채우세요."}),
+  bsnsDivCd: {type:"select", opts:[["","(전체)"],["1","1 : 물품"],["2","2 : 외자"],["3","3 : 공사"],["5","5 : 용역"]]},
+  intrntnlDivCd: {type:"select", opts:[["","(전체)"],["1","1 : 국내입찰"],["2","2 : 국제입찰"]]},
+  prtcptLmtRgnCd: {type:"list", opts:SIDO, hint:"참가제한지역 시도코드 (예: 42 강원)"},
+  presmptPrceBgn: {type:"number", hint:"원 단위, 예) 100000000 = 1억"},
+  presmptPrceEnd: {type:"number", hint:"원 단위"},
+  bidNtceNm: {hint:"공고명 일부. 쉼표로 여러 개 넣으면 각각 조회해서 합쳐 보여줍니다. 예) 정보화,유지보수,시스템"},
+  prdctClsfcNoNm: {hint:"품명 일부. 쉼표로 여러 개 넣으면 각각 조회해서 합칩니다. 예) 정보시스템,유지보수"},
+  bidNtceNo: {hint:"예) R25BK00000001 (조회구분 2일 때 사용)"},
+  bidNtceOrd: {hint:"공고차수, 예) 000"},
+  bfSpecRgstNo: {hint:"사전규격등록번호 (조회구분 2일 때 사용)"},
+  swBizObjYn: {hint:"SW사업 대상 여부 — 정보화사업만 보려면 Y"},
+  orderBgnYm: {hint:"발주 예정 시작 연월. 시작~종료는 최대 2개월까지 가능합니다."},
+  orderEndYm: {hint:"발주 예정 종료 연월 (시작 연월 포함 최대 2개월)"},
+  bizNm: {hint:"정확한 사업명이 일치해야 검색됩니다. 단어로 찾으려면 비워 두고 조회한 뒤, 결과 위의 '결과 안에서 찾기'에 정보화,유지보수 처럼 넣으세요. (한 페이지 999건 + 전체 페이지 권장)"},
+};
+const KW_PARAMS = ["bidNtceNm","prdctClsfcNoNm","dtilPrdctClsfcNoNm","cntrctNm"];
+
+// 날짜 형식: dt=YYYYMMDDHHMM, date=YYYYMMDD, ym=YYYYMM, year=YYYY
+function dateKind(p){
+  if (/Ym(Bgn|End)?$/.test(p.name)) return "ym";
+  if (/(Year|Yr)$/.test(p.name)) return "year";
+  if (/Date$/.test(p.name) || (/Dt$/.test(p.name) && /일자/.test(p.desc) && !/일시/.test(p.desc))) return "date";
+  if (/Dt$/.test(p.name) && /일시/.test(p.desc)) return "dt";
+  return null;
+}
+function isDateParam(p){ const k = dateKind(p); return k === "dt" || k === "date"; }
+function pad(n){ return String(n).padStart(2,"0"); }
+function toLocal(d){ return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`; }
+function toApi(v, kind){ if (!v) return ""; v = v.replace(/\D/g, ""); return v.slice(0, {dt:12, date:8, ym:6, year:4}[kind] || 12); }
+
+/* ---------- 초기화 ---------- */
+async function loadSpecs(refresh){
+  $("#apiSel").innerHTML = "<option>명세 불러오는 중…</option>";
+  const r = await fetch("/api/specs" + (refresh ? "?refresh=1" : "")).then(r => r.json());
+  APIS = r.apis || [];
+  if (r.errors && r.errors.length) alert("일부 API 명세를 읽지 못했습니다:\n" + r.errors.join("\n"));
+  $("#apiSel").innerHTML = APIS.map((a,i) => `<option value="${i}">${esc(a.title.replace("조달청_",""))} (${a.ops.length}개 기능)</option>`).join("");
+  $("#apiList").innerHTML = APIS.map(a => `<div><span>${esc(a.title.replace("조달청_",""))} <code style="color:#97a1b2">${a.pk}</code></span><button class="link" data-rm="${a.pk}">빼기</button></div>`).join("") || "<div>등록된 API 없음</div>";
+  const saved = JSON.parse(localStorage.getItem("nara.sel") || "{}");
+  const ai = Math.max(0, APIS.findIndex(a => a.pk === saved.pk));
+  $("#apiSel").value = ai; selectApi(saved.op);
+}
+function selectApi(opId){
+  CUR_API = APIS[+$("#apiSel").value]; if (!CUR_API) return;
+  $("#opSel").innerHTML =
+    `<optgroup label="★ 나라장터 검색조건 조회 (키워드·기관·금액 등)">` +
+    CUR_API.ops.filter(o => /PPSSrch/.test(o.id)).map(opt).join("") + `</optgroup>` +
+    `<optgroup label="기본 목록·상세 조회">` +
+    CUR_API.ops.filter(o => !/PPSSrch/.test(o.id)).map(opt).join("") + `</optgroup>`;
+  if (opId && CUR_API.ops.some(o => o.id === opId)) $("#opSel").value = opId;
+  else { const sv = CUR_API.ops.find(o => /Servc.*PPSSrch|ServcPPSSrch/.test(o.id)); if (sv) $("#opSel").value = sv.id; }
+  selectOp();
+}
+function opt(o){ return `<option value="${o.id}">${esc(o.summary)}</option>`; }
+
+function selectOp(){
+  CUR_OP = CUR_API.ops.find(o => o.id === $("#opSel").value);
+  localStorage.setItem("nara.sel", JSON.stringify({pk:CUR_API.pk, op:CUR_OP.id}));
+  $("#opDesc").innerHTML = `<code style="font-size:11px;color:#8a94a6">${esc(CUR_OP.id)}</code><br>${esc(CUR_OP.description || "")}`;
+  buildForm();
+}
+
+function buildForm(){
+  const saved = JSON.parse(localStorage.getItem("nara.form." + CUR_API.pk + "." + CUR_OP.id) || "null");
+  const f = $("#form"); f.innerHTML = "";
+  const dates = CUR_OP.params.filter(isDateParam);
+  CUR_OP.params.forEach(p => {
+    let h = HELP[p.name]; if (typeof h === "function") h = h(p); h = h || {};
+    const wrap = document.createElement("div");
+    let html = `<label class="f"><b>${esc(p.desc || p.name)}</b>${p.required ? '<span class="req">*필수</span>' : ""}<code>${p.name}</code></label>`;
+    const dk = dateKind(p);
+    if (dk === "dt") html += `<input type="datetime-local" name="${p.name}" data-date="dt">`;
+    else if (dk === "date") html += `<input type="date" name="${p.name}" data-date="date">`;
+    else if (dk === "ym") html += `<input type="month" name="${p.name}" data-date="ym">`;
+    else if (dk === "year") html += `<input type="number" min="2000" max="2100" name="${p.name}" value="${new Date().getFullYear()}">`;
+    else if (/Yn$/.test(p.name)) html += `<select name="${p.name}"><option value="">(전체)</option><option value="Y">Y : 예</option><option value="N">N : 아니오</option></select>`;
+    else if (h.type === "select") html += `<select name="${p.name}">${h.opts.map(o => `<option value="${o[0]}">${esc(o[1])}</option>`).join("")}</select>`;
+    else if (h.type === "list") html += `<input name="${p.name}" list="dl_${p.name}"><datalist id="dl_${p.name}">${h.opts.map(o => `<option value="${o[0]}">${esc(o[1])}</option>`).join("")}</datalist>`;
+    else html += `<input name="${p.name}" ${h.type === "number" ? 'type="number" min="0"' : ""}>`;
+    if (h.hint) html += `<div class="hint">${esc(h.hint)}</div>`;
+    wrap.innerHTML = html; f.appendChild(wrap);
+    if (h.def && f.elements[p.name] && !f.elements[p.name].value) f.elements[p.name].value = h.def;
+  });
+  // 기본값: 최근 7일
+  if (dates.length >= 2) setPeriod(7, false);
+  // 연월 기본값: 통계는 지난 12개월, 발주계획은 이번 달~다음 달(최대 2개월)
+  const yms = CUR_OP.params.filter(p => dateKind(p) === "ym");
+  if (yms.length >= 2) { const past = /^srchBss/.test(yms[0].name);  // 통계는 지난 12개월, 발주계획은 이번 달~3개월 뒤
+    const n = past ? new Date(new Date().getFullYear(), new Date().getMonth() - 12, 1) : new Date();
+    const e = past ? new Date(new Date().getFullYear(), new Date().getMonth() - 1, 1) : new Date(n.getFullYear(), n.getMonth() + 1, 1);
+    f.elements[yms[0].name].value = `${n.getFullYear()}-${pad(n.getMonth()+1)}`; f.elements[yms[1].name].value = `${e.getFullYear()}-${pad(e.getMonth()+1)}`; }
+  if (saved) for (const [k,v] of Object.entries(saved)) { const el = f.elements[k]; if (el) el.value = v; }
+  // 기간 빠른 선택
+  $("#periodQuick").innerHTML = dates.length >= 2
+    ? ["오늘:0","최근 3일:3","최근 7일:7","지난주:w"].map(s => { const [t,v] = s.split(":"); return `<button type="button" data-p="${v}">${t}</button>`; }).join("")
+    : "";
+  const kw = CUR_OP.params.find(p => KW_PARAMS.includes(p.name));
+  $("#kwHint").textContent = kw ? `💡 '${kw.desc}' 칸에 쉼표로 키워드를 여러 개 넣으면 키워드마다 따로 조회해 합쳐 줍니다.` : "";
+}
+function setPeriod(v, save=true){
+  const ds = CUR_OP.params.filter(isDateParam); if (ds.length < 2) return;
+  const bgn = ds.find(p => /Bgn|Strt|Begin/i.test(p.name)) || ds[0];
+  const end = ds.find(p => /End/i.test(p.name)) || ds[1];
+  const now = new Date(); let b, e;
+  if (v === "w") { const d = now.getDay() || 7; e = new Date(now); e.setDate(now.getDate() - d); e.setHours(23,59,0,0); b = new Date(e); b.setDate(e.getDate() - 6); b.setHours(0,0,0,0); }
+  else { e = new Date(now); e.setHours(23,59,0,0); b = new Date(now); b.setDate(now.getDate() - (+v === 0 ? 0 : +v - 1)); b.setHours(0,0,0,0); }
+  const f = $("#form"); const val = (p, d) => dateKind(p) === "date" ? toLocal(d).slice(0,10) : toLocal(d);
+  f.elements[bgn.name].value = val(bgn, b); f.elements[end.name].value = val(end, e);
+  if (save) saveForm();
+}
+function formValues(){
+  const out = {}, raw = {};
+  for (const el of $("#form").elements) { if (!el.name) continue; raw[el.name] = el.value; out[el.name] = el.dataset.date ? toApi(el.value, el.dataset.date) : el.value.trim(); }
+  return {out, raw};
+}
+function saveForm(){ localStorage.setItem("nara.form." + CUR_API.pk + "." + CUR_OP.id, JSON.stringify(formValues().raw)); }
+
+/* ---------- 조회 ---------- */
+async function run(){
+  const {out} = formValues(); saveForm();
+  const miss = CUR_OP.params.filter(p => p.required && !out[p.name]).map(p => p.desc || p.name);
+  if (miss.length) { alert("필수 조건을 입력하세요: " + miss.join(", ")); return; }
+  const ds = CUR_OP.params.filter(isDateParam).map(p => out[p.name]).filter(Boolean);
+  if (ds.length === 2) {
+    const d = s => new Date(+s.slice(0,4), +s.slice(4,6)-1, +s.slice(6,8), +(s.slice(8,10) || 23), +(s.slice(10,12) || 59));
+    const days = (d(ds[1]) - d(ds[0])) / 864e5;
+    if (days < 0) { alert("조회 시작일시가 종료일시보다 늦습니다."); return; }
+    if (days > 7.01 && !confirm("조회기간이 7일을 넘습니다. 나라장터 API는 최대 7일로 제한되어 오류가 날 수 있습니다. 그래도 조회할까요?")) return;
+  }
+  let kwParam = "", keywords = "";
+  const kw = CUR_OP.params.find(p => KW_PARAMS.includes(p.name) && (out[p.name] || "").includes(","));
+  if (kw) { kwParam = kw.name; keywords = out[kw.name]; delete out[kw.name]; }
+  const btn = $("#runBtn"); btn.disabled = true; btn.innerHTML = '<span class="spin"></span>조회 중…';
+  $("#result").innerHTML = '<div class="empty"><div class="big">조회 중…</div>나라장터 서버 응답을 기다리고 있어요.</div>';
+  const t0 = performance.now();
+  try {
+    const r = await fetch("/api/call", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({
+      pk: CUR_API.pk, op: CUR_OP.id, params: out, pageNo: $("#pageNo").value, numOfRows: $("#numOfRows").value,
+      allPages: $("#allPages").checked, kwParam, keywords })}).then(r => r.json());
+    r._ms = Math.round(performance.now() - t0);
+    LAST = r; SORT = {col:null, dir:1}; render(); loadUsage();
+  } catch (e) {
+    $("#result").innerHTML = `<div class="err-box">프로그램 서버와 연결이 끊겼습니다: ${esc(String(e))}\nserver.py가 실행 중인지 확인하세요.</div>`;
+  } finally { btn.disabled = false; btn.textContent = "조회 실행"; }
+}
+
+/* ---------- 결과 표시 ---------- */
+const PREFER = ["_검색키워드","bidNtceNo","bidNtceOrd","bfSpecRgstNo","bidNtceNm","prdctClsfcNoNm","refNo","ntceKindNm","bsnsDivNm","ntceInsttNm","orderInsttNm","dminsttNm","rlDminsttNm","presmptPrce","asignBdgtAmt","bdgtAmt","bidNtceDt","rgstDt","rcptDt","bidBeginDt","bidClseDt","opninRgstClseDt","opengDt","cntrctCnclsMthdNm","swBizObjYn","bidNtceDtlUrl"];
+function labelOf(k){ if (k === "_검색키워드") return "검색 키워드"; const c = CUR_OP.cols.find(c => c[0] === k); return c ? c[1] : k; }
+function isMoney(k){ return /(Prce|Amt|amt|Bdgt|Fee)$/i.test(k) || /Prce|Amt/.test(k); }
+function fmt(k, v){
+  if (v === null || v === undefined) return "";
+  v = String(v);
+  if (isMoney(k) && /^-?\d+(\.\d+)?$/.test(v)) return Number(v).toLocaleString("ko-KR");
+  return v;
+}
+function columns(items){
+  const keys = []; items.forEach(it => Object.keys(it).forEach(k => { if (!keys.includes(k)) keys.push(k); }));
+  if (SHOW_ALL_COLS) return keys;
+  const pick = PREFER.filter(k => keys.includes(k) && items.some(it => it[k] !== "" && it[k] != null));
+  return pick.length >= 4 ? pick : keys.slice(0, 14);
+}
+function render(){
+  const r = LAST, el = $("#result");
+  if (!r.ok) {
+    el.innerHTML = `<div class="status"><span class="pill err">호출 실패</span><span class="pill">${r._ms}ms</span></div>
+      <div class="err-box"><b>${esc(r.error || "알 수 없는 오류")}</b>${r.hint ? `<div class="h">💡 ${esc(r.hint)}</div>` : ""}</div>
+      ${r.url ? `<details open><summary>요청 주소</summary><pre>${esc(r.url)}</pre></details>` : ""}
+      ${r.raw ? `<details><summary>서버 원문 응답</summary><pre>${esc(r.raw)}</pre></details>` : ""}`;
+    return;
+  }
+  const items = r.items || [];
+  const q = ($("#flt") && $("#flt").value) || "";
+  const qs = q.split(",").map(s => s.trim().toLowerCase()).filter(Boolean);  // 쉼표 = 여러 키워드 중 하나라도
+  VIEW = qs.length ? items.filter(it => Object.values(it).some(v => { const s = String(v).toLowerCase(); return qs.some(k => s.includes(k)); })) : items.slice();
+  if (SORT.col) VIEW.sort((a,b) => { const x = a[SORT.col] ?? "", y = b[SORT.col] ?? ""; const nx = +x, ny = +y;
+    return (x !== "" && y !== "" && !isNaN(nx) && !isNaN(ny) ? nx - ny : String(x).localeCompare(String(y), "ko")) * SORT.dir; });
+  const cols = columns(items);
+  const pages = r.numOfRows ? Math.max(1, Math.ceil(r.totalCount / r.numOfRows)) : 1;
+  el.innerHTML = `
+    <div class="status">
+      <span class="pill ok">정상 응답</span>
+      <span>검색 결과 <span class="big">${r.totalCount.toLocaleString()}</span>건 중 <b>${items.length.toLocaleString()}</b>건을 가져왔어요${items.length < r.totalCount ? ` <span class='hint'>(나머지는 ${r.multi ? "" : "'다음' 버튼이나 "}'전체 페이지 이어서 가져오기'로)</span>` : ""}</span>
+      ${r.multi ? "" : `<span class="pill">페이지 ${r.pageNo} / ${pages}</span>`}
+      <span class="pill">API 호출 ${r.calls}회 · ${r._ms}ms</span>
+    </div>
+    <div class="toolbar">
+      <input id="flt" placeholder="결과 안에서 찾기 (예: 정보화,유지보수)" value="${esc(q)}">
+      <label class="chk" style="margin:0"><input type="checkbox" id="allCols" ${SHOW_ALL_COLS ? "checked" : ""}> 모든 항목 보기</label>
+      <span style="flex:1"></span>
+      ${!r.multi && r.pageNo > 1 ? `<button data-pg="${r.pageNo - 1}">◀ 이전</button>` : ""}
+      ${!r.multi && r.pageNo < pages ? `<button data-pg="${r.pageNo + 1}">다음 ▶</button>` : ""}
+      <button id="csvBtn">CSV(엑셀) 저장</button>
+    </div>
+    ${items.length ? `<div class="tablewrap"><table><thead><tr><th>#</th>${cols.map(c => `<th data-sort="${c}">${esc(labelOf(c))}${SORT.col === c ? (SORT.dir > 0 ? " ▲" : " ▼") : ""}<small>${c}</small></th>`).join("")}</tr></thead>
+      <tbody>${VIEW.map((it,i) => `<tr data-i="${i}"><td class="num">${i+1}</td>${cols.map(c => cell(c, it[c])).join("")}</tr>`).join("")}</tbody></table></div>`
+      : `<div class="empty"><div class="big">조건에 맞는 결과가 없습니다</div>기간을 넓히거나(최대 7일) 키워드를 바꿔 보세요.</div>`}
+    <details><summary>요청 주소 · 호출 기록</summary><pre>${esc((r.logs || []).map(l => `${l.keyword ? "[" + l.keyword + "] " : ""}p${l.page}: ${l.count}건 (전체 ${l.total})\n${l.url}`).join("\n\n") || r.url)}</pre></details>
+    <details><summary>원본 데이터(JSON)</summary><pre>${esc(JSON.stringify(items.slice(0, 50), null, 1))}${items.length > 50 ? "\n… (앞 50건만 표시)" : ""}</pre></details>`;
+  const f = $("#flt"); f.oninput = () => { const pos = f.selectionStart; render(); const n = $("#flt"); n.focus(); n.setSelectionRange(pos, pos); };
+}
+function cell(k, v){
+  const s = fmt(k, v);
+  if (/^https?:\/\//.test(s)) return `<td><a href="${esc(s)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">열기 ↗</a></td>`;
+  if (/Nm$/.test(k) && s.length > 24) return `<td class="wrap">${esc(s)}</td>`;
+  return `<td class="${isMoney(k) && s ? "num" : ""}">${esc(s)}</td>`;
+}
+function showRow(it){
+  $("#rowTitle").textContent = it.bidNtceNm || it.prdctClsfcNoNm || it.bidNtceNo || "상세";
+  const keys = Object.keys(it);
+  $("#rowBody").innerHTML = keys.map(k => { const s = fmt(k, it[k]);
+    const v = /^https?:\/\//.test(s) ? `<a href="${esc(s)}" target="_blank" rel="noopener">${esc(s)}</a>` : esc(s);
+    return `<div class="kv ${s === "" ? "blank" : ""}"><div class="k">${esc(labelOf(k))}<code>${k}</code></div><div class="v">${v}</div></div>`; }).join("");
+  rowDlg.showModal();
+}
+function downloadCsv(){
+  const items = VIEW; if (!items.length) return;
+  const keys = []; items.forEach(it => Object.keys(it).forEach(k => { if (!keys.includes(k)) keys.push(k); }));
+  const q = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
+  const csv = "\ufeff" + [keys.map(k => q(labelOf(k))).join(","), ...items.map(it => keys.map(k => q(it[k])).join(","))].join("\r\n");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([csv], {type:"text/csv;charset=utf-8"}));
+  const d = new Date(); a.download = `나라장터_${CUR_OP.id}_${d.getFullYear()}${pad(d.getMonth()+1)}${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}.csv`;
+  a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+function esc(s){ return String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+
+/* ---------- 인증키 ---------- */
+async function keyStatus(){
+  const k = await fetch("/api/key-status").then(r => r.json());
+  const b = $("#keyBadge");
+  b.className = "keybadge " + (k.hasKey ? "ok" : "no");
+  b.textContent = k.hasKey ? `🔑 인증키 사용 중 (${k.source})` : "🔑 인증키 없음 — 눌러서 설정";
+  $("#keyState").innerHTML = k.hasKey ? `현재 <b>${esc(k.source)}</b>의 키(${k.length}자)를 쓰고 있습니다.` : "<b style='color:var(--err)'>등록된 인증키가 없습니다.</b>";
+  return k;
+}
+
+/* ---------- 이벤트 ---------- */
+$("#apiSel").onchange = () => selectApi();
+$("#opSel").onchange = selectOp;
+$("#form").addEventListener("change", saveForm);
+$("#runBtn").onclick = e => { e.preventDefault(); run(); };
+$("#form").onsubmit = e => { e.preventDefault(); run(); };
+$("#resetBtn").onclick = () => { localStorage.removeItem("nara.form." + CUR_API.pk + "." + CUR_OP.id); buildForm(); };
+$("#periodQuick").onclick = e => { const v = e.target.dataset.p; if (v !== undefined) setPeriod(v); };
+$("#refreshSpec").onclick = () => loadSpecs(true);
+$("#autoBtn").onclick = async () => {
+  if (!confirm("bizone 폴더의 검색조건(txt)으로 입찰공고(용역, 최근 7일)를 조회해\nbizone/회사명/오늘날짜_bid.csv 로 저장합니다. 진행할까요?\n(검색어마다 API 호출 1건 이상 사용)")) return;
+  const btn = $("#autoBtn"); btn.disabled = true; btn.innerHTML = '<span class="spin" style="border-color:var(--brand);border-right-color:transparent"></span>자동화 중…';
+  $("#result").innerHTML = '<div class="empty"><div class="big">자동화 실행 중…</div>검색조건 파일을 읽고 회사별로 조회·저장하고 있어요.</div>';
+  const t0 = performance.now();
+  try {
+    const r = await post("/api/automate");
+    const sec = ((performance.now() - t0) / 1000).toFixed(1);
+    if (!r.ok) { $("#result").innerHTML = `<div class="err-box">${esc(r.error || "자동화 실패")}</div>`; return; }
+    $("#result").innerHTML = `<div class="card"><h2>자동화 결과 <span style="font-weight:400;font-size:12px">(${sec}초)</span></h2>` +
+      r.results.map(x => x.error
+        ? `<div class="err-box" style="margin-top:8px"><b>${esc(x.company)}</b> (${esc(x.file)}): ${esc(x.error)}</div>`
+        : `<div style="margin-top:10px"><b>${esc(x.company)}</b> — ${x.count.toLocaleString("ko-KR")}건 저장 → <a href="/${encodeURI(x.saved)}" download>${esc(x.saved)}</a>
+           <div class="hint">${Object.entries(x.perKeyword).map(([k, n]) => `${esc(k)} ${n}`).join(" · ")}</div></div>`).join("") + `</div>`;
+    loadUsage();
+  } catch (e) {
+    $("#result").innerHTML = `<div class="err-box">서버와 연결이 끊겼습니다: ${esc(String(e))}</div>`;
+  } finally { btn.disabled = false; btn.textContent = "⚙ 자동화"; }
+};
+$("#addBtn").onclick = async () => {
+  const pk = $("#addPk").value.trim(); if (!pk) return;
+  const r = await fetch("/api/add", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({pk})}).then(r => r.json());
+  if (!r.ok) { alert(r.error); return; } $("#addPk").value = ""; loadSpecs();
+};
+$("#apiList").onclick = async e => { const pk = e.target.dataset.rm; if (!pk || !confirm(pk + " 을(를) 목록에서 뺄까요?")) return;
+  await fetch("/api/remove", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({pk})}); loadSpecs(); };
+$("#result").onclick = e => {
+  const th = e.target.closest("th[data-sort]"); if (th) { const c = th.dataset.sort; SORT = {col:c, dir: SORT.col === c ? -SORT.dir : 1}; render(); return; }
+  const pg = e.target.dataset.pg; if (pg) { $("#pageNo").value = pg; run(); return; }
+  if (e.target.id === "csvBtn") { downloadCsv(); return; }
+  if (e.target.id === "allCols") { SHOW_ALL_COLS = e.target.checked; render(); return; }
+  const tr = e.target.closest("tr[data-i]"); if (tr) showRow(VIEW[+tr.dataset.i]);
+};
+$("#showBlank").onchange = e => $("#rowBody").classList.toggle("showblank", e.target.checked);
+$("#keyBadge").onclick = () => { keyStatus(); keyDlg.showModal(); };
+$("#keySave").onclick = async () => {
+  const key = $("#keyInput").value.trim(); if (!key) return;
+  await fetch("/api/key", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({key})});
+  $("#keyInput").value = ""; await keyStatus(); keyDlg.close();
+};
+$("#keyClear").onclick = async () => { await fetch("/api/key", {method:"POST", headers:{"Content-Type":"application/json"}, body: "{}"}); keyStatus(); };
+
+/* ---------- 사용자·관리 ---------- */
+async function loadMe(){
+  ME = await fetch("/api/me").then(r => r.json());
+  $("#meName").textContent = ME.user;
+  document.querySelectorAll(".admin-only").forEach(el => el.hidden = !ME.admin);
+  if (ME.admin) keyStatus();
+}
+async function loadUsage(){
+  const u = await fetch("/api/usage").then(r => r.json());
+  const parts = APIS.filter(a => u.api[a.pk]).map(a => `${a.title.replace(/조달청_|나라장터 |정보서비스|서비스/g, "")} ${u.api[a.pk]}`);
+  $("#usage").textContent = `오늘 내 호출 ${u.mine}건` + (parts.length ? ` · ${parts.join(" · ")} / ${u.limit}` : "");
+  return u;
+}
+async function openAdmin(){
+  const [us, u] = await Promise.all([fetch("/api/users").then(r => r.json()), loadUsage()]);
+  $("#userRows").innerHTML = us.users.map(x => `<tr><td>${esc(x.name)}</td><td>${x.admin ? "관리자" : "사용자"}</td><td>${esc(x.created)}</td><td>${(u.user || {})[x.name] || 0}</td>
+    <td style="white-space:nowrap">${x.name === ME.user ? "" : `<button class="link" data-reset="${esc(x.name)}">비밀번호 재설정</button> · <button class="link" data-del="${esc(x.name)}" style="color:var(--err)">삭제</button>`}</td></tr>`).join("");
+  $("#apiUsage").innerHTML = APIS.map(a => `<tr><td>${esc(a.title.replace("조달청_", ""))}</td><td style="text-align:right">${(u.api[a.pk] || 0).toLocaleString()} / ${u.limit.toLocaleString()}</td></tr>`).join("");
+  if (!adminDlg.open) adminDlg.showModal();
+}
+$("#adminBtn").onclick = openAdmin;
+$("#userRows").onclick = async e => {
+  const del = e.target.dataset.del, reset = e.target.dataset.reset;
+  if (del && confirm(`사용자 '${del}'을(를) 삭제할까요? 바로 로그아웃됩니다.`)) { const r = await post("/api/users/delete", {username: del}); if (!r.ok) alert(r.error); openAdmin(); }
+  if (reset) { const pw = prompt(`'${reset}'의 새 비밀번호 (8자 이상, 문자+숫자)`); if (!pw) return;
+    const r = await post("/api/users/reset", {username: reset, password: pw}); alert(r.ok ? "변경했습니다. 새 비밀번호를 본인에게 전달하세요." : r.error); }
+};
+$("#nuAdd").onclick = async () => {
+  const r = await post("/api/users/add", {username: $("#nuName").value.trim(), password: $("#nuPw").value, admin: $("#nuAdmin").checked});
+  if (!r.ok) { alert(r.error); return; }
+  $("#nuName").value = ""; $("#nuPw").value = ""; $("#nuAdmin").checked = false; openAdmin();
+};
+$("#pwBtn").onclick = () => { ["#pwOld","#pwNew","#pwNew2"].forEach(s => $(s).value = ""); pwDlg.showModal(); };
+$("#pwSave").onclick = async () => {
+  if ($("#pwNew").value !== $("#pwNew2").value) { alert("새 비밀번호가 서로 다릅니다."); return; }
+  const r = await post("/api/password", {old: $("#pwOld").value, new: $("#pwNew").value});
+  if (!r.ok) { alert(r.error); return; } alert("비밀번호를 변경했습니다."); pwDlg.close();
+};
+$("#logoutBtn").onclick = async () => { await post("/api/logout"); location.href = "login"; };
+
+// 파이썬(WSGI) 서버가 실제로 응답하는지 먼저 확인
+(async () => {
+  let ok = false;
+  try { const r = await _fetch("healthz"); ok = r.ok && (r.headers.get("content-type") || "").includes("json"); } catch (e) {}
+  if (!ok) {
+    $("#apiSel").innerHTML = "<option>서버 프로그램이 실행되고 있지 않습니다</option>";
+    $("#result").innerHTML = `<div class="err-box"><b>파이썬 서버(wsgi.py → nara_app.py)가 응답하지 않습니다.</b>
+Web Station에서 이 가상 호스트의 스크립트 언어가 Python(WSGI file: wsgi.py, 호출 가능: application)인지 확인하세요.
+<div class="h">💡 설정을 바꾼 뒤에는 가상 호스트를 한 번 저장해 파이썬을 다시 시작하세요.</div></div>`;
+    return;
+  }
+  loadMe(); loadSpecs().then(loadUsage);
+})();
+</script>
+</body>
+</html>
