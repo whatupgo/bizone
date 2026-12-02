@@ -911,16 +911,11 @@ def main(argv=None):
             rep = {"error": "낙찰정보서비스(%s)가 API 목록에 없음" % report.AWARD_PK}
     except Exception as e:
         rep = {"error": "%s: %s" % (type(e).__name__, core.mask(str(e)))}
-    try:  # 카카오톡 알림 토큰 매일 갱신 (2개월 안 쓰면 끊기는 것 방지)
-        import kakao
-        ka = {None: "not connected", True: "refreshed"}[kakao.refresh()]
-    except Exception as e:
-        ka = "error: %s" % str(e)[:200]
     line = {"at": started.strftime("%Y-%m-%d %H:%M:%S"), "sec": round((datetime.datetime.now() - started).total_seconds(), 1),
             "ok": res.get("ok"), "error": res.get("error", ""), "period": res.get("period"), "kinds": res.get("kinds"),
             "preKinds": res.get("preKinds"), "moved": res.get("moved"), "warnings": res.get("warnings"),
             "results": [{"code": r.get("code"), "bid": (r.get("bid") or {}).get("count"), "pre": (r.get("pre") or {}).get("count"),
-                         "error": r.get("error")} for r in res.get("results", [])], "report": rep, "kakao": ka}
+                         "error": r.get("error")} for r in res.get("results", [])], "report": rep}
     try:
         with open(os.path.join(data, "automate.log"), "a", encoding="utf-8") as f:
             f.write(json.dumps(line, ensure_ascii=False) + "\n")

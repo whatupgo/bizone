@@ -118,7 +118,7 @@ dialog::backdrop{background:rgba(20,15,61,.5)}
     <button class="tab" role="tab" aria-selected="true" data-tab="members">👥 회원 관리</button>
     <button class="tab" role="tab" aria-selected="false" data-tab="cancels">🚪 해지 신청 <span class="badge" id="waitBadge" hidden>0</span></button>
     <button class="tab" role="tab" aria-selected="false" data-tab="reports">📊 낙찰 리포트</button>
-    <button class="tab" role="tab" aria-selected="false" data-tab="kakao">🔔 알림 (텔레그램·카톡) <span class="badge" id="kakaoBadge" hidden>!</span></button>
+    <button class="tab" role="tab" aria-selected="false" data-tab="notify">🔔 텔레그램 알림 <span class="badge" id="notifyBadge" hidden>!</span></button>
   </div>
 
   <section id="pMembers">
@@ -158,10 +158,10 @@ dialog::backdrop{background:rgba(20,15,61,.5)}
       리포트는 회원 조건(포함·제외·구분)에 맞는 낙찰 건으로 요약·낙찰률 분포·월별 추이·낙찰업체 TOP·수요기관 TOP·낙찰 목록을 담습니다. 회원에게는 내려받아 메일로 보내 주세요.</p>
   </section>
 
-  <section id="pKakao" hidden>
-    <div class="kgrid" style="margin-bottom:16px">
+  <section id="pNotify" hidden>
+    <div class="kgrid">
       <div class="kcard">
-        <h3>✈️ 텔레그램 알림 <span class="pill p-on" style="margin-left:4px">추천 · 설정 간단</span></h3>
+        <h3>✈️ 텔레그램 알림</h3>
         <div id="tState" class="kstate">불러오는 중…</div>
         <div class="kbtns">
           <a class="btn primary" id="tOpen" href="#" target="_blank" rel="noopener" hidden>① 봇 열고 '시작' 누르기</a>
@@ -187,43 +187,8 @@ dialog::backdrop{background:rgba(20,15,61,.5)}
           <li><b>① 봇 열고 '시작' 누르기</b> → 텔레그램에서 <b>시작(START)</b> 버튼 → 이 화면으로 돌아와 <b>② 연결 확인</b></li>
           <li>"연결됐어요" 메시지가 텔레그램에 오면 끝. <b>시험 메시지 보내기</b>로 다시 확인할 수 있어요</li>
         </ol>
-        <p class="hint">알림은 '시작'을 누른 내 채팅으로만 갑니다. 토큰은 서버 비공개 폴더(data/telegram.json)에만 저장됩니다.
-          텔레그램과 카카오톡을 둘 다 연결하면 양쪽으로 갑니다.</p>
-      </div>
-    </div>
-    <div class="kgrid">
-      <div class="kcard">
-        <h3>연결 상태</h3>
-        <div id="kState" class="kstate">불러오는 중…</div>
-        <div class="kbtns">
-          <button class="btn primary" id="kLogin">💬 카카오톡 연결</button>
-          <button class="btn" id="kTest">시험 메시지 보내기</button>
-          <button class="btn danger" id="kOff">연결 끊기</button>
-        </div>
-        <p class="hint">연결되면 홈페이지 <b>서비스 신청·신청 변경·해지신청</b>이 들어올 때마다 내 카카오톡 '나와의 채팅'으로 알림이 옵니다.
-          로그인 유지 토큰은 매일 저녁 자동 갱신됩니다.</p>
-        <h3 style="margin-top:22px">앱 키 저장</h3>
-        <form id="kForm" class="kform" autocomplete="off">
-          <label>REST API 키 <span class="hint" id="kKeyNow"></span></label>
-          <input id="kKey" placeholder="카카오 디벨로퍼스 [앱 키] 의 REST API 키 (32자)" spellcheck="false">
-          <label>Client Secret <span class="hint">(보안 메뉴에서 켰을 때만, 선택)</span></label>
-          <input id="kSecret" placeholder="사용 안 하면 비워 두세요" spellcheck="false">
-          <button class="btn primary" type="submit">저장</button>
-          <span class="msg" id="kMsg"></span>
-        </form>
-      </div>
-      <div class="kcard guide">
-        <h3>처음 한 번 설정 (카카오 디벨로퍼스)</h3>
-        <ol>
-          <li><a href="https://developers.kakao.com/console/app" target="_blank" rel="noopener">developers.kakao.com</a> 로그인 → <b>애플리케이션 추가하기</b> (앱 이름 예: Bizone 알림)</li>
-          <li><b>[앱] → [플랫폼 키]</b>에서 <b>REST API 키</b>를 복사해 왼쪽 '앱 키 저장'에 붙여넣고 저장 (Admin 키 아님)</li>
-          <li>같은 곳에서 <b>REST API 키</b>를 눌러 <b>카카오 로그인 리다이렉트 URI</b>에 등록 → 저장:<div class="copy"><code id="gRedirect"></code><button type="button" class="btn sm" data-copy="gRedirect">복사</button></div></li>
-          <li><b>[카카오 로그인] → [사용 설정]</b>의 상태를 <b>ON</b></li>
-          <li><b>[카카오 로그인] → [동의항목]</b> → <b>카카오톡 메시지 전송(talk_message)</b> 을 '선택 동의'로 설정</li>
-          <li><b>[앱] → [제품 링크 관리] → [웹 도메인]</b>에 등록 (알림의 '관리자 페이지 열기' 버튼용):<div class="copy"><code id="gSite"></code><button type="button" class="btn sm" data-copy="gSite">복사</button></div></li>
-          <li>왼쪽 <b>💬 카카오톡 연결</b> → 내 카카오 계정으로 로그인·동의 → 돌아오면 <b>시험 메시지 보내기</b></li>
-        </ol>
-        <p class="hint">알림은 관리자 본인 카카오톡으로만 갑니다(고객에게 보내는 알림톡은 별도 유료 서비스). 키와 토큰은 서버 비공개 폴더(data/kakao.json)에만 저장됩니다.</p>
+        <p class="hint">홈페이지 <b>서비스 신청·신청 변경·해지신청</b>이 들어오면 알림이 옵니다. 알림은 '시작'을 누른 내 채팅으로만 가고,
+          토큰은 서버 비공개 폴더(data/telegram.json)에만 저장됩니다.</p>
       </div>
     </div>
   </section>
@@ -409,6 +374,7 @@ async function loadTelegram(){
   $("#tOpen").hidden = !(s.hasToken && !s.connected && s.link); if (s.link) $("#tOpen").href = s.link;
   $("#tConfirm").hidden = !(s.hasToken && !s.connected);
   $("#tTest").disabled = !s.connected; $("#tOff").disabled = !s.connected;
+  $("#notifyBadge").hidden = !s.lastError;
   return s;
 }
 $("#tForm").onsubmit = async e => {
@@ -437,48 +403,6 @@ $("#tOff").onclick = async () => {
   await post("api/admin/telegram/disconnect"); toast("연결을 끊었습니다"); loadTelegram();
 };
 
-/* ---------- 카카오톡 알림 ---------- */
-async function loadKakao(){
-  loadTelegram();
-  const s = await get("api/admin/kakao");
-  if (!s.ok) { $("#kState").textContent = s.error || "불러오지 못했습니다"; return; }
-  $("#gSite").textContent = s.site; $("#gRedirect").textContent = s.redirectUri;
-  $("#kKeyNow").textContent = s.hasKey ? `(저장됨: ****${s.keyTail}${s.hasSecret ? " · Secret 있음" : ""})` : "(아직 없음)";
-  $("#kState").innerHTML = (s.connected
-      ? `<span class="big" style="color:var(--mint)">● 연결됨</span><br>연결: ${esc(s.connectedAt)} · 로그인 유지 만료 예정: ${esc(s.refreshExp)}`
-      : `<span class="big" style="color:var(--muted)">○ 연결 안 됨</span><br>${s.hasKey ? "'카카오톡 연결'을 눌러 로그인하세요." : "먼저 아래에 REST API 키를 저장하세요."}`) +
-    (s.lastSent ? `<br>마지막 알림: ${esc(s.lastSent)}` : "") +
-    (s.lastError ? `<br><span class="msg err">⚠ ${esc(s.lastError)}</span>` : "");
-  $("#kLogin").textContent = s.connected ? "💬 다시 연결" : "💬 카카오톡 연결";
-  $("#kLogin").disabled = !s.hasKey; $("#kTest").disabled = !s.connected; $("#kOff").disabled = !s.connected;
-  $("#kakaoBadge").hidden = !s.lastError;
-}
-$("#kForm").onsubmit = async e => {
-  e.preventDefault();
-  const r = await post("api/admin/kakao/key", {rest_key: $("#kKey").value.trim(), client_secret: $("#kSecret").value.trim()});
-  $("#kMsg").textContent = r.ok ? "저장했습니다. 이제 '카카오톡 연결'을 누르세요." : r.error; $("#kMsg").className = "msg" + (r.ok ? "" : " err");
-  if (r.ok) { $("#kKey").value = ""; $("#kSecret").value = ""; loadKakao(); }
-};
-$("#kLogin").onclick = async () => {
-  const r = await post("api/admin/kakao/login");
-  if (!r.ok) { alert(r.error); return; }
-  location.href = r.url;
-};
-$("#kTest").onclick = async () => {
-  $("#kTest").disabled = true;
-  const r = await post("api/admin/kakao/test");
-  $("#kTest").disabled = false;
-  if (!r.ok) { alert(r.error); } else toast("카카오톡으로 시험 메시지를 보냈어요");
-  loadKakao();
-};
-$("#kOff").onclick = async () => {
-  if (!confirm("카카오톡 알림 연결을 끊을까요? (앱 키는 남겨 둡니다)")) return;
-  await post("api/admin/kakao/disconnect"); toast("연결을 끊었습니다"); loadKakao();
-};
-document.querySelectorAll("[data-copy]").forEach(b => b.onclick = () => {
-  navigator.clipboard.writeText($("#" + b.dataset.copy).textContent).then(() => toast("복사했습니다"));
-});
-
 /* ---------- 공통 ---------- */
 function stats(){
   $("#sAll").textContent = MEMBERS.length;
@@ -490,12 +414,12 @@ function stats(){
 document.querySelectorAll(".tab").forEach(t => t.onclick = () => {
   document.querySelectorAll(".tab").forEach(x => x.setAttribute("aria-selected", x === t));
   $("#pMembers").hidden = t.dataset.tab !== "members"; $("#pCancels").hidden = t.dataset.tab !== "cancels";
-  $("#pReports").hidden = t.dataset.tab !== "reports"; $("#pKakao").hidden = t.dataset.tab !== "kakao";
+  $("#pReports").hidden = t.dataset.tab !== "reports"; $("#pNotify").hidden = t.dataset.tab !== "notify";
   if (t.dataset.tab === "reports") loadReports();
-  if (t.dataset.tab === "kakao") loadKakao();
+  if (t.dataset.tab === "notify") loadTelegram();
   history.replaceState(null, "", "#" + t.dataset.tab);
 });
-loadKakao();
+loadTelegram();
 if (location.hash.length > 1) { const t = document.querySelector(`.tab[data-tab="${location.hash.slice(1)}"]`); if (t) t.click(); }
 $("#logout").onclick = async () => { await post("api/logout"); location.href = "login"; };
 get("api/me").then(r => { $("#me").textContent = r.user ? "👤 " + r.user : ""; });
