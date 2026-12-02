@@ -200,7 +200,8 @@ dialog::backdrop{background:rgba(20,15,61,.5)}
     <div class="dlg-b" id="dlgBody"></div>
     <div class="dlg-f">
       <button type="button" class="btn danger" id="delBtn">삭제</button>
-      <button type="button" class="btn" id="notifyBtn" title="이 회원의 신청 알림을 텔레그램으로 다시 보내기">📨 신청 알림 보내기</button>
+      <button type="button" class="btn" id="notifyBtn" data-kind="signup" title="이 회원의 신청 알림을 텔레그램으로 보내기">📨 신청 알림</button>
+      <button type="button" class="btn" id="notifyCancelBtn" data-kind="cancel" title="이 회원의 해지신청 알림을 텔레그램으로 보내기 (해지 처리는 안 됨)">📨 해지 알림</button>
       <span class="msg" id="dlgMsg"></span>
       <span class="sp"></span>
       <button type="button" class="btn" id="cancelBtn">닫기</button>
@@ -263,7 +264,7 @@ function openMember(m){
   $("#dlgState").innerHTML = m ? state(m)[1] : "";
   $("#dlgBody").innerHTML = COLS.map(c => field(c[0], c[1], m ? m[c[0]] : (c[0] === "kinds" ? "용역" : ""))).join("") +
     (m && m._error ? `<div class="wide msg err">⚠ ${esc(m._error)}</div>` : "");
-  $("#delBtn").hidden = !m; $("#notifyBtn").hidden = !m; $("#dlgMsg").textContent = ""; $("#dlgMsg").className = "msg";
+  $("#delBtn").hidden = !m; $("#notifyBtn").hidden = !m; $("#notifyCancelBtn").hidden = !m; $("#dlgMsg").textContent = ""; $("#dlgMsg").className = "msg";
   $("#dlg").showModal();
 }
 $("#mBody").onclick = e => { const tr = e.target.closest("tr[data-code]"); if (tr) openMember(MEMBERS.find(m => m.code === tr.dataset.code)); };
@@ -279,14 +280,14 @@ $("#mForm").onsubmit = async e => {
   if (!r.ok) { $("#dlgMsg").textContent = r.error || "저장하지 못했습니다"; $("#dlgMsg").className = "msg err"; return; }
   $("#dlg").close(); toast("저장했습니다"); loadMembers();
 };
-$("#notifyBtn").onclick = async () => {
+[$("#notifyBtn"), $("#notifyCancelBtn")].forEach(b => b.onclick = async () => {
   if (!CUR) return;
-  $("#notifyBtn").disabled = true;
-  const r = await post("api/admin/members/notify", {code: CUR.code});
-  $("#notifyBtn").disabled = false;
+  b.disabled = true;
+  const r = await post("api/admin/members/notify", {code: CUR.code, kind: b.dataset.kind});
+  b.disabled = false;
   if (!r.ok) { $("#dlgMsg").textContent = r.error; $("#dlgMsg").className = "msg err"; return; }
-  toast("텔레그램으로 신청 알림을 보냈어요");
-};
+  toast(`텔레그램으로 ${b.dataset.kind === "cancel" ? "해지" : "신청"} 알림을 보냈어요`);
+});
 $("#delBtn").onclick = async () => {
   if (!CUR || !confirm(`${CUR.name} (${CUR.code}) 회원을 members.xlsx 에서 삭제할까요?\n되돌릴 수 없습니다. 해지 처리만 하려면 '해지여부'를 Y 로 저장하세요.`)) return;
   const r = await post("api/admin/members/delete", {code: CUR.code});

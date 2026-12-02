@@ -396,10 +396,15 @@ def add_cancel(r):
                      "bizno": bz, "person": member.get("person", ""), "phone": member.get("phone", ""),
                      "email": member.get("email", ""), "status": "대기"})
         bizone.write_cancels(rows)
-    alert("[Bizone] 해지신청 접수 🚪\n%s (%s) · %s\n%s %s\n관리자 페이지에서 승인해 주세요 (접수 %d번)"
-                 % (member.get("name", ""), member.get("code", ""), bz, member.get("person", ""), member.get("phone", ""), no),
-                 admin_url(r))
+    alert(cancel_message(member, no), admin_url(r))
     return "200 OK", {"ok": True, "state": "requested", "no": no}
+
+
+def cancel_message(m, no=None):
+    """해지신청 알림 문구 (members.xlsx 한 줄 dict)"""
+    return ("[Bizone] 해지신청 접수 🚪\n%s (%s) · %s\n%s %s\n관리자 페이지에서 승인해 주세요%s"
+            % (m.get("name", ""), m.get("code", ""), m.get("bizno", ""), m.get("person", ""), m.get("phone", ""),
+               " (접수 %s번)" % no if no else ""))
 
 
 def base_url(r):
@@ -521,13 +526,15 @@ def admin_api(r, a, me):
                 rows.append(vals)
             bizone.save_member_rows(rows)
         return "200 OK", {"ok": True}
-    if a == "members/notify":                      # 그 회원의 신청 알림을 텔레그램으로 (다시) 보내기
-        code = r.s("code")
+    if a == "members/notify":                      # 그 회원의 신청(kind=signup)·해지(kind=cancel) 알림을 텔레그램으로 보내기 (기록은 안 바뀜)
+        code, kind = r.s("code"), r.s("kind") or "signup"
         m = next((x for x in bizone.member_rows() if x.get("code") == code), None)
         if not code or not m:
             return "404 Not Found", {"ok": False, "error": "없는 회원입니다."}
+        if kind not in ("signup", "cancel"):
+            return "400 Bad Request", {"ok": False, "error": "알림 종류를 확인해 주세요."}
         try:
-            telegram.send(signup_message(m), admin_url(r))
+            telegram.send(signup_message(m) if kind == "signup" else cancel_message(m), admin_url(r))
         except telegram.TelegramError as e:
             return "400 Bad Request", {"ok": False, "error": str(e)}
         return "200 OK", {"ok": True}
