@@ -818,6 +818,66 @@ class TestCancelAdmin(SignupBase):
         self.assertEqual(Client().get("/bizone/cancels.xlsx")["status"], 404)
 
 
+class TestSms(SignupBase):
+    KEY, SECRET = "NCSABCDEFGH12345", "ABCDEFGHIJKLMNOPQRSTUVWXYZ012345"
+
+    def fake(self, status=200, body=None):
+        calls = []
+
+        import sms
+
+        def f(d, payload):
+            calls.append({"auth": sms._auth(d), "payload": payload})
+            return status, (body if body is not None else {"statusCode": "2000", "messageId": "M1"})
+        f.calls = calls
+        return f
+
+    def test_config_and_send_to_expired_member(self):
+        import sms
+        self.sign({})
+        a = self.admin()
+        r = a.post("/nara/api/admin/members/sms", {"codes": ["000001"]})
+        self.assertEqual(r["status"], 400)                                      # 설정 전
+        self.assertEqual(a.post("/nara/api/admin/sms/save", {"api_key": self.KEY, "api_secret": "", "sender": "01011112222"})["status"], 400)
+        r = a.post("/nara/api/admin/sms/save", {"api_key": self.KEY, "api_secret": self.SECRET, "sender": "010-1111-2222",
+                                                 "template": "[Bizone] {사업명} {이름}님 {중지일}부터 중지"})
+        self.assertTrue(r["json"]["ok"], r["json"])
+        st = a.get("/nara/api/admin/sms")["json"]
+        self.assertNotIn(self.SECRET, json.dumps(st))                           # Secret 은 화면에 안 나옴
+        self.assertNotIn(self.KEY, json.dumps(st))
+        self.assertTrue(st["configured"] and st["hasSecret"])
+        # 키·Secret 비우고 문구만 바꿔도 유지
+        self.assertTrue(a.post("/nara/api/admin/sms/save", {"sender": "01011112222", "template": "[Bizone] {사업명} {이름}님 {중지일}부터 중지"})["json"]["ok"])
+        self.assertEqual(sms.load()["api_secret"], self.SECRET)
+        rows = self.rows()
+        rows[0]["joined"] = "2026-01-05 10:00:00"
+        nara_app.bizone.save_member_rows(rows)
+        fake = self.fake()
+        with mock.patch.object(sms, "_post", fake):
+            r = a.post("/nara/api/admin/members/sms", {"codes": ["000001", "999999"]})
+        self.assertTrue(r["json"]["ok"], r["json"])
+        self.assertEqual(r["json"]["sent"], 1)
+        msg = fake.calls[0]["payload"]["message"]
+        self.assertEqual((msg["to"], msg["from"]), ("01012345678", "01011112222"))
+        self.assertEqual(msg["text"], "[Bizone] 가나정보 홍길동님 2026-02-05부터 중지")
+        self.assertRegex(fake.calls[0]["auth"], r"^HMAC-SHA256 apiKey=%s, date=\S+Z, salt=[0-9a-f]+, signature=[0-9a-f]{64}$" % self.KEY)
+        m = a.get("/nara/api/admin/members")["json"]["members"][0]
+        self.assertTrue(m["_smsAt"])                                            # 보낸 기록이 목록에 보임
+
+    def test_send_error_hides_secret(self):
+        import sms
+        sms.save({"api_key": self.KEY, "api_secret": self.SECRET, "sender": "01011112222"})
+        with mock.patch.object(sms, "_post", self.fake(401, {"errorCode": "InvalidAPIKey", "errorMessage": "bad %s" % self.SECRET})):
+            with self.assertRaises(sms.SmsError) as cm:
+                sms.send("010-9999-8888", "hi")
+        self.assertIn("인증 실패", str(cm.exception))
+        self.assertNotIn(self.SECRET, str(cm.exception))
+        self.assertNotIn(self.SECRET, sms.load()["last_error"])
+        with self.assertRaises(sms.SmsError):
+            sms.send("02-123-4567", "hi")                                       # 휴대폰 번호만
+        self.assertEqual(Client().get("/nara/data/sms.json")["status"], 404)
+
+
 class TestTelegram(SignupBase):
     TOKEN = "1234567890:AAHabcdefghijklmnopqrstuvwxyz012345"
 

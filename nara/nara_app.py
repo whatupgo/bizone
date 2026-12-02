@@ -32,6 +32,7 @@ import bizone  # noqa: E402
 import report  # noqa: E402
 import telegram  # noqa: E402
 import mail  # noqa: E402
+import sms  # noqa: E402
 import app_api  # noqa: E402
 
 
@@ -464,6 +465,7 @@ def admin_url(r):
 
 
 # ----------------------------------------------------------------------- 관리자 페이지 (회원·해지)
+SMS_SENT = os.path.join(DATA, "sms_sent.json")      # 회원코드 → 마지막 문자 보낸 시각 (관리자 회원 목록 표시용)
 ADMIN_IPS = os.path.join(DATA, "admin_ips.txt")    # 있으면 이 IP/대역에서만 관리자 페이지 허용 (한 줄에 하나, 예: 192.168.0.0/24)
 MEMBER_EDIT_KEYS = [c[0] for c in bizone.MEMBER_COLS if c[0] != "code"]
 
@@ -487,7 +489,9 @@ def admin_api(r, a, me):
         with locked():
             ms = {m.get("code"): m for m in bizone.load_members()[0]} if bizone.member_rows() else {}
             rows = bizone.member_rows()
+        sent = bizone._jread(SMS_SENT, {})
         for row in rows:
+            row["_smsAt"] = sent.get(row.get("code"), "")
             m = ms.get(row.get("code"), {})
             row["_error"] = m.get("error", "")
             row["_active"] = bool(m.get("active"))
@@ -510,6 +514,8 @@ def admin_api(r, a, me):
         return "200 OK", dict(telegram.status(), ok=True)
     if a == "mail" and r.method == "GET":          # 메일 발송(SMTP) 설정 상태 — 비밀번호는 안 내려감
         return "200 OK", dict(mail.status(), ok=True)
+    if a == "sms" and r.method == "GET":           # 문자 발송(솔라피) 설정 상태 — Secret 은 안 내려감
+        return "200 OK", dict(sms.status(), ok=True)
     if a == "cancels" and r.method == "GET":
         rows = bizone.cancel_rows()
         rows.sort(key=lambda c: (c.get("status") != "대기", -(int(c["no"]) if str(c.get("no", "")).isdigit() else 0)))
@@ -555,6 +561,48 @@ def admin_api(r, a, me):
         except mail.MailError as e:
             return "400 Bad Request", {"ok": False, "error": str(e)}
         return "200 OK", {"ok": True, "to": to}
+    if a == "sms/save":
+        with locked():
+            err = sms.set_config(r.body if isinstance(r.body, dict) else {})
+        if err:
+            return "400 Bad Request", {"ok": False, "error": err}
+        return "200 OK", dict(sms.status(), ok=True)
+    if a == "sms/test":
+        try:
+            sms.send(r.s("to"), "[Bizone] 문자 발송 시험입니다. (%s)" % now_str()[:16])
+        except sms.SmsError as e:
+            return "400 Bad Request", {"ok": False, "error": str(e)}
+        return "200 OK", {"ok": True}
+    if a == "members/sms":                         # 회원 담당자 연락처로 문자 (codes 여러 명, text 비우면 저장된 안내 문구)
+        codes = r.body.get("codes") if isinstance(r.body.get("codes"), list) else []
+        codes = [str(c) for c in codes if isinstance(c, (str, int))][:50]
+        if not codes:
+            return "400 Bad Request", {"ok": False, "error": "보낼 회원을 고르세요."}
+        if not sms.configured():
+            return "400 Bad Request", {"ok": False, "error": "문자 발송이 아직 설정되지 않았습니다. '💬 문자 발송' 탭에서 먼저 저장하세요."}
+        text = re.sub(r"[\x00-\x09\x0b-\x1f\x7f]", "", str(r.body.get("text") or "")).strip()[:sms.MAX_TEXT]
+        tpl = text or sms.template()
+        rows = {x.get("code"): x for x in bizone.member_rows()}
+        results, stamp = [], now_str()[:16]
+        for code in codes:
+            m = rows.get(code)
+            if not m:
+                results.append({"code": code, "ok": False, "error": "없는 회원"})
+                continue
+            until = bizone.free_until(m.get("joined")) if bizone.is_free(m.get("plan")) else None
+            try:
+                sms.send(m.get("phone"), sms.fill(tpl, m, until.strftime("%Y-%m-%d") if until else ""))
+            except sms.SmsError as e:
+                results.append({"code": code, "name": m.get("name", ""), "ok": False, "error": str(e)})
+                continue
+            results.append({"code": code, "name": m.get("name", ""), "ok": True})
+            with locked():
+                sent = bizone._jread(SMS_SENT, {})
+                sent[code] = stamp
+                bizone._jwrite(SMS_SENT, sent)
+        n = sum(1 for x in results if x["ok"])
+        return ("200 OK" if n else "400 Bad Request"), {"ok": bool(n), "sent": n, "results": results,
+                                                        "error": "" if n else results[0].get("error", "보내지 못했습니다")}
     if a == "reports/make":                        # 회원 한 명 리포트 만들기 (데이터가 모자라면 조금 보충)
         code, ym = r.s("code"), r.s("month")
         if not re.fullmatch(r"20\d{2}(0[1-9]|1[0-2])", ym):

@@ -173,6 +173,16 @@ python dev\seed.py --reset   # dev/data 초기화
 - API `api/admin/mail`(GET), `mail/save`, `mail/test {to}`(비우면 보내는 사람 주소로)
 - 지금 용도: 안드로이드 앱 로그인 인증번호
 
+## 문자 발송 (`sms.py`, 솔라피, 2026-12-02)
+- 솔라피 REST `POST https://api.solapi.com/messages/v4/send`, 인증 `HMAC-SHA256 apiKey=, date=, salt=, signature=hex(HMAC(secret, date+salt))`
+- 설정은 관리자 페이지 **💬 문자 발송** 탭 → `data/sms.json`(600) {api_key, api_secret, sender, template}. Key·Secret 을 비우고 저장하면 기존 값 유지.
+  Secret 은 화면·오류 문구에 안 나감(status 는 Key 도 가림). 발신번호는 솔라피에 사전 등록된 번호여야 함
+- 문구 치환 `{사업명} {이름} {중지일} {회원코드}`(중지일 = `bizone.free_until`). 비우면 `sms.DEFAULT_TEMPLATE`
+- API `api/admin/sms`(GET), `sms/save`, `sms/test {to}`, `members/sms {codes:[…≤50], text?}` → 회원 '연락처'로 발송,
+  보낸 시각은 `data/sms_sent.json`(회원코드→시각) → 회원 목록 `_smsAt` 으로 표시
+- 관리자 회원 관리: 상태 **⏸ 무료 만료**(`_expired`/`_freeUntil`), 통계 칸·필터, 필터가 무료 만료일 때 **💬 모두에게 문자**, 회원 창 **💬 문자 보내기**
+- 자동 발송은 없음(관리자가 눌러서 보냄). 전환 권유 문자는 광고성일 수 있어 (광고)·수신거부 표기 안내를 화면에 둠
+
 ## 안드로이드 앱 API (`app_api.py`, 2026-12-02) — 앱 코드는 `D:\projects\bizone-app`
 - `/nara/api/app/*`, `_route` 에서 POST CSRF 확인 바로 뒤에 분기(로그인 쿠키 안 씀). 앱은 POST 에 `X-Requested-With: nara` 를 붙임
 - 로그인: `POST app/code {bizno, phone}` → members.xlsx 에서 사업자번호+연락처 일치·해지 아님·사용 Y·이메일 있음 확인

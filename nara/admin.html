@@ -122,6 +122,7 @@ dialog::backdrop{background:rgba(20,15,61,.5)}
     <button class="tab" role="tab" aria-selected="false" data-tab="reports">📊 낙찰 리포트</button>
     <button class="tab" role="tab" aria-selected="false" data-tab="notify">🔔 텔레그램 알림 <span class="badge" id="notifyBadge" hidden>!</span></button>
     <button class="tab" role="tab" aria-selected="false" data-tab="mail">✉️ 메일 발송 <span class="badge" id="mailBadge" hidden>!</span></button>
+    <button class="tab" role="tab" aria-selected="false" data-tab="sms">💬 문자 발송</button>
   </div>
 
   <section id="pMembers">
@@ -131,6 +132,7 @@ dialog::backdrop{background:rgba(20,15,61,.5)}
         <option value="">전체</option><option value="on">사용 중</option><option value="off">사용 안 함</option>
         <option value="expired">⏸ 무료 만료(발송 중지)</option><option value="cancel">해지</option><option value="err">조건 오류</option>
       </select>
+      <button class="btn" id="smsAllBtn" hidden>💬 모두에게 문자</button>
       <button class="btn primary" id="addBtn">＋ 회원 추가</button>
       <a class="btn" href="api/automate/file?c=&amp;f=members.xlsx">⬇ members.xlsx</a>
     </div>
@@ -248,6 +250,48 @@ dialog::backdrop{background:rgba(20,15,61,.5)}
       </div>
     </div>
   </section>
+
+  <section id="pSms" hidden>
+    <div class="kgrid">
+      <div class="kcard">
+        <h3>💬 문자 발송 (솔라피)</h3>
+        <div id="sState" class="kstate">불러오는 중…</div>
+        <form id="sForm" class="kform" autocomplete="off">
+          <label>API Key</label>
+          <input id="sKey" placeholder="솔라피 API Key (저장돼 있으면 비워 둬도 됨)" spellcheck="false">
+          <label>API Secret <span class="hint" id="sSecNow"></span></label>
+          <input id="sSecret" type="password" placeholder="비워 두면 저장된 Secret 유지" autocomplete="new-password">
+          <label>발신번호 <span class="hint">(솔라피에 등록한 번호)</span></label>
+          <input id="sSender" placeholder="예) 01012345678" inputmode="tel">
+          <label>무료 만료 안내 문구 <span class="hint">{사업명} {이름} {중지일} {회원코드} 가 채워집니다</span></label>
+          <textarea id="sTpl" rows="6" style="border:1.5px solid var(--line);border-radius:10px;padding:10px;font:inherit;resize:vertical"></textarea>
+          <div style="display:flex;gap:8px;align-items:center"><button class="btn sm" type="button" id="sTplReset">기본 문구로</button><span class="hint" id="sTplLen"></span></div>
+          <button class="btn primary" type="submit">저장</button>
+          <span class="msg" id="sMsg"></span>
+        </form>
+        <h3 style="margin-top:22px">시험 문자</h3>
+        <form id="sTestForm" class="kform" autocomplete="off">
+          <label>받을 휴대폰 번호</label>
+          <input id="sTo" placeholder="예) 01012345678" inputmode="tel">
+          <button class="btn" type="submit" id="sTestBtn">시험 문자 보내기</button>
+        </form>
+      </div>
+      <div class="kcard guide">
+        <h3>무엇에 쓰나요</h3>
+        <p>무료 기간(1개월)이 끝나 발송이 멈춘 회원 담당자 연락처로 <b>전환 안내 문자</b>를 보냅니다.
+          👥 회원 관리 → 필터 <b>⏸ 무료 만료</b> → <b>💬 모두에게 문자</b>, 또는 회원 창의 <b>💬 문자 보내기</b>.</p>
+        <h3>솔라피 준비</h3>
+        <ol>
+          <li><a href="https://solapi.com" target="_blank" rel="noopener">solapi.com</a> 가입 후 잔액을 충전합니다 (건당 수십 원 수준, 90바이트가 넘는 장문 LMS 는 단문보다 비쌈 — 요금은 솔라피에서 확인)</li>
+          <li><b>발신번호 관리</b>에서 보낼 번호를 등록·인증합니다 (법적으로 등록된 번호로만 발송 가능)</li>
+          <li><b>API Key 관리</b>에서 새 API Key 를 만들고 Key·Secret 을 이 화면에 넣어 저장합니다</li>
+          <li><b>시험 문자 보내기</b>로 내 휴대폰에 오는지 확인</li>
+        </ol>
+        <p class="hint">Secret 은 서버 비공개 폴더(data/sms.json)에만 저장되고 이 화면에 다시 나오지 않습니다.
+          요금제 전환을 권하는 문자는 광고성 정보로 볼 수 있어, 본문 앞에 <b>(광고)</b>, 끝에 <b>무료 수신거부 번호</b>를 넣는 것이 안전합니다.</p>
+      </div>
+    </div>
+  </section>
 </main>
 
 <dialog id="dlg">
@@ -258,6 +302,7 @@ dialog::backdrop{background:rgba(20,15,61,.5)}
       <button type="button" class="btn danger" id="delBtn">삭제</button>
       <button type="button" class="btn" id="notifyBtn" data-kind="signup" title="이 회원의 신청 알림을 텔레그램으로 보내기">📨 신청 알림</button>
       <button type="button" class="btn" id="notifyCancelBtn" data-kind="cancel" title="이 회원의 해지신청 알림을 텔레그램으로 보내기 (해지 처리는 안 됨)">📨 해지 알림</button>
+      <button type="button" class="btn" id="smsBtn" title="이 회원 연락처로 무료 만료 안내 문자 보내기 (문자 발송 탭의 문구)">💬 문자 보내기</button>
       <span class="msg" id="dlgMsg"></span>
       <span class="sp"></span>
       <button type="button" class="btn" id="cancelBtn">닫기</button>
@@ -297,11 +342,12 @@ async function loadMembers(){
 }
 function renderMembers(){
   const q = $("#q").value.trim().toLowerCase().replace(/-/g, ""), f = $("#filter").value;
+  $("#smsAllBtn").hidden = f !== "expired" || !MEMBERS.some(m => state(m)[0] === "expired");
   const rows = MEMBERS.filter(m => (!f || state(m)[0] === f) &&
     (!q || ["name","bizno","person","phone","email","include","code"].some(k => String(m[k] || "").toLowerCase().replace(/-/g, "").includes(q))));
   $("#mBody").innerHTML = rows.length ? rows.map(m => `<tr data-code="${esc(m.code)}">` +
     SHOW.map(c => `<td class="${c[0] === "include" || c[0] === "exclude" ? "kw" : "nowrap"}">${esc(m[c[0]])}</td>`).join("") +
-    `<td class="nowrap">${state(m)[1]}</td></tr>`).join("")
+    `<td class="nowrap">${state(m)[1]}${m._smsAt ? ` <span class="hint" title="마지막 문자 ${esc(m._smsAt)}">💬 ${esc(m._smsAt.slice(5, 10))}</span>` : ""}</td></tr>`).join("")
     : `<tr><td class="empty" colspan="12">${MEMBERS.length ? "조건에 맞는 회원이 없습니다." : "아직 회원이 없습니다."}</td></tr>`;
 }
 function field(k, label, v){
@@ -321,7 +367,7 @@ function openMember(m){
   $("#dlgState").innerHTML = m ? state(m)[1] + (m._freeUntil && !yes(m.cancelled) ? ` <span class="hint">무료 기간: ${esc(m._freeUntil)}부터 발송 중지${m._expired ? " (계속 받으려면 요금제를 월간·연간으로)" : ""}</span>` : "") : "";
   $("#dlgBody").innerHTML = COLS.map(c => field(c[0], c[1], m ? m[c[0]] : (c[0] === "kinds" ? "용역" : ""))).join("") +
     (m && m._error ? `<div class="wide msg err">⚠ ${esc(m._error)}</div>` : "");
-  $("#delBtn").hidden = !m; $("#notifyBtn").hidden = !m; $("#notifyCancelBtn").hidden = !m; $("#dlgMsg").textContent = ""; $("#dlgMsg").className = "msg";
+  $("#delBtn").hidden = !m; $("#notifyBtn").hidden = !m; $("#notifyCancelBtn").hidden = !m; $("#smsBtn").hidden = !m; $("#dlgMsg").textContent = ""; $("#dlgMsg").className = "msg";
   $("#dlg").showModal();
 }
 $("#mBody").onclick = e => { const tr = e.target.closest("tr[data-code]"); if (tr) openMember(MEMBERS.find(m => m.code === tr.dataset.code)); };
@@ -504,6 +550,58 @@ $("#eTestForm").onsubmit = async e => {
   } finally { $("#eTestBtn").textContent = "시험 메일 보내기"; loadMail(); }
 };
 
+/* ---------- 문자 발송 ---------- */
+let SMS = {};
+const smsBytes = s => [...s].reduce((n, c) => n + (c.charCodeAt(0) > 127 ? 2 : 1), 0);
+function tplLen(){ const b = smsBytes($("#sTpl").value); $("#sTplLen").textContent = `${b}바이트 · ${b > 90 ? "장문(LMS)" : "단문(SMS)"} (이름 등을 채우면 늘어남)`; }
+async function loadSms(){
+  const s = await get("api/admin/sms");
+  if (!s.ok) { $("#sState").textContent = s.error || "불러오지 못했습니다"; return; }
+  SMS = s;
+  $("#sState").innerHTML = (s.configured
+      ? `<span class="big" style="color:var(--mint)">● 설정됨</span><br>발신번호 ${esc(s.sender)} · API Key ${esc(s.apiKey)}`
+      : `<span class="big" style="color:var(--muted)">○ 설정 안 됨</span><br>솔라피 키와 발신번호를 저장하면 문자를 보낼 수 있어요.`) +
+    (s.lastSent ? `<br>마지막 발송: ${esc(s.lastSent)}` : "") + (s.lastError ? `<br><span class="msg err">⚠ ${esc(s.lastError)}</span>` : "");
+  if (!$("#sKey").value && !$("#sTpl").value) { $("#sSender").value = s.sender || ""; $("#sTpl").value = s.template || ""; }
+  $("#sSecNow").textContent = s.hasSecret ? "(저장됨)" : "(아직 없음)";
+  $("#sTestBtn").disabled = !s.configured;
+  tplLen();
+}
+$("#sTpl").oninput = tplLen;
+$("#sTplReset").onclick = () => { $("#sTpl").value = SMS.defaultTemplate || ""; tplLen(); };
+$("#sForm").onsubmit = async e => {
+  e.preventDefault();
+  $("#sMsg").textContent = "저장 중…"; $("#sMsg").className = "msg";
+  const r = await post("api/admin/sms/save", {api_key: $("#sKey").value.trim(), api_secret: $("#sSecret").value,
+    sender: $("#sSender").value, template: $("#sTpl").value});
+  $("#sMsg").textContent = r.ok ? "저장했어요. 시험 문자로 확인하세요." : r.error; $("#sMsg").className = "msg" + (r.ok ? "" : " err");
+  if (r.ok) { $("#sSecret").value = ""; $("#sKey").value = ""; loadSms(); }
+};
+$("#sTestForm").onsubmit = async e => {
+  e.preventDefault();
+  $("#sTestBtn").disabled = true; $("#sTestBtn").textContent = "보내는 중…";
+  try {
+    const r = await post("api/admin/sms/test", {to: $("#sTo").value});
+    if (!r.ok) alert(r.error); else toast("시험 문자를 보냈어요");
+  } finally { $("#sTestBtn").textContent = "시험 문자 보내기"; loadSms(); }
+};
+async function sendSms(list){
+  if (!SMS.configured) { alert("먼저 '💬 문자 발송' 탭에서 솔라피 설정을 저장하세요."); return false; }
+  const sample = list[0], again = list.filter(m => m._smsAt).length;
+  const preview = (SMS.template || "").replace(/\{사업명\}/g, sample.name || "").replace(/\{이름\}/g, sample.person || "")
+    .replace(/\{중지일\}/g, sample._freeUntil || "").replace(/\{회원코드\}/g, sample.code || "");
+  const who = list.length === 1 ? `${sample.name} ${sample.person || ""} (${sample.phone || "연락처 없음"})` : `${list.length}명 (${list.slice(0, 3).map(m => m.name).join(", ")}${list.length > 3 ? " 외" : ""})`;
+  if (!confirm(`${who}에게 문자를 보낼까요?${again ? `\n※ 이미 문자를 받은 회원 ${again}명이 포함돼 있어요.` : ""}\n\n──── 내용 ────\n${preview}`)) return false;
+  const r = await post("api/admin/members/sms", {codes: list.map(m => m.code)});
+  const fails = (r.results || []).filter(x => !x.ok);
+  if (!r.ok) alert(r.error || "보내지 못했습니다");
+  else { toast(`문자 ${r.sent}건을 보냈어요`); if (fails.length) alert("못 보낸 회원:\n" + fails.map(x => `${x.name || x.code}: ${x.error}`).join("\n")); }
+  loadMembers(); loadSms();
+  return r.ok;
+}
+$("#smsBtn").onclick = async () => { if (CUR && await sendSms([CUR])) $("#dlg").close(); };
+$("#smsAllBtn").onclick = () => { const list = MEMBERS.filter(m => state(m)[0] === "expired"); if (list.length) sendSms(list); };
+
 /* ---------- 공통 ---------- */
 function stats(){
   $("#sAll").textContent = MEMBERS.length;
@@ -517,13 +615,14 @@ document.querySelectorAll(".tab").forEach(t => t.onclick = () => {
   document.querySelectorAll(".tab").forEach(x => x.setAttribute("aria-selected", x === t));
   $("#pMembers").hidden = t.dataset.tab !== "members"; $("#pCancels").hidden = t.dataset.tab !== "cancels";
   $("#pReports").hidden = t.dataset.tab !== "reports"; $("#pNotify").hidden = t.dataset.tab !== "notify";
-  $("#pMail").hidden = t.dataset.tab !== "mail";
+  $("#pMail").hidden = t.dataset.tab !== "mail"; $("#pSms").hidden = t.dataset.tab !== "sms";
+  if (t.dataset.tab === "sms") loadSms();
   if (t.dataset.tab === "reports") loadReports();
   if (t.dataset.tab === "notify") loadTelegram();
   if (t.dataset.tab === "mail") loadMail();
   history.replaceState(null, "", "#" + t.dataset.tab);
 });
-loadTelegram(); loadMail();
+loadTelegram(); loadMail(); loadSms();
 if (location.hash.length > 1) { const t = document.querySelector(`.tab[data-tab="${location.hash.slice(1)}"]`); if (t) t.click(); }
 $("#logout").onclick = async () => { await post("api/logout"); location.href = "login"; };
 get("api/me").then(r => { $("#me").textContent = r.user ? "👤 " + r.user : ""; });
