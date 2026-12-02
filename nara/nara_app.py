@@ -447,6 +447,57 @@ def add_cancel(r):
     return "200 OK", {"ok": True, "state": "requested", "no": no}
 
 
+def add_renew(r):
+    """(HTTP 상태, 응답) — 홈페이지 연장(유료 전환)신청: 사업자번호+연락처가 회원목록과 맞으면 renewals.xlsx 에 '대기'로 추가.
+    같은 회원의 대기 건이 있으면 요금제만 고침"""
+    b = r.body if isinstance(r.body, dict) else {}
+    if str(b.get("company_url", "") or "").strip():
+        return "200 OK", {"ok": True}
+    bizno, phone, plan = re.sub(r"\D", "", r.s("bizno")), re.sub(r"\D", "", r.s("phone")), r.s("plan")
+    if not valid_bizno(bizno):
+        return "400 Bad Request", {"ok": False, "error": "사업자등록번호 10자리를 다시 확인해 주세요."}
+    if not re.fullmatch(r"0\d{8,10}", phone):
+        return "400 Bad Request", {"ok": False, "error": "전화번호를 다시 확인해 주세요."}
+    if plan not in bizone.PLAN_MONTHS:
+        return "400 Bad Request", {"ok": False, "error": "요금제(월간·연간)를 골라 주세요."}
+    price = bizone.PLAN_PRICE[plan]
+    with locked():
+        if not rate_ok(r.ip):
+            return TOO_MANY
+        member = next((m for m in bizone.member_rows() if re.sub(r"\D", "", m.get("bizno", "")) == bizno
+                       and re.sub(r"\D", "", m.get("phone", "")) == phone), None)
+        if not member:
+            return "404 Not Found", {"ok": False, "error": "일치하는 가입 정보가 없어요. 신청 때 입력한 사업자등록번호와 전화번호를 확인해 주세요. "
+                                                           "처음이시면 '서비스 신청'을 먼저 해 주세요."}
+        if bizone._yes(member.get("cancelled"), False):
+            return "400 Bad Request", {"ok": False, "error": "해지된 회원이에요. 홈페이지 '서비스 신청'으로 다시 가입해 주세요."}
+        rows = bizone.renewal_rows()
+        bz = member.get("bizno", "")
+        old = next((x for x in rows if x.get("bizno") == bz and x.get("status") == "대기"), None)
+        if old:
+            old.update(plan=plan, price="{:,}".format(price), requested=now_str())
+            no, state = old.get("no"), "pending"
+        else:
+            no = str(max([int(x["no"]) for x in rows if str(x.get("no", "")).isdigit()] + [0]) + 1)
+            rows.append({"no": no, "requested": now_str(), "code": member.get("code", ""), "name": member.get("name", ""),
+                         "bizno": bz, "person": member.get("person", ""), "phone": member.get("phone", ""),
+                         "email": member.get("email", ""), "plan": plan, "price": "{:,}".format(price), "status": "대기"})
+            state = "requested"
+        bizone.write_renewals(rows)
+    alert(renew_message(member, plan, no), admin_url(r))
+    return "200 OK", {"ok": True, "state": state, "no": no, "plan": plan, "price": price}
+
+
+def renew_message(m, plan, no=None):
+    stop = bizone.stop_date(m)
+    return ("[Bizone] 연장신청 접수 🔄\n%s (%s) · %s\n%s %s\n신청 요금제: %s (%s원)%s\n입금 확인 후 관리자 페이지에서 승인해 주세요%s"
+            % (m.get("name", ""), m.get("code", ""), m.get("bizno", ""), m.get("person", ""), m.get("phone", ""),
+               plan, "{:,}".format(bizone.PLAN_PRICE.get(plan, 0)),
+               "\n현재: %s · %s" % ("무료" if bizone.is_free(m.get("plan")) else m.get("plan"),
+                                    "%s부터 중지" % stop.strftime("%Y-%m-%d") if stop else "종료일 없음"),
+               " (접수 %s번)" % no if no else ""))
+
+
 def cancel_message(m, no=None):
     """해지신청 알림 문구 (members.xlsx 한 줄 dict)"""
     return ("[Bizone] 해지신청 접수 🚪\n%s (%s) · %s\n%s %s\n관리자 페이지에서 승인해 주세요%s"
@@ -496,8 +547,8 @@ def admin_api(r, a, me):
             m = ms.get(row.get("code"), {})
             row["_error"] = m.get("error", "")
             row["_active"] = bool(m.get("active"))
-            until = bizone.free_until(row.get("joined")) if bizone.is_free(row.get("plan")) else None
-            row["_freeUntil"] = until.strftime("%Y-%m-%d") if until else ""   # 이날부터 발송 중지
+            until = bizone.stop_date(row)
+            row["_freeUntil"] = until.strftime("%Y-%m-%d") if until else ""   # 이날부터 발송 중지 (무료·유료 공통)
             row["_expired"] = bool(m.get("active")) and bizone.free_expired(m)
         return "200 OK", {"ok": True, "members": rows, "cols": [[c[0], c[1]] for c in bizone.MEMBER_COLS]}
     if a == "reports" and r.method == "GET":       # 낙찰 결과 통계 리포트 목록 + 데이터 수집 현황
@@ -523,6 +574,19 @@ def admin_api(r, a, me):
         rows = bizone.cancel_rows()
         rows.sort(key=lambda c: (c.get("status") != "대기", -(int(c["no"]) if str(c.get("no", "")).isdigit() else 0)))
         return "200 OK", {"ok": True, "cancels": rows}
+    if a == "renewals" and r.method == "GET":
+        rows = bizone.renewal_rows()
+        rows.sort(key=lambda c: (c.get("status") != "대기", -(int(c["no"]) if str(c.get("no", "")).isdigit() else 0)))
+        cur = {re.sub(r"\D", "", x.get("bizno", "")): x for x in bizone.member_rows()}
+        for x in rows:   # 지금 회원 상태 (요금제·중지일) — 승인 판단용
+            m = cur.get(re.sub(r"\D", "", x.get("bizno", "")), {})
+            stop = bizone.stop_date(m) if m else None
+            x["_curPlan"] = ("무료" if bizone.is_free(m.get("plan")) else m.get("plan")) if m else ""
+            x["_curStop"] = stop.strftime("%Y-%m-%d") if stop else ""
+            if x.get("status") == "대기" and m and x.get("plan") in bizone.PLAN_MONTHS:
+                s, e = bizone.renew_period(m, x["plan"])
+                x["_newPeriod"] = "%s ~ %s" % (s, e)
+        return "200 OK", {"ok": True, "renewals": rows}
     if r.method != "POST":
         return "404 Not Found", {"ok": False, "error": "없는 기능입니다."}
     if a == "telegram/token":
@@ -646,6 +710,10 @@ def admin_api(r, a, me):
         f = r.body.get("fields") if isinstance(r.body.get("fields"), dict) else {}
         vals = {k: _clean(f.get(k, ""), 600) for k in MEMBER_EDIT_KEYS}
         err = bizone.check_member(vals)
+        if vals.get("until") and not bizone.parse_date(vals["until"]):
+            err = "이용종료일은 2027-01-31 처럼 날짜로 넣어 주세요."
+        elif vals.get("until"):
+            vals["until"] = bizone.parse_date(vals["until"]).strftime("%Y-%m-%d")
         if err:
             return "400 Bad Request", {"ok": False, "error": err}
         with locked():
@@ -705,6 +773,32 @@ def admin_api(r, a, me):
                     warn = "회원목록에서 이 사업자번호를 찾지 못해 해지 파일만 승인 처리했습니다."
             bizone.write_cancels(rows)
         return "200 OK", {"ok": True, "warning": warn}
+    if a in ("renewals/approve", "renewals/reject"):
+        no = r.s("no")
+        with locked():
+            rows = bizone.renewal_rows()
+            c = next((x for x in rows if x.get("no") == no), None)
+            if not c:
+                return "404 Not Found", {"ok": False, "error": "없는 연장 신청입니다."}
+            if c.get("status") != "대기":
+                return "400 Bad Request", {"ok": False, "error": "이미 처리된 신청입니다 (%s)." % c.get("status")}
+            period = ""
+            if a.endswith("approve"):
+                if c.get("plan") not in bizone.PLAN_MONTHS:
+                    return "400 Bad Request", {"ok": False, "error": "신청 요금제를 알 수 없습니다."}
+                members = bizone.member_rows()
+                m = next((x for x in members if re.sub(r"\D", "", x.get("bizno", "")) == re.sub(r"\D", "", c.get("bizno", ""))), None)
+                if not m:
+                    return "404 Not Found", {"ok": False, "error": "회원목록에서 이 사업자번호를 찾지 못했습니다. 회원 정보를 먼저 확인하세요."}
+                s, e = bizone.renew_period(m, c["plan"])
+                m.update(plan=c["plan"], until=e.strftime("%Y-%m-%d"), active="Y")
+                bizone.save_member_rows(members)
+                period = "%s ~ %s" % (s, e)
+                c["period"] = period
+            c.update(status="승인" if a.endswith("approve") else "반려", handled_by=me["name"], handled_at=now_str(),
+                     memo=_clean(r.body.get("memo", ""), 200) or c.get("memo", ""))
+            bizone.write_renewals(rows)
+        return "200 OK", {"ok": True, "period": period}
     return "404 Not Found", {"ok": False, "error": "없는 기능입니다."}
 
 
@@ -799,7 +893,7 @@ def _route(r, sr):
     a = p[4:]
 
     # ---------- Bizone 홈페이지(다른 도메인)의 서비스 신청·해지신청 — CORS 허용 출처만
-    if a in ("signup", "cancel"):
+    if a in ("signup", "cancel", "renew"):
         cors = signup_cors(r)
         if r.env.get("HTTP_ORIGIN", "") not in SIGNUP_ORIGINS:
             return reply(sr, {"ok": False, "error": "허용되지 않은 요청입니다."}, "403 Forbidden", cors)
@@ -808,7 +902,7 @@ def _route(r, sr):
             return [b""]
         if r.method != "POST" or r.env.get("HTTP_X_REQUESTED_WITH") != "nara":
             return reply(sr, {"ok": False, "error": "잘못된 요청입니다."}, "403 Forbidden", cors)
-        status, obj = add_signup(r) if a == "signup" else add_cancel(r)
+        status, obj = add_signup(r) if a == "signup" else add_cancel(r) if a == "cancel" else add_renew(r)
         return reply(sr, obj, status, cors)
 
     if r.method == "POST" and r.env.get("HTTP_X_REQUESTED_WITH") != "nara":

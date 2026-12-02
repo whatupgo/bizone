@@ -420,7 +420,7 @@ class TestAutomate(Base):
         self.assertEqual([(m["code"], m["name"]) for m in ms], [("000001", "bizone"), ("000002", "가나다상사")])
         self.assertEqual((ms[0]["include"], ms[0]["exclude"]), (["정보화", "유지보수"], ["청소"]))
         rows = b.read_xlsx(os.path.join(self.dir, "members.xlsx"))
-        self.assertEqual(rows[0], ["회원코드", "입력일자", "사업명", "사업자번호", "이름", "연락처", "이메일", "요금제", "포함", "제외",
+        self.assertEqual(rows[0], ["회원코드", "입력일자", "사업명", "사업자번호", "이름", "연락처", "이메일", "요금제", "이용종료일", "포함", "제외",
                                    "구분", "금액", "사전규격", "사용", "해지여부", "해지일자", "메모"])
         self.assertEqual([r[0] for r in rows[1:]], ["000001", "000002"])      # 엑셀에 코드가 채워짐
         # 새 줄 추가(코드 비움) + 기존 업체 이름 같은 줄 → 기존 코드 재사용, 새 업체는 다음 번호
@@ -615,7 +615,7 @@ class TestAutomate(Base):
         self.assertEqual(sorted(x["name"] for x in r["results"]), ["날짜없음", "새무료", "월간회원"])
         self.assertEqual([(e["name"], e["until"]) for e in r["expired"]],
                          [("끝난무료", "2026-12-01"), ("무료표시", "2026-11-01")])
-        self.assertTrue(any("무료 기간" in w for w in r["warnings"]))
+        self.assertTrue(any("이용기간" in w for w in r["warnings"]))
         sent = []
         with mock.patch("telegram.notify", lambda text, link=None: sent.append(text)):
             self.assertEqual(b.notify_expired(r["expired"]), 2)
@@ -883,6 +883,69 @@ class TestCancelAdmin(SignupBase):
         # cancels.xlsx 다운로드는 관리자만
         self.assertEqual(a.get("/nara/api/automate/file?c=&f=cancels.xlsx")["status"], 200)
         self.assertEqual(Client().get("/bizone/cancels.xlsx")["status"], 404)
+
+
+class TestRenew(SignupBase):
+    def renew(self, body, ip="203.0.113.88"):
+        return Client(ip).post("/nara/api/renew", body, headers=self.ORIGIN)
+
+    def test_period_rules(self):
+        import datetime as dt
+        b = nara_app.bizone
+        today = dt.date(2027, 1, 10)
+        self.assertEqual(b.renew_period({"plan": ""}, "월간", today), (today, dt.date(2027, 2, 9)))
+        self.assertEqual(b.renew_period({"plan": "월간", "until": "2027-01-20"}, "연간", today),   # 남은 기간 뒤로 이어 붙임
+                         (dt.date(2027, 1, 21), dt.date(2028, 1, 20)))
+        self.assertEqual(b.renew_period({"plan": "월간", "until": "2027-01-05"}, "월간", today), (today, dt.date(2027, 2, 9)))
+        # 유료: 이용종료일 다음 날부터 중지, 종료일이 없으면 계속
+        self.assertTrue(b.free_expired({"plan": "월간", "until": "2027-01-09"}, today))
+        self.assertFalse(b.free_expired({"plan": "월간", "until": "2027-01-10"}, today))
+        self.assertFalse(b.free_expired({"plan": "연간", "until": ""}, today))
+
+    def test_request_approve_flow(self):
+        self.sign({})
+        rows = self.rows()
+        rows[0]["joined"] = "2026-01-05 10:00:00"                                   # 무료 기간 끝남
+        nara_app.bizone.save_member_rows(rows)
+        self.assertEqual(Client().post("/nara/api/renew", {"bizno": self.BIZ1}, headers={"Origin": "https://evil.example"})["status"], 403)
+        self.assertEqual(self.renew({"bizno": self.BIZ1, "phone": "010-1234-5678", "plan": "주간"})["status"], 400)
+        self.assertEqual(self.renew({"bizno": self.BIZ1, "phone": "010-9999-0000", "plan": "월간"})["status"], 404)
+        sent = []
+        with mock.patch.object(nara_app, "alert", lambda text, link=None: sent.append(text)):
+            r = self.renew({"bizno": self.BIZ1, "phone": "01012345678", "plan": "월간"})["json"]
+            self.assertEqual((r["ok"], r["state"], r["price"]), (True, "requested", 9900))
+            r = self.renew({"bizno": self.BIZ1, "phone": "01012345678", "plan": "연간"}, ip="203.0.113.89")["json"]
+            self.assertEqual((r["state"], r["no"]), ("pending", "1"))               # 대기 건은 요금제만 바뀜
+        self.assertIn("연장신청", sent[0])
+        rn = nara_app.bizone.renewal_rows()
+        self.assertEqual([(x["no"], x["plan"], x["price"], x["status"]) for x in rn], [("1", "연간", "99,000", "대기")])
+        a = self.admin()
+        lst = a.get("/nara/api/admin/renewals")["json"]["renewals"]
+        self.assertEqual((lst[0]["_curPlan"], lst[0]["_curStop"]), ("무료", "2026-02-05"))
+        self.assertIn(" ~ ", lst[0]["_newPeriod"])
+        r = a.post("/nara/api/admin/renewals/approve", {"no": "1"})["json"]
+        self.assertTrue(r["ok"], r)
+        m = self.rows()[0]
+        self.assertEqual(m["plan"], "연간")
+        self.assertEqual(m["until"], r["period"].split(" ~ ")[1])
+        self.assertFalse(a.get("/nara/api/admin/members")["json"]["members"][0]["_expired"])   # 다시 발송 대상
+        self.assertEqual(a.post("/nara/api/admin/renewals/approve", {"no": "1"})["status"], 400)  # 두 번 승인 안 됨
+        x = nara_app.bizone.renewal_rows()[0]
+        self.assertEqual((x["status"], x["period"], x["handled_by"]), ("승인", r["period"], "admin"))
+        # 이용종료일 직접 수정: 날짜 형식만
+        f = {k: v for k, v in m.items() if k != "code"}
+        self.assertEqual(a.post("/nara/api/admin/members/save", {"code": m["code"], "fields": dict(f, until="내일")})["status"], 400)
+        self.assertTrue(a.post("/nara/api/admin/members/save", {"code": m["code"], "fields": dict(f, until="2027.3.1")})["json"]["ok"])
+        self.assertEqual(self.rows()[0]["until"], "2027-03-01")
+
+    def test_cancelled_member_cannot_renew(self):
+        self.sign({})
+        rows = self.rows()
+        rows[0]["cancelled"] = "Y"
+        nara_app.bizone.save_member_rows(rows)
+        r = self.renew({"bizno": self.BIZ1, "phone": "010-1234-5678", "plan": "월간"})
+        self.assertEqual(r["status"], 400)
+        self.assertIn("서비스 신청", r["json"]["error"])
 
 
 class TestSms(SignupBase):

@@ -79,7 +79,7 @@ MEMBER_COLS = [("code", "회원코드", 10, ("코드",)), ("joined", "입력일�
                ("name", "사업명", 22, ("업체", "회사", "회원명", "사업명", "상호")),
                ("bizno", "사업자번호", 14, ("사업자",)), ("person", "이름", 10, ("이름", "성명", "담당")),
                ("phone", "연락처", 15, ("연락", "전화", "휴대")), ("email", "이메일", 26, ("메일",)),
-               ("plan", "요금제", 8, ("요금제", "플랜")),
+               ("plan", "요금제", 8, ("요금제", "플랜")), ("until", "이용종료일", 12, ("이용종료", "종료일")),
                ("include", "포함", 40, ("포함", "검색어", "키워드")), ("exclude", "제외", 24, ("제외",)),
                ("kinds", "구분", 12, ("구분",)), ("amount", "금액", 14, ("금액",)), ("pre", "사전규격", 9, ("사전",)),
                ("active", "사용", 6, ("사용",)), ("cancelled", "해지여부", 9, ("해지여부",)),
@@ -96,6 +96,21 @@ CANCEL_GUIDE = [
     "해지일자: 승인한 날짜·시각. 승인하면 members.xlsx 의 그 회원 줄에 해지여부 Y·해지일자·사용 N 이 들어갑니다.",
     "이 파일은 관리자 페이지가 관리합니다. 직접 고칠 때는 1행 제목을 바꾸지 마세요.",
 ]
+# 연장(유료 전환) 신청 목록 (bizone/renewals.xlsx) — 홈페이지 '연장신청' → 입금 확인 → 관리자 승인
+RENEWALS_FILE = "renewals.xlsx"
+RENEW_COLS = [("no", "접수번호", 9), ("requested", "연장신청일시", 17), ("code", "회원코드", 10), ("name", "사업명", 22),
+              ("bizno", "사업자번호", 14), ("person", "이름", 10), ("phone", "연락처", 15), ("email", "이메일", 26),
+              ("plan", "신청 요금제", 10), ("price", "금액", 10), ("status", "상태", 8), ("period", "이용기간", 24),
+              ("handled_by", "처리자", 10), ("handled_at", "처리일시", 17), ("memo", "메모", 30)]
+RENEW_GUIDE = [
+    "연장(유료 전환) 신청 목록 — bizone.dscloud.biz 홈페이지 '연장신청'(사업자번호+연락처가 회원목록과 일치할 때만 접수)",
+    "",
+    "상태: 대기 → 입금 확인 후 관리자 페이지에서 승인 또는 반려",
+    "승인하면 members.xlsx 의 그 회원 요금제·이용종료일이 바뀌고(남은 기간이 있으면 그 뒤로 이어 붙임) 사용 Y 가 됩니다.",
+    "이 파일은 관리자 페이지가 관리합니다. 직접 고칠 때는 1행 제목을 바꾸지 마세요.",
+]
+PLAN_MONTHS = {"월간": 1, "연간": 12}
+PLAN_PRICE = {"월간": 9900, "연간": 99000}
 GUIDE = [
     "회원 목록 작성 방법 — 첫 시트(회원목록)에 업체 한 줄씩",
     "",
@@ -107,6 +122,7 @@ GUIDE = [
     "사업명: 자유롭게 (한글 가능). 같은 사업명이면 같은 회원코드를 다시 씁니다.",
     "사업자번호·이름·연락처·이메일: 연락용 정보 (조회 조건에는 쓰이지 않음)",
     "요금제: 무료 / 월간 / 연간 (비우면 무료). 연간이면 매달 5일 이후 지난달 '낙찰 결과 통계 리포트'를 bizone/<회원코드>/reports/ 에 만듦",
+    "이용종료일: 월간·연간 회원의 마지막 이용일 (연장신청 승인 때 자동 기록). 지나면 발송 중지. 무료는 입력일자 + 1개월에 중지",
     "해지여부·해지일자: 관리자 페이지에서 해지 승인하면 자동으로 Y·날짜가 들어감. 해지여부 Y 이면 사용과 관계없이 건너뜀",
     "포함: 공고명(사전규격은 품명)에 들어갈 단어, 쉼표로 구분. 하나라도 있으면 포함. * 이면 전부",
     "제외: 공고명에 있으면 빼는 단어, 쉼표로 구분 (선택)",
@@ -381,7 +397,8 @@ def _member(rec, row_no):
     m = {"row": row_no, "code": rec.get("code", ""), "name": rec.get("name", "").strip()[:60], "all": "*" in inc,
          "include": [w for w in inc if w != "*"][:30], "exclude": exc[:30], "pre": _yes(rec.get("pre")),
          "active": _yes(rec.get("active")) and not _yes(rec.get("cancelled"), False), "memo": rec.get("memo", ""),
-         "plan": (rec.get("plan") or "").strip(), "joined": (rec.get("joined") or "").strip()}
+         "plan": (rec.get("plan") or "").strip(), "joined": (rec.get("joined") or "").strip(),
+         "until": (rec.get("until") or "").strip()}
     if not m["name"]:
         errs.append("업체명이 없습니다")
     if not m["include"] and not m["all"]:
@@ -413,28 +430,55 @@ def is_free(plan):
     return not p or "무료" in p or "free" in p
 
 
-def free_until(joined):
-    """무료 플랜 마지막 이용일 다음 날(이날부터 발송 중지) — 입력일자 + 1개월. 입력일자를 못 읽으면 None"""
-    s = re.sub(r"[./]", "-", str(joined or "").strip())[:10]
+def parse_date(v):
+    """'2026-12-02 10:00', '2026.12.02', 엑셀 날짜 일련번호 → date. 못 읽으면 None"""
+    s = re.sub(r"[./]", "-", str(v or "").strip())[:10]
     try:
-        d = datetime.datetime.strptime(s, "%Y-%m-%d").date()
+        return datetime.datetime.strptime(s, "%Y-%m-%d").date()
     except ValueError:
         if re.match(r"^\d{5}(\.\d+)?$", s):  # 엑셀이 날짜를 일련번호로 저장한 경우
-            d = datetime.date(1899, 12, 30) + datetime.timedelta(days=int(float(s)))
-        else:
-            return None
-    y, mo = divmod(d.month - 1 + FREE_MONTHS, 12)
+            return datetime.date(1899, 12, 30) + datetime.timedelta(days=int(float(s)))
+        return None
+
+
+def add_months(d, n):
+    """같은 날짜로 n개월 뒤 (없는 날은 그 달 말일)"""
+    y, mo = divmod(d.month - 1 + n, 12)
     y, mo = d.year + y, mo + 1
     last = (datetime.date(y + mo // 12, mo % 12 + 1, 1) - datetime.timedelta(days=1)).day
     return datetime.date(y, mo, min(d.day, last))
 
 
+def free_until(joined):
+    """무료 플랜 마지막 이용일 다음 날(이날부터 발송 중지) — 입력일자 + 1개월. 입력일자를 못 읽으면 None"""
+    d = parse_date(joined)
+    return add_months(d, FREE_MONTHS) if d else None
+
+
+def stop_date(m):
+    """발송이 멈추는 날 — 무료: 입력일자 + 1개월 / 월간·연간: 이용종료일 다음 날. 모르면 None(계속 발송)"""
+    if is_free(m.get("plan")):
+        return free_until(m.get("joined"))
+    until = parse_date(m.get("until"))
+    return until + datetime.timedelta(days=1) if until else None
+
+
 def free_expired(m, today=None):
-    """무료 플랜이고 가입 1개월이 지났으면 True (입력일자가 없으면 판단할 수 없어 계속 발송)"""
+    """이용기간이 끝났으면 True — 무료는 가입 1개월, 월간·연간은 이용종료일이 지남.
+    (입력일자·이용종료일이 비어 있으면 판단할 수 없어 계속 발송)"""
+    stop = stop_date(m)
+    return bool(stop) and (today or datetime.date.today()) >= stop
+
+
+def renew_period(m, plan, today=None):
+    """연장 승인 때 새 이용기간 (시작일, 종료일) — 유료 기간이 남아 있으면 그 다음 날부터 이어 붙임"""
+    today = today or datetime.date.today()
+    start = today
     if not is_free(m.get("plan")):
-        return False
-    until = free_until(m.get("joined"))
-    return bool(until) and (today or datetime.date.today()) >= until
+        until = parse_date(m.get("until"))
+        if until and until >= today:
+            start = until + datetime.timedelta(days=1)
+    return start, add_months(start, PLAN_MONTHS[plan]) - datetime.timedelta(days=1)
 
 
 # ---- 예전 txt 조건 (members.xlsx 를 처음 만들 때 옮겨 오기용)
@@ -566,8 +610,8 @@ def check_member(rec):
 
 
 # ---- 해지 신청 (cancels.xlsx)
-def cancel_rows(folder=None):
-    path = os.path.join(folder or FOLDER, CANCELS_FILE)
+def _list_rows(fname, cols, folder=None):
+    path = os.path.join(folder or FOLDER, fname)
     if not os.path.isfile(_fs(path)):
         return []
     rows = read_xlsx(path)
@@ -576,19 +620,36 @@ def cancel_rows(folder=None):
     idx = {h: i for i, h in enumerate(rows[0])}
     out = []
     for row in rows[1:]:
-        rec = {k: (row[idx[t]] if t in idx and idx[t] < len(row) else "") for k, t, _ in CANCEL_COLS}
+        rec = {k: (row[idx[t]] if t in idx and idx[t] < len(row) else "") for k, t, _ in cols}
         if any(rec.values()):
             out.append(rec)
     return out
 
 
-def write_cancels(recs, folder=None):
+def _write_list(fname, cols, sheet, guide, recs, folder=None):
     folder = folder or FOLDER
     os.makedirs(_fs(folder), exist_ok=True)
-    write_xlsx(os.path.join(folder, CANCELS_FILE),
-               [{"name": "해지신청", "cols": [(t, w, "s") for _, t, w in CANCEL_COLS],
-                 "rows": [[r.get(k, "") for k, _, _ in CANCEL_COLS] for r in recs]},
-                {"name": "안내", "cols": [], "rows": [[g] for g in CANCEL_GUIDE], "filter": False}])
+    write_xlsx(os.path.join(folder, fname),
+               [{"name": sheet, "cols": [(t, w, "s") for _, t, w in cols],
+                 "rows": [[r.get(k, "") for k, _, _ in cols] for r in recs]},
+                {"name": "안내", "cols": [], "rows": [[g] for g in guide], "filter": False}])
+
+
+def cancel_rows(folder=None):
+    return _list_rows(CANCELS_FILE, CANCEL_COLS, folder)
+
+
+def write_cancels(recs, folder=None):
+    _write_list(CANCELS_FILE, CANCEL_COLS, "해지신청", CANCEL_GUIDE, recs, folder)
+
+
+# ---- 연장(유료 전환) 신청 (renewals.xlsx)
+def renewal_rows(folder=None):
+    return _list_rows(RENEWALS_FILE, RENEW_COLS, folder)
+
+
+def write_renewals(recs, folder=None):
+    _write_list(RENEWALS_FILE, RENEW_COLS, "연장신청", RENEW_GUIDE, recs, folder)
 
 
 def load_members(folder=None, assign=True):
@@ -778,28 +839,29 @@ def _xcols(cols):
 
 # ======================================================================= 실행
 def _expired_info(m):
-    until = free_until(m.get("joined"))
+    stop = stop_date(m)
     return {"code": m.get("code", ""), "name": m["name"], "joined": m.get("joined", "")[:10],
-            "until": until.strftime("%Y-%m-%d") if until else ""}
+            "plan": "무료" if is_free(m.get("plan")) else m.get("plan", ""), "until": stop.strftime("%Y-%m-%d") if stop else ""}
 
 
-FREE_NOTICE = "free_expired.json"  # data/ — 무료 기간 만료를 관리자에게 이미 알린 회원 (코드|가입일)
+FREE_NOTICE = "free_expired.json"  # data/ — 이용기간 만료를 관리자에게 이미 알린 회원 (코드|중지일)
 
 
 def notify_expired(expired):
-    """무료 기간이 끝나 발송을 멈춘 회원을 관리자 텔레그램으로 한 번만 알림. 새로 알린 회원 수"""
+    """이용기간(무료 1개월·유료 이용종료일)이 끝나 발송을 멈춘 회원을 관리자 텔레그램으로 한 번만 알림. 새로 알린 회원 수"""
     if not expired:
         return 0
     path = os.path.join(data_dir(), FREE_NOTICE)
     done = _jread(path, {"sent": []})
-    new = [e for e in expired if "%s|%s" % (e["code"], e["joined"]) not in done["sent"]]
+    key = lambda e: "%s|%s" % (e["code"], e["until"])  # noqa: E731 — 연장 후 다시 끝나면 또 알림
+    new = [e for e in expired if key(e) not in done["sent"]]
     if not new:
         return 0
     import telegram
-    lines = ["• %s (가입 %s · %s부터 중지)" % (e["name"], e["joined"], e["until"]) for e in new]
-    telegram.notify("[Bizone] 무료 기간 종료로 알림 발송 중지 ⏸\n\n%s\n\n계속 이용하려면 관리자 페이지에서 요금제를 월간·연간으로 바꾸세요."
+    lines = ["• %s (%s · %s부터 중지)" % (e["name"], e.get("plan") or "무료", e["until"]) for e in new]
+    telegram.notify("[Bizone] 이용기간 종료로 알림 발송 중지 ⏸\n\n%s\n\n연장신청이 들어오면 입금 확인 후 관리자 페이지에서 승인하세요."
                     % "\n".join(lines))
-    done["sent"] = sorted(set(done["sent"]) | {"%s|%s" % (e["code"], e["joined"]) for e in new})
+    done["sent"] = sorted(set(done["sent"]) | {key(e) for e in new})
     _jwrite(path, done)
     return len(new)
 
@@ -816,7 +878,7 @@ def run(folder=None, now=None, scheduled=False, apis=None):
         return {"ok": False, "error": str(e)}
     expired = [m for m in members if m["active"] and free_expired(m, now.date())]
     if expired:
-        warns.append("무료 기간(%d개월)이 끝나 발송 중지: %s" % (FREE_MONTHS, ", ".join(m["name"] for m in expired)))
+        warns.append("이용기간(무료 %d개월·유료 이용종료일)이 끝나 발송 중지: %s" % (FREE_MONTHS, ", ".join(m["name"] for m in expired)))
     active = [m for m in members if m["active"] and m not in expired]
     if not active:
         return {"ok": False, "error": "members.xlsx 에 사용 중인 업체가 없습니다.", "warnings": warns,
@@ -955,7 +1017,7 @@ def list_files(folder=None):
 def file_path(code, name, backup=False, folder=None):
     """다운로드할 파일의 바이트 경로 (이름 검사 통과 + 실제 파일일 때만), 아니면 None. code='' 이면 members.xlsx"""
     folder = folder or FOLDER
-    if code == "" and name in (MEMBERS_FILE, CANCELS_FILE) and not backup:
+    if code == "" and name in (MEMBERS_FILE, CANCELS_FILE, RENEWALS_FILE) and not backup:
         p = os.path.join(_fs(folder), _fs(name))
         return p if os.path.isfile(p) else None
     if not (code == ALL_DIR or CODE_RE.match(code or "")) or not FILE_RE.match(name or ""):

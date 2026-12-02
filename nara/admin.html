@@ -111,13 +111,14 @@ dialog::backdrop{background:rgba(20,15,61,.5)}
   <section class="stats">
     <div class="stat"><span>전체 회원</span><b id="sAll">-</b></div>
     <div class="stat"><span>사용 중</span><b id="sOn">-</b></div>
-    <div class="stat" id="sExpBox" style="cursor:pointer" title="눌러서 무료 만료 회원만 보기"><span>⏸ 무료 만료</span><b id="sExp">-</b></div>
+    <div class="stat" id="sExpBox" style="cursor:pointer" title="눌러서 무료 만료 회원만 보기"><span>⏸ 기간 만료</span><b id="sExp">-</b></div>
     <div class="stat"><span>해지</span><b id="sCancel">-</b></div>
     <div class="stat warn"><span>해지 승인 대기</span><b id="sWait">-</b></div>
   </section>
 
   <div class="tabs" role="tablist">
     <button class="tab" role="tab" aria-selected="true" data-tab="members">👥 회원 관리</button>
+    <button class="tab" role="tab" aria-selected="false" data-tab="renewals">🔄 연장 신청 <span class="badge" id="renewBadge" hidden>0</span></button>
     <button class="tab" role="tab" aria-selected="false" data-tab="cancels">🚪 해지 신청 <span class="badge" id="waitBadge" hidden>0</span></button>
     <button class="tab" role="tab" aria-selected="false" data-tab="reports">📊 낙찰 리포트</button>
     <button class="tab" role="tab" aria-selected="false" data-tab="notify">🔔 텔레그램 알림 <span class="badge" id="notifyBadge" hidden>!</span></button>
@@ -131,7 +132,7 @@ dialog::backdrop{background:rgba(20,15,61,.5)}
       <input type="search" id="q" placeholder="사업명·사업자번호·이름·연락처·이메일·포함 단어 검색">
       <select id="filter">
         <option value="">전체</option><option value="on">사용 중</option><option value="off">사용 안 함</option>
-        <option value="expired">⏸ 무료 만료(발송 중지)</option><option value="cancel">해지</option><option value="err">조건 오류</option>
+        <option value="expired">⏸ 기간 만료(발송 중지)</option><option value="cancel">해지</option><option value="err">조건 오류</option>
       </select>
       <button class="btn" id="smsAllBtn" hidden>💬 모두에게 문자</button>
       <button class="btn primary" id="addBtn">＋ 회원 추가</button>
@@ -139,6 +140,17 @@ dialog::backdrop{background:rgba(20,15,61,.5)}
     </div>
     <div class="tablewrap"><table><thead id="mHead"></thead><tbody id="mBody"></tbody></table></div>
     <p class="hint">줄을 누르면 고칠 수 있어요. 저장하면 bizone/members.xlsx 에 바로 반영되고, 평일 20시 자동 수집에 쓰입니다. 회원코드는 자동 발급·변경 불가.</p>
+  </section>
+
+  <section id="pRenewals" hidden>
+    <div class="tools">
+      <select id="rnFilter"><option value="대기">대기</option><option value="">전체</option><option value="승인">승인</option><option value="반려">반려</option></select>
+      <span class="sp" style="flex:1"></span>
+      <a class="btn" href="api/automate/file?c=&amp;f=renewals.xlsx">⬇ renewals.xlsx</a>
+    </div>
+    <div class="tablewrap"><table><thead><tr><th>접수번호</th><th>연장신청일시</th><th>회원코드</th><th>사업명</th><th>사업자번호</th><th>이름</th><th>연락처</th><th>지금</th><th>신청</th><th>금액</th><th>상태</th><th>이용기간</th><th>처리자</th><th>메모</th><th></th></tr></thead><tbody id="rnBody"></tbody></table></div>
+    <p class="hint">회원이 홈페이지 '연장신청'을 하면 여기에 대기로 들어오고 텔레그램으로 알려 드려요. 입금을 확인한 뒤 <b>승인</b>하면
+      members.xlsx 의 요금제·이용종료일이 바뀌고(남은 유료 기간이 있으면 그 다음 날부터 이어 붙임) 다음 자동 수집(평일 20시)부터 다시 발송됩니다.</p>
   </section>
 
   <section id="pCancels" hidden>
@@ -364,7 +376,8 @@ function toast(t){ const el = $("#toast"); el.textContent = t; el.classList.add(
 function state(m){
   if (yes(m.cancelled)) return ["cancel", '<span class="pill p-cancel">해지</span>'];
   if (m._error) return ["err", '<span class="pill p-err" title="' + esc(m._error) + '">조건 오류</span>'];
-  if (m._expired) return ["expired", `<span class="pill p-exp" title="무료 기간(1개월) 종료 — ${esc(m._freeUntil)}부터 발송 중지. 요금제를 월간·연간으로 바꾸면 다시 발송">⏸ 무료 만료</span>`];
+  if (m._expired) { const free = !m.plan || /무료/.test(m.plan);
+    return ["expired", `<span class="pill p-exp" title="${free ? "무료 기간(1개월)" : esc(m.plan) + " 이용기간"} 종료 — ${esc(m._freeUntil)}부터 발송 중지. 연장신청 승인(또는 요금제·이용종료일 수정)하면 다시 발송">⏸ ${free ? "무료" : esc(m.plan)} 만료</span>`]; }
   if (m._active) return ["on", '<span class="pill p-on">사용 중</span>'];
   return ["off", '<span class="pill p-off">사용 안 함</span>'];
 }
@@ -403,7 +416,7 @@ function field(k, label, v){
 function openMember(m){
   CUR = m;
   $("#dlgTitle").textContent = m ? `${m.name || "(이름 없음)"} — ${m.code || "코드 미발급"}` : "회원 추가";
-  $("#dlgState").innerHTML = m ? state(m)[1] + (m._freeUntil && !yes(m.cancelled) ? ` <span class="hint">무료 기간: ${esc(m._freeUntil)}부터 발송 중지${m._expired ? " (계속 받으려면 요금제를 월간·연간으로)" : ""}</span>` : "") : "";
+  $("#dlgState").innerHTML = m ? state(m)[1] + (m._freeUntil && !yes(m.cancelled) ? ` <span class="hint">${esc(m._freeUntil)}부터 발송 중지${m._expired ? " (연장신청 승인 또는 요금제·이용종료일 수정 시 재개)" : ""}</span>` : "") : "";
   $("#dlgBody").innerHTML = COLS.map(c => field(c[0], c[1], m ? m[c[0]] : (c[0] === "kinds" ? "용역" : ""))).join("") +
     (m && m._error ? `<div class="wide msg err">⚠ ${esc(m._error)}</div>` : "");
   $("#delBtn").hidden = !m; $("#notifyBtn").hidden = !m; $("#notifyCancelBtn").hidden = !m; $("#smsBtn").hidden = !m; $("#dlgMsg").textContent = ""; $("#dlgMsg").className = "msg";
@@ -436,6 +449,43 @@ $("#delBtn").onclick = async () => {
   const r = await post("api/admin/members/delete", {code: CUR.code});
   if (!r.ok) { alert(r.error); return; }
   $("#dlg").close(); toast("삭제했습니다"); loadMembers();
+};
+
+/* ---------- 연장 신청 ---------- */
+let RENEWALS = [];
+async function loadRenewals(){
+  const r = await get("api/admin/renewals");
+  if (!r.ok) { $("#rnBody").innerHTML = `<tr><td class="empty" colspan="15">${esc(r.error || "불러오지 못했습니다")}</td></tr>`; return; }
+  RENEWALS = r.renewals; renderRenewals(); stats();
+}
+function renderRenewals(){
+  const f = $("#rnFilter").value, rows = RENEWALS.filter(c => !f || c.status === f);
+  const pill = s => `<span class="pill ${s === "대기" ? "p-wait" : s === "승인" ? "p-on" : "p-off"}">${esc(s)}</span>`;
+  $("#rnBody").innerHTML = rows.length ? rows.map(c => `<tr style="cursor:default">
+    <td class="nowrap">${esc(c.no)}</td><td class="nowrap">${esc(c.requested)}</td><td class="nowrap">${esc(c.code)}</td><td class="nowrap">${esc(c.name)}</td>
+    <td class="nowrap">${esc(c.bizno)}</td><td class="nowrap">${esc(c.person)}</td><td class="nowrap">${esc(c.phone)}</td>
+    <td class="nowrap">${esc(c._curPlan)}${c._curStop ? `<br><span class="hint">${esc(c._curStop)}부터 중지</span>` : ""}</td>
+    <td class="nowrap"><b>${esc(c.plan)}</b></td><td class="nowrap">${esc(c.price)}원</td><td>${pill(c.status)}</td>
+    <td class="nowrap">${esc(c.period || (c._newPeriod ? "승인 시 " + c._newPeriod : ""))}</td><td class="nowrap">${esc(c.handled_by)}</td><td class="kw">${esc(c.memo)}</td>
+    <td class="nowrap">${c.status === "대기" ? `<button class="btn sm ok" data-ok="${esc(c.no)}">입금 확인·승인</button> <button class="btn sm danger" data-no="${esc(c.no)}">반려</button>` : ""}</td></tr>`).join("")
+    : `<tr><td class="empty" colspan="15">${f === "대기" ? "승인을 기다리는 연장 신청이 없습니다." : "연장 신청이 없습니다."}</td></tr>`;
+}
+$("#rnFilter").onchange = renderRenewals;
+$("#rnBody").onclick = async e => {
+  const ok = e.target.dataset.ok, no = e.target.dataset.no;
+  if (ok) {
+    const c = RENEWALS.find(x => x.no === ok);
+    if (!confirm(`${c.name} (${c.bizno}) — ${c.plan} ${c.price}원\n입금을 확인했고 연장을 승인할까요?\n\n· 이용기간 ${c._newPeriod || ""}\n· members.xlsx 요금제 ${c.plan}·이용종료일 기록, 사용 Y`)) return;
+    const r = await post("api/admin/renewals/approve", {no: ok});
+    if (!r.ok) { alert(r.error); return; }
+    toast(`승인했습니다 (${r.period})`); loadRenewals(); loadMembers();
+  } else if (no) {
+    const memo = prompt("반려 사유(선택)를 입력하세요", "");
+    if (memo === null) return;
+    const r = await post("api/admin/renewals/reject", {no, memo});
+    if (!r.ok) { alert(r.error); return; }
+    toast("반려했습니다"); loadRenewals();
+  }
 };
 
 /* ---------- 해지 신청 ---------- */
@@ -684,13 +734,16 @@ function stats(){
   $("#sExp").textContent = MEMBERS.filter(m => state(m)[0] === "expired").length;
   const w = CANCELS.filter(c => c.status === "대기").length;
   $("#sWait").textContent = w; $("#waitBadge").textContent = w; $("#waitBadge").hidden = !w;
+  const rw = RENEWALS.filter(c => c.status === "대기").length;
+  $("#renewBadge").textContent = rw; $("#renewBadge").hidden = !rw;
 }
 document.querySelectorAll(".tab").forEach(t => t.onclick = () => {
   document.querySelectorAll(".tab").forEach(x => x.setAttribute("aria-selected", x === t));
   $("#pMembers").hidden = t.dataset.tab !== "members"; $("#pCancels").hidden = t.dataset.tab !== "cancels";
   $("#pReports").hidden = t.dataset.tab !== "reports"; $("#pNotify").hidden = t.dataset.tab !== "notify";
   $("#pMail").hidden = t.dataset.tab !== "mail"; $("#pSms").hidden = t.dataset.tab !== "sms";
-  $("#pPush").hidden = t.dataset.tab !== "push";
+  $("#pPush").hidden = t.dataset.tab !== "push"; $("#pRenewals").hidden = t.dataset.tab !== "renewals";
+  if (t.dataset.tab === "renewals") loadRenewals();
   if (t.dataset.tab === "push") loadPush();
   if (t.dataset.tab === "sms") loadSms();
   if (t.dataset.tab === "reports") loadReports();
@@ -702,7 +755,7 @@ loadTelegram(); loadMail(); loadSms();
 if (location.hash.length > 1) { const t = document.querySelector(`.tab[data-tab="${location.hash.slice(1)}"]`); if (t) t.click(); }
 $("#logout").onclick = async () => { await post("api/logout"); location.href = "login"; };
 get("api/me").then(r => { $("#me").textContent = r.user ? "👤 " + r.user : ""; });
-loadMembers(); loadCancels();
+loadMembers(); loadCancels(); loadRenewals();
 </script>
 </body>
 </html>

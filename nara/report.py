@@ -404,7 +404,7 @@ def annual_members(folder=None):
     members, _ = bizone.load_members(folder)
     recs = {r.get("code"): r for r in bizone.member_rows(folder)}
     return [(m, recs.get(m.get("code"), {})) for m in members
-            if m["active"] and not m.get("error") and m.get("code")
+            if m["active"] and not m.get("error") and m.get("code") and not bizone.free_expired(m)
             and (recs.get(m.get("code"), {}).get("plan") or "").strip() == PLAN_ANNUAL]
 
 
