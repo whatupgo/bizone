@@ -98,7 +98,11 @@ python dev\seed.py --reset   # dev/data 초기화
   3. 원본 `data/bids|prespec/YYYYMMDD.json`(90일) + `bizone/_all/YYYYMMDD_all.xlsx`·`YYYYMMDD_pre_all.xlsx`
      회원별 `bizone/<회원코드>/YYYYMMDD_<코드>.xlsx`(입찰공고, 입찰마감 순) · `YYYYMMDD_<코드>_pre.xlsx`(사전규격, 열 구성 다름, 의견마감 순)
      비교: 공고명(사전규격은 품명 prdctClsfcNoNm)에서 포함/제외, 대소문자·띄어쓰기 무시. 공사 예산 bdgtAmt → 배정예산 열
-  4. 각 폴더의 지난 날짜 파일(`^\d{8}_[A-Za-z0-9_]+\.(xlsx|csv)$`) → `backup/` 이동
+     낙찰정보(2026-12-02, 15129397 `getScsbidListSttus*PPSSrch`, `AWARD_DIV`=2 개찰일시 기준, 같은 기간·회원 구분):
+     원본 `data/award/YYYYMMDD.json`, `_all/YYYYMMDD_award_all.xlsx`, 회원별 `YYYYMMDD_<코드>_award.xlsx`(최근 개찰 먼저, 금액 조건은 낙찰금액).
+     API 목록에 없거나 조회 실패면 낙찰정보만 건너뛰고 경고. 실측: 24시간 용역 120건
+  4. **저장 전에** 각 폴더의 지난 날짜 파일(`^\d{8}_[A-Za-z0-9_]+\.(xlsx|csv)$`, 오늘 만들 이름 제외) → `backup/` 이동 → 폴더엔 오늘 파일만(3종)
+  - 오류 문구 키 가림은 `bizone._mask`(core.mask 는 키 인자가 필요 — 예전엔 빠져 API 오류 때 TypeError 났음)
 - xlsx 쓰기·읽기 모두 표준 라이브러리(zipfile·ElementTree) — `write_xlsx`(여러 시트), `read_xlsx`(공유문자열·숫자·인라인)
 - 웹: 관리자 **⚙ 자동화**(POST `api/automate`, 상태 기록 안 함 = 미리 돌려보기) / **📁 자동화 결과**
   (GET `api/automate/files`, `api/automate/file?c=회원코드&f=파일[&b=1]`, `c=&f=members.xlsx`). bizone 폴더는 blog wsgi.py 에서 **웹 차단**
