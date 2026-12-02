@@ -695,10 +695,13 @@ class TestCancelAdmin(SignupBase):
     def test_admin_page_hidden(self):
         a = self.admin()
         u = self.user(a)
-        for c in (Client(), u):                                               # 비로그인·일반 사용자 → 없는 주소처럼
-            r = c.get("/nara/admin")
-            self.assertEqual(r["status"], 404)
-            self.assertNotIn(b"Bizone", r["body"])
+        r = Client().get("/nara/admin")                                       # 비로그인 → 로그인 화면으로 (돌아올 곳 admin)
+        self.assertEqual(r["status"], 302)
+        self.assertEqual(dict(r["headers"])["Location"], "/nara/login?next=admin")
+        self.assertNotIn(b"Bizone", r["body"])
+        r = u.get("/nara/admin")                                              # 일반 사용자 → 없는 주소처럼
+        self.assertEqual(r["status"], 404)
+        self.assertNotIn(b"Bizone", r["body"])
         self.assertEqual(u.get("/nara/api/admin/members")["status"], 403)
         self.assertEqual(Client().get("/nara/api/admin/members")["status"], 401)
         r = a.get("/nara/admin")
@@ -869,6 +872,63 @@ class TestTelegram(SignupBase):
         self.assertIn("가나정보 (000001) · 123-45-67891", text)
         self.assertNotIn("접수 ", text.split("\n")[-1].replace("승인해 주세요", ""))
         self.assertEqual(nara_app.bizone.cancel_rows(self.dir), [])
+
+    def otp_from(self, fake):
+        import re as _re
+        text = [c for c in fake.calls if c["method"] == "sendMessage"][-1]["params"]["text"]
+        self.assertIn("인증번호", text)
+        return _re.search(r"\b(\d{6})\b", text).group(1)
+
+    def test_admin_login_needs_telegram_otp_from_outside(self):
+        a = self.admin()                                                       # admin / admin1234 (내부망에서 설정)
+        self.user(a)                                                           # kim / kimpass123 (일반)
+        cred = {"username": "admin", "password": "admin1234"}
+        out = Client("1.2.3.50")
+        r = out.post("/nara/api/login", cred)                                 # 텔레그램 연결 전 → 비밀번호만
+        self.assertTrue(r["json"]["ok"])
+        self.connect(a)
+        out = Client("1.2.3.50")
+        fake = self.fake()
+        with mock.patch.object(nara_app.telegram, "_call", fake):
+            r = out.post("/nara/api/login", cred)
+        self.assertEqual((r["json"]["ok"], r["json"].get("otp")), (False, True))
+        self.assertNotIn("NARASID", out.cookies)                               # 아직 로그인 아님
+        code = self.otp_from(fake)
+        self.assertIn("1.2.3.50", [c for c in fake.calls if c["method"] == "sendMessage"][-1]["params"]["text"])
+        wrong = "%06d" % ((int(code) + 1) % 10 ** 6)
+        r = out.post("/nara/api/login", dict(cred, otp=wrong))
+        self.assertEqual(r["status"], 401)
+        self.assertTrue(r["json"].get("otp"))
+        r = out.post("/nara/api/login", dict(cred, otp=code))
+        self.assertTrue(r["json"]["ok"], r["json"])
+        self.assertIn("NARASID", out.cookies)
+        self.assertEqual(out.get("/nara/admin")["status"], 200)
+        self.assertEqual(out.post("/nara/api/login", dict(cred, otp=code))["status"], 401)   # 같은 번호 재사용 불가
+        # 비밀번호가 틀리면 인증번호를 보내지 않음
+        fake2 = self.fake()
+        with mock.patch.object(nara_app.telegram, "_call", fake2):
+            self.assertEqual(Client("1.2.3.51").post("/nara/api/login", dict(cred, password="nope1234"))["status"], 401)
+        self.assertEqual([c for c in fake2.calls if c["method"] == "sendMessage"], [])
+        # 내부망·일반 사용자는 인증번호 없이
+        self.assertTrue(Client("192.168.0.9").post("/nara/api/login", cred)["json"]["ok"])
+        self.assertTrue(Client("1.2.3.52").post("/nara/api/login", {"username": "kim", "password": "kimpass123"})["json"]["ok"])
+
+    def test_otp_tries_and_send_failure(self):
+        a = self.admin()
+        self.connect(a)
+        cred = {"username": "admin", "password": "admin1234"}
+        fake = self.fake()
+        with mock.patch.object(nara_app.telegram, "_call", fake):
+            Client("1.2.3.60").post("/nara/api/login", cred)
+        code = self.otp_from(fake)
+        for i in range(5):                                                      # 5번 틀리면 그 번호는 폐기
+            c = Client("1.2.3.%d" % (61 + i))
+            c.post("/nara/api/login", dict(cred, otp="%06d" % ((int(code) + 1 + i) % 10 ** 6)))
+        self.assertEqual(Client("1.2.3.70").post("/nara/api/login", dict(cred, otp=code))["status"], 401)
+        with mock.patch.object(nara_app.telegram, "_call", self.fake(fail_send=True)):
+            r = Client("1.2.3.71").post("/nara/api/login", cred)
+        self.assertEqual(r["status"], 503)
+        self.assertIn("보내지 못했습니다", r["json"]["error"])
 
     def test_signup_ok_when_telegram_fails(self):
         a = self.admin()

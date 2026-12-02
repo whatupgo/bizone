@@ -200,6 +200,49 @@ def note_fail(ip):
         jwrite(FAILS, f)
 
 
+# ----------------------------------------------------------------------- 관리자 2단계 로그인 (텔레그램 인증번호)
+OTPS = os.path.join(DATA, "otp.json")
+OTP_SEC, OTP_TRIES = 300, 5
+
+
+def need_otp(r, rec):
+    """관리자 계정 + 텔레그램 연결됨 + 바깥(내부망 아님) 접속이면 인증번호 필요.
+    내부망(집 공유기)은 텔레그램이 안 될 때 잠기지 않도록 비밀번호만"""
+    return bool(rec.get("admin")) and telegram.load().get("chat_id") and not is_private(r.ip)
+
+
+def send_otp(name, ip):
+    """6자리 인증번호 발급 → 텔레그램. 오류 문구 또는 ''"""
+    code = "%06d" % secrets.randbelow(10 ** 6)
+    with locked():
+        o = {k: v for k, v in jread(OTPS, {}).items() if v.get("exp", 0) > time.time()}
+        o[name] = {"hash": hashlib.sha256(("%s:%s" % (name, code)).encode()).hexdigest(), "exp": time.time() + OTP_SEC, "tries": 0}
+        jwrite(OTPS, o)
+    try:
+        telegram.send("[Bizone] 관리자 로그인 인증번호 🔐\n\n%s\n\n5분 안에 입력하세요. (아이디 %s · 접속 IP %s)\n본인이 아니면 비밀번호를 바꾸세요."
+                      % (code, name, ip))
+    except telegram.TelegramError as e:
+        return "인증번호를 텔레그램으로 보내지 못했습니다: %s" % e
+    return ""
+
+
+def check_otp(name, code):
+    with locked():
+        o = jread(OTPS, {})
+        rec = o.get(name)
+        if not rec or rec.get("exp", 0) < time.time() or rec.get("tries", 0) >= OTP_TRIES:
+            o.pop(name, None)
+            jwrite(OTPS, o)
+            return False
+        ok = hmac.compare_digest(rec["hash"], hashlib.sha256(("%s:%s" % (name, code)).encode()).hexdigest())
+        if ok:
+            o.pop(name, None)
+        else:
+            rec["tries"] = rec.get("tries", 0) + 1
+        jwrite(OTPS, o)
+        return ok
+
+
 def is_private(ip):
     try:
         a = ipaddress.ip_address(ip)
@@ -649,10 +692,13 @@ def _route(r, sr):
         return [b""]
     if r.method == "GET" and p in STATIC:
         return page(sr, STATIC[p])
-    if p in ("admin", "admin/"):                    # 관리자 페이지: 관리자 로그인 + 허용 IP 가 아니면 없는 주소처럼 404
+    if p in ("admin", "admin/"):                    # 관리자 페이지
         me = session_user(r.cookies.get(COOKIE, ""))
-        if r.method != "GET" or not me or not me["admin"] or not admin_ip_ok(r.ip):
+        if r.method != "GET" or not admin_ip_ok(r.ip) or (me and not me["admin"]):
             return fail(sr, "없는 주소입니다.", "404 Not Found")
+        if not me:                                 # 로그인 안 됨(텔레그램 버튼 등) → 로그인 화면 → 로그인하면 돌아옴
+            sr("302 Found", [("Location", r.prefix + "login?next=admin"), ("Content-Length", "0")] + SEC)
+            return [b""]
         return page(sr, "admin.html", [("X-Robots-Tag", "noindex, nofollow")])
     if p == "healthz":
         return reply(sr, {"ok": True, "python": sys.version.split()[0], "writable": os.access(DATA, os.W_OK),
@@ -697,6 +743,18 @@ def _route(r, sr):
             note_fail(r.ip)
             time.sleep(0.7)
             return fail(sr, "아이디 또는 비밀번호가 틀렸습니다.", "401 Unauthorized")
+        if need_otp(r, rec):                       # 2단계: 텔레그램 인증번호
+            code = re.sub(r"\D", "", r.s("otp"))
+            if not code:
+                err = send_otp(r.s("username"), r.ip)
+                if err:
+                    return fail(sr, err, "503 Service Unavailable")
+                return reply(sr, {"ok": False, "otp": True, "message": "텔레그램으로 보낸 6자리 인증번호를 입력하세요. (5분 안에)"})
+            if not check_otp(r.s("username"), code):
+                note_fail(r.ip)
+                time.sleep(0.7)
+                return fail(sr, "인증번호가 틀렸거나 만료됐습니다. 다시 받으려면 '인증번호 다시 받기'를 누르세요.",
+                            "401 Unauthorized", otp=True)
         return reply(sr, {"ok": True}, extra=[("Set-Cookie", r.cookie(new_session(r.s("username")), SESSION_SEC))])
 
     # ---------- 로그인 필요

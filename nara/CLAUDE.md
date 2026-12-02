@@ -123,8 +123,13 @@ python dev\seed.py --reset   # dev/data 초기화
 - **해지신청** `api/signup` 과 같은 CORS 규칙의 `api/cancel` {bizno, phone}: 회원목록에 사업자번호+연락처가 함께 맞을 때만
   `bizone/cancels.xlsx`(`CANCEL_COLS`: 접수번호|해지신청일시|회원코드|사업명|사업자번호|이름|연락처|이메일|상태|해지일자|처리자|메모)에
   상태 '대기'로 추가. 불일치 404, 이미 대기·이미 해지면 state 로 알려 줌. 신청과 같은 IP 제한(`rate_ok`)
-- **관리자 페이지** `/nara/admin` (`admin.html`, STATIC 아님): 관리자 세션 + `data/admin_ips.txt`(있을 때만, IP/대역 한 줄씩)
-  아니면 **404 '없는 주소입니다'** (존재 자체를 숨김), `X-Robots-Tag: noindex`. 공개 홈페이지엔 링크 없음, 조회기 관리자 버튼 **👥 회원 관리**
+- **관리자 페이지** `/nara/admin` (`admin.html`, STATIC 아님): 비로그인 → **302 `login?next=admin`** (2026-12-02 텔레그램 버튼에서
+  열 수 있게 바꿈, 그 전엔 404로 숨김), 일반 사용자·`data/admin_ips.txt`(있을 때만) 밖 → 404, `X-Robots-Tag: noindex`.
+  login.html 은 `next=admin` 만 허용(열린 리다이렉트 방지), 열자마자 `api/me` 로 이미 로그인됐으면 이동
+  (다른 앱에서 연 첫 이동엔 SameSite=Strict 쿠키가 안 붙기 때문). 조회기 관리자 버튼 **👥 회원 관리**
+- **관리자 2단계 로그인**: 관리자 계정 + 텔레그램 연결됨 + 바깥 IP(`is_private` 아님)면 비밀번호 맞힌 뒤 텔레그램으로 6자리 인증번호
+  (`data/otp.json` 에 sha256, 5분, 5번 틀리면 폐기, 1회용). 응답 `{otp:true}` → login.html 이 인증번호 칸. 내부망은 비밀번호만
+  (텔레그램 장애 때 잠김 방지). 전송 실패 503. 주의: 테스트 IP 203.0.113.x 는 파이썬이 사설로 봄 → 공인 IP(1.2.3.x)로 시험
   API `api/admin/*`(관리자 구역): `GET members`(load_members 로 코드 발급 후 줄 + _error/_active), `POST members/save {code, fields}`
   (code '' = 추가, `check_member` 로 조건 검증), `POST members/delete {code}`, `GET cancels`, `POST cancels/approve|reject {no, memo}`
   — 승인: cancels 상태 승인·해지일자·처리자, members 해당 사업자번호 줄 해지여부 Y·해지일자·사용 N

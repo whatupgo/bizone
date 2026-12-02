@@ -19,6 +19,10 @@
   .err{color:#c0322b;font-size:13px;min-height:20px;margin-top:10px;white-space:pre-wrap}
   .setup{background:#fff8e6;border:1px solid #f3d28b;border-radius:8px;padding:10px 12px;font-size:13px;color:#6b4b00;margin-bottom:6px}
   [hidden]{display:none!important}
+  .otpnote{background:#eef4ff;border:1px solid #c9dafa;border-radius:8px;padding:10px 12px;font-size:13px;color:#1b3a73;margin-top:4px}
+  input.otp{font-size:24px;letter-spacing:10px;text-align:center;font-weight:700}
+  .link{display:inline-block;margin-top:8px;font-size:13px;color:#1f5fbf}
+  .ok{color:#1a7f4b}
 </style>
 </head>
 <body>
@@ -26,19 +30,35 @@
   <h1>나라장터 OpenAPI 조회기</h1>
   <p class="sub" id="sub">등록된 사용자만 이용할 수 있습니다.</p>
   <div class="setup" id="setupNote" hidden>처음 설치되었습니다. 사용할 <b>관리자 아이디와 비밀번호</b>를 정해 주세요. (8자 이상, 문자+숫자)</div>
-  <label for="u">아이디</label><input id="u" autocomplete="username" required autofocus>
-  <label for="p">비밀번호</label><input id="p" type="password" autocomplete="current-password" required>
-  <div id="p2wrap" hidden><label for="p2">비밀번호 확인</label><input id="p2" type="password" autocomplete="new-password"></div>
+  <div id="cred">
+    <label for="u">아이디</label><input id="u" autocomplete="username" required autofocus>
+    <label for="p">비밀번호</label><input id="p" type="password" autocomplete="current-password" required>
+    <div id="p2wrap" hidden><label for="p2">비밀번호 확인</label><input id="p2" type="password" autocomplete="new-password"></div>
+  </div>
+  <div id="otpwrap" hidden>
+    <div class="otpnote">🔐 <b>2단계 인증</b> — 관리자 텔레그램으로 보낸 6자리 인증번호를 입력하세요.</div>
+    <label for="o">인증번호</label>
+    <input id="o" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="\d{6}" placeholder="000000" class="otp">
+    <a href="#" id="resend" class="link">인증번호 다시 받기</a>
+  </div>
   <button id="b">로그인</button>
   <div class="err" id="e"></div>
 </form>
 <script>
 const $ = id => document.getElementById(id);
-let SETUP = false;
+let SETUP = false, OTP = false;
 const post = (a, obj) => fetch("api/" + a, {method:"POST", credentials:"same-origin",
   headers:{"Content-Type":"application/json","X-Requested-With":"nara"}, body: JSON.stringify(obj)});
+// 로그인 뒤 갈 곳 — 정해진 곳만 (다른 사이트로 보내는 악용 방지)
+const NEXT = new URLSearchParams(location.search).get("next") === "admin" ? "admin" : "./";
+if (NEXT === "admin") { document.querySelector("h1").textContent = "Bizone 관리자 로그인"; $("sub").textContent = "관리자 계정으로 로그인하세요."; }
 
 (async () => {
+  try {
+    // 이미 로그인돼 있으면 바로 이동 (텔레그램 등 다른 앱에서 열면 첫 화면엔 로그인 쿠키가 안 붙음)
+    const me = await fetch("api/me", {credentials:"same-origin"});
+    if (me.ok) { const j = await me.json(); if (j.user && (NEXT !== "admin" || j.admin)) { location.replace(NEXT); return; } }
+  } catch (x) {}
   try {
     const r = await fetch("api/setup-status");
     if (!(r.headers.get("content-type") || "").includes("json")) throw 0;
@@ -61,15 +81,28 @@ $("f").onsubmit = async ev => {
   const b = $("b"), e = $("e");
   e.textContent = "";
   if (SETUP && $("p").value !== $("p2").value) { e.textContent = "비밀번호가 서로 다릅니다."; return; }
-  b.disabled = true;
+  if (OTP && !/^\d{6}$/.test($("o").value.trim())) { e.textContent = "인증번호 6자리를 입력하세요."; $("o").focus(); return; }
+  await send(OTP ? $("o").value.trim() : "");
+};
+async function send(otp){
+  const b = $("b"), e = $("e");
+  e.className = "err"; e.textContent = ""; b.disabled = true;
   try {
-    const r = await post(SETUP ? "setup" : "login", {username: $("u").value.trim(), password: $("p").value});
+    const body = {username: $("u").value.trim(), password: $("p").value};
+    if (otp) body.otp = otp;
+    const r = await post(SETUP ? "setup" : "login", body);
     const j = await r.json();
-    if (j.ok) { location.href = "./"; return; }
-    e.textContent = j.error || "로그인 실패";
+    if (j.ok) { location.href = NEXT; return; }
+    if (j.otp) {                                   // 2단계 화면으로
+      OTP = true; $("cred").hidden = true; $("otpwrap").hidden = false; b.textContent = "확인";
+      if (j.message) { e.className = "err ok"; e.textContent = j.message; }
+      if (j.error) e.textContent = j.error;
+      $("o").value = ""; $("o").focus();
+    } else e.textContent = j.error || "로그인 실패";
   } catch (x) { e.textContent = "서버에 연결할 수 없습니다."; }
   b.disabled = false;
-};
+}
+$("resend").onclick = ev => { ev.preventDefault(); send(""); };
 </script>
 </body>
 </html>
