@@ -193,6 +193,17 @@ python dev\seed.py --reset   # dev/data 초기화
   `POST app/fcm {token, enabled}`(푸시용 FCM 토큰 저장 — 발송은 아직 없음), `POST app/logout`
 - 데이터: `data/app_codes.json`, `app_devices.json`, `app_rate.json`, `app_index/YYYYMMDD.json`(원본 bids/prespec 에서 필요한 칸만 뽑은 사본, 원본 mtime 바뀌면 다시 만듦)
 - **Play 심사용 계정**: `data/app_review.json` {bizno, phone, code} 가 있으면 그 번호는 메일 없이 고정 인증번호로 로그인
+
+## 앱 푸시 (`fcm.py`, 2026-12-02) — FCM HTTP v1
+- 관리자 **📱 앱 푸시** 탭에 Firebase **서비스 계정 키**(JSON) 저장 → `data/fcm.json`(600). 개인키는 status·오류에 안 나감
+- 액세스 토큰: 서비스 계정 개인키로 JWT **RS256 직접 서명**(PEM PKCS#8/#1 을 DER 파싱, CRT pow, 서명 후 공개키로 자체 검증)
+  → token_uri 교환, `data/fcm_token.json` 1시간 캐시. 2026-12-02 서명 결과가 .NET RSA SignData 와 바이트 단위로 같음을 확인
+- 발송: `bizone.main`(예약 실행, `--no-state` 아니고 수집 성공 시) → `app_api.push_daily(nara_app)`:
+  FCM 토큰 있고 앱에서 알림 켠 기기 + 사용 중 + 무료 기간 안 끝난 회원 → 오늘 수집분(`notices(rec, 1)` 중 받은 날=오늘) 있으면
+  "오늘 맞춤 공고 N건 / 첫 공고명 외 N-1건". 같은 날 한 번(`data/app_push.json`), 만료 토큰(404·UNREGISTERED)은 fcm 칸 비움.
+  결과는 automate.log 의 `push`. 오류 3번이면 그날 중단
+- API `api/admin/fcm`(GET 상태+기기 수), `fcm/save {key}`, `fcm/clear`, `fcm/test {code}`(회원 기기로 시험 푸시)
+- 알림 채널 id `notices` (앱과 같게). 테스트는 실행 때 RSA 키를 만들어 씀(저장소에 개인키 없음)
 - 테스트 `dev/tests/test_app.py` (메일은 가짜)
 
 ## 알려진 사항 / 개선 후보

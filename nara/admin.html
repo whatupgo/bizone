@@ -123,6 +123,7 @@ dialog::backdrop{background:rgba(20,15,61,.5)}
     <button class="tab" role="tab" aria-selected="false" data-tab="notify">🔔 텔레그램 알림 <span class="badge" id="notifyBadge" hidden>!</span></button>
     <button class="tab" role="tab" aria-selected="false" data-tab="mail">✉️ 메일 발송 <span class="badge" id="mailBadge" hidden>!</span></button>
     <button class="tab" role="tab" aria-selected="false" data-tab="sms">💬 문자 발송</button>
+    <button class="tab" role="tab" aria-selected="false" data-tab="push">📱 앱 푸시 <span class="badge" id="pushBadge" hidden>!</span></button>
   </div>
 
   <section id="pMembers">
@@ -289,6 +290,44 @@ dialog::backdrop{background:rgba(20,15,61,.5)}
         </ol>
         <p class="hint">Secret 은 서버 비공개 폴더(data/sms.json)에만 저장되고 이 화면에 다시 나오지 않습니다.
           요금제 전환을 권하는 문자는 광고성 정보로 볼 수 있어, 본문 앞에 <b>(광고)</b>, 끝에 <b>무료 수신거부 번호</b>를 넣는 것이 안전합니다.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="pPush" hidden>
+    <div class="kgrid">
+      <div class="kcard">
+        <h3>📱 안드로이드 앱 푸시 (Firebase)</h3>
+        <div id="fState" class="kstate">불러오는 중…</div>
+        <h3 style="margin-top:22px">서비스 계정 키 저장</h3>
+        <form id="fForm" class="kform" autocomplete="off">
+          <label>키 파일(.json) 고르기 <span class="hint">또는 내용을 아래에 붙여넣기</span></label>
+          <input type="file" id="fFile" accept=".json,application/json">
+          <textarea id="fKey" rows="5" spellcheck="false" placeholder='{"type": "service_account", "project_id": "...", ...}' style="font-family:monospace;font-size:12px"></textarea>
+          <button class="btn primary" type="submit">저장</button>
+          <button class="btn danger" type="button" id="fClear">키 지우기</button>
+          <span class="msg" id="fMsg"></span>
+        </form>
+        <h3 style="margin-top:22px">시험 푸시</h3>
+        <form id="fTestForm" class="kform" autocomplete="off">
+          <label>회원코드 <span class="hint">(그 회원이 앱에 로그인하고 알림을 허용한 기기로)</span></label>
+          <input id="fCode" placeholder="예) 000001" spellcheck="false">
+          <button class="btn" type="submit" id="fTestBtn">시험 푸시 보내기</button>
+        </form>
+      </div>
+      <div class="kcard guide">
+        <h3>무엇을 하나요</h3>
+        <p>매일 저녁 예약 수집이 끝나면, 그날 맞춤 공고가 있는 회원의 앱으로 <b>"오늘 맞춤 공고 N건"</b> 알림을 보냅니다.
+          앱에서 알림을 끈 기기·무료 기간이 끝난 회원에게는 보내지 않습니다.</p>
+        <h3>서비스 계정 키 받기</h3>
+        <ol>
+          <li><a href="https://console.firebase.google.com/" target="_blank" rel="noopener">Firebase 콘솔</a>에서 Bizone 프로젝트 열기</li>
+          <li>왼쪽 위 ⚙ → <b>프로젝트 설정</b> → <b>서비스 계정</b> 탭</li>
+          <li><b>새 비공개 키 생성</b> → 내려받은 .json 파일을 왼쪽에서 골라 저장</li>
+          <li>앱에 로그인한 회원코드로 <b>시험 푸시 보내기</b></li>
+        </ol>
+        <p class="hint">키는 서버 비공개 폴더(data/fcm.json)에만 저장되고 이 화면에 다시 나오지 않습니다. 내려받은 키 파일은 저장 후 PC에서 지워도 됩니다.
+          앱에 넣는 <code>google-services.json</code> 과는 다른 파일입니다.</p>
       </div>
     </div>
   </section>
@@ -602,6 +641,41 @@ async function sendSms(list){
 $("#smsBtn").onclick = async () => { if (CUR && await sendSms([CUR])) $("#dlg").close(); };
 $("#smsAllBtn").onclick = () => { const list = MEMBERS.filter(m => state(m)[0] === "expired"); if (list.length) sendSms(list); };
 
+/* ---------- 앱 푸시 ---------- */
+async function loadPush(){
+  const s = await get("api/admin/fcm");
+  if (!s.ok) { $("#fState").textContent = s.error || "불러오지 못했습니다"; return; }
+  const d = s.lastDaily || {};
+  $("#fState").innerHTML = (s.configured
+      ? `<span class="big" style="color:var(--mint)">● 설정됨</span><br>프로젝트 ${esc(s.projectId)} · 저장 ${esc(s.savedAt)}`
+      : `<span class="big" style="color:var(--muted)">○ 설정 안 됨</span><br>아래에 Firebase 서비스 계정 키를 저장하세요.`) +
+    `<br>앱 로그인 기기 ${s.devices}대 (회원 ${s.members}명) · 푸시 받는 기기 ${s.pushOn}대` +
+    (d.day ? `<br>마지막 매일 알림: ${esc(d.day)} — ${d.sent}대 발송` + (d.gone ? `, 만료 ${d.gone}` : "") : "") +
+    (s.lastSent ? `<br>마지막 발송: ${esc(s.lastSent)}` : "") + (s.lastError ? `<br><span class="msg err">⚠ ${esc(s.lastError)}</span>` : "");
+  $("#fTestBtn").disabled = !s.configured;
+  $("#pushBadge").hidden = !s.lastError;
+}
+$("#fFile").onchange = async () => { const f = $("#fFile").files[0]; if (f) $("#fKey").value = await f.text(); };
+$("#fForm").onsubmit = async e => {
+  e.preventDefault();
+  $("#fMsg").textContent = "확인 중…"; $("#fMsg").className = "msg";
+  const r = await post("api/admin/fcm/save", {key: $("#fKey").value.trim()});
+  $("#fMsg").textContent = r.ok ? `저장했어요 (프로젝트 ${r.projectId}). 시험 푸시로 확인하세요.` : r.error; $("#fMsg").className = "msg" + (r.ok ? "" : " err");
+  if (r.ok) { $("#fKey").value = ""; $("#fFile").value = ""; loadPush(); }
+};
+$("#fClear").onclick = async () => {
+  if (!confirm("저장된 Firebase 서비스 계정 키를 지울까요? 앱 푸시가 멈춥니다.")) return;
+  await post("api/admin/fcm/clear"); toast("키를 지웠습니다"); loadPush();
+};
+$("#fTestForm").onsubmit = async e => {
+  e.preventDefault();
+  $("#fTestBtn").disabled = true; $("#fTestBtn").textContent = "보내는 중…";
+  try {
+    const r = await post("api/admin/fcm/test", {code: $("#fCode").value.trim()});
+    if (!r.ok) alert(r.error); else toast(`기기 ${r.sent}대로 시험 푸시를 보냈어요`);
+  } finally { $("#fTestBtn").textContent = "시험 푸시 보내기"; loadPush(); }
+};
+
 /* ---------- 공통 ---------- */
 function stats(){
   $("#sAll").textContent = MEMBERS.length;
@@ -616,6 +690,8 @@ document.querySelectorAll(".tab").forEach(t => t.onclick = () => {
   $("#pMembers").hidden = t.dataset.tab !== "members"; $("#pCancels").hidden = t.dataset.tab !== "cancels";
   $("#pReports").hidden = t.dataset.tab !== "reports"; $("#pNotify").hidden = t.dataset.tab !== "notify";
   $("#pMail").hidden = t.dataset.tab !== "mail"; $("#pSms").hidden = t.dataset.tab !== "sms";
+  $("#pPush").hidden = t.dataset.tab !== "push";
+  if (t.dataset.tab === "push") loadPush();
   if (t.dataset.tab === "sms") loadSms();
   if (t.dataset.tab === "reports") loadReports();
   if (t.dataset.tab === "notify") loadTelegram();

@@ -34,6 +34,7 @@ import telegram  # noqa: E402
 import mail  # noqa: E402
 import sms  # noqa: E402
 import app_api  # noqa: E402
+import fcm  # noqa: E402
 
 
 def alert(text, link=None):
@@ -516,6 +517,8 @@ def admin_api(r, a, me):
         return "200 OK", dict(mail.status(), ok=True)
     if a == "sms" and r.method == "GET":           # 문자 발송(솔라피) 설정 상태 — Secret 은 안 내려감
         return "200 OK", dict(sms.status(), ok=True)
+    if a == "fcm" and r.method == "GET":           # 앱 푸시(Firebase) 설정 상태 + 등록 기기 수 — 개인키는 안 내려감
+        return "200 OK", dict(fcm.status(), ok=True, **app_api.push_stats(sys.modules[__name__]))
     if a == "cancels" and r.method == "GET":
         rows = bizone.cancel_rows()
         rows.sort(key=lambda c: (c.get("status") != "대기", -(int(c["no"]) if str(c.get("no", "")).isdigit() else 0)))
@@ -547,6 +550,25 @@ def admin_api(r, a, me):
             return "200 OK", {"ok": True}
         except telegram.TelegramError as e:
             return "400 Bad Request", {"ok": False, "error": str(e)}
+    if a == "fcm/save":                            # Firebase 서비스 계정 키(JSON 문자열) 저장
+        with locked():
+            err = fcm.set_config(str(r.body.get("key") or "") if isinstance(r.body, dict) else "")
+        if err:
+            return "400 Bad Request", {"ok": False, "error": err}
+        return "200 OK", dict(fcm.status(), ok=True)
+    if a == "fcm/clear":
+        with locked():
+            fcm.clear()
+        return "200 OK", {"ok": True}
+    if a == "fcm/test":                            # 회원코드의 앱 기기로 시험 푸시
+        try:
+            fcm.access_token()
+        except fcm.FcmError as e:
+            return "400 Bad Request", {"ok": False, "error": str(e)}
+        sent, err = app_api.push_test(sys.modules[__name__], r.s("code"))
+        if err:
+            return "400 Bad Request", {"ok": False, "error": err, "sent": sent}
+        return "200 OK", {"ok": True, "sent": sent}
     if a == "mail/save":
         with locked():
             err = mail.set_config(r.body if isinstance(r.body, dict) else {})

@@ -358,6 +358,110 @@ def route(na, r, a):
     return "404 Not Found", {"ok": False, "error": "없는 기능입니다."}
 
 
+# ======================================================================= 푸시 (fcm.py)
+def _push_targets(na, code=None):
+    """[(토큰 해시, 기기 기록, 회원 줄)] — FCM 토큰 있고 알림 켠 기기, 사용 중인 회원만"""
+    out, members = [], {}
+    for th, dev in na.jread(_p("app_devices.json"), {}).items():
+        if not dev.get("fcm") or dev.get("push") is False or (code and dev.get("code") != code):
+            continue
+        if dev["bizno"] not in members:
+            members[dev["bizno"]] = find_member(dev["bizno"])
+        rec = members[dev["bizno"]]
+        if rec and not member_state(rec):
+            out.append((th, dev, rec))
+    return out
+
+
+def _drop_tokens(na, ths):
+    """앱 삭제·토큰 만료된 기기의 FCM 토큰 지움 (로그인은 유지)"""
+    if not ths:
+        return
+    with na.locked():
+        devs = na.jread(_p("app_devices.json"), {})
+        for th in ths:
+            if th in devs:
+                devs[th]["fcm"] = ""
+        na.jwrite(_p("app_devices.json"), devs)
+
+
+def push_daily(na, today=None):
+    """예약 수집 뒤: 오늘 수집분 중 회원 조건에 맞는 공고가 있으면 회원 기기로 '오늘 맞춤 공고 N건'. 같은 날 두 번 안 보냄"""
+    import fcm
+    today = today or datetime.date.today()
+    day = today.strftime("%Y%m%d")
+    res = {"day": day, "devices": 0, "sent": 0, "gone": 0, "errors": [], "skipped": 0}
+    if not fcm.configured():
+        res["error"] = "앱 푸시 미설정"
+        return res
+    state = na.jread(_p("app_push.json"), {})
+    state = {k: v for k, v in state.items() if v >= (today - datetime.timedelta(days=7)).strftime("%Y%m%d")}
+    gone, cache = [], {}
+    for th, dev, rec in _push_targets(na):
+        res["devices"] += 1
+        if state.get(th) == day:
+            res["skipped"] += 1
+            continue
+        m = bizone._member(rec, 0)
+        if bizone.free_expired(m, today):                # 무료 기간 끝난 회원은 메일처럼 푸시도 멈춤
+            res["skipped"] += 1
+            continue
+        if rec.get("code") not in cache:
+            items, _ = notices(rec, 1, today)
+            cache[rec.get("code")] = [x for x in items if x["received"][:10] == today.isoformat()]
+        items = cache[rec.get("code")]
+        if not items:
+            continue
+        title = "오늘 맞춤 공고 %d건" % len(items)
+        body = items[0]["title"] + (" 외 %d건" % (len(items) - 1) if len(items) > 1 else "")
+        try:
+            r = fcm.send(dev["fcm"], title, body, {"type": "daily", "day": day, "count": len(items)})
+        except fcm.FcmError as e:
+            res["errors"].append(str(e)[:120])
+            if len(res["errors"]) >= 3:                  # 설정 문제면 계속 해도 다 실패 → 멈춤
+                break
+            continue
+        if r == "gone":
+            gone.append(th)
+            res["gone"] += 1
+        else:
+            res["sent"] += 1
+            state[th] = day
+    _drop_tokens(na, gone)
+    with na.locked():
+        na.jwrite(_p("app_push.json"), state)
+    fcm._note(last_daily={k: res[k] for k in ("day", "devices", "sent", "gone", "skipped")})
+    return res
+
+
+def push_test(na, code):
+    """관리자 '시험 푸시': 회원코드의 기기들로. (보낸 수, 오류 문구)"""
+    import fcm
+    targets = _push_targets(na, code)
+    if not targets:
+        return 0, "이 회원은 알림을 받을 수 있는 앱 기기가 없습니다. (앱 로그인 + 알림 허용 필요)"
+    sent, gone = 0, []
+    for th, dev, rec in targets:
+        try:
+            r = fcm.send(dev["fcm"], "Bizone 시험 알림", "%s님, 앱 푸시가 잘 연결됐어요." % (rec.get("name") or "회원"),
+                         {"type": "test"})
+        except fcm.FcmError as e:
+            return sent, str(e)
+        if r == "gone":
+            gone.append(th)
+        else:
+            sent += 1
+    _drop_tokens(na, gone)
+    return sent, "" if sent else "기기 토큰이 만료됐습니다. 앱을 한 번 열면 다시 등록됩니다."
+
+
+def push_stats(na):
+    devs = na.jread(_p("app_devices.json"), {}).values()
+    return {"devices": len(devs), "withToken": sum(1 for d in devs if d.get("fcm")),
+            "pushOn": sum(1 for d in devs if d.get("fcm") and d.get("push") is not False),
+            "members": len({d.get("code") for d in devs})}
+
+
 def devices_for(code):
     """관리자용: 회원코드의 등록 기기 수"""
     return sum(1 for v in bizone._jread(_p("app_devices.json"), {}).values() if v.get("code") == code)

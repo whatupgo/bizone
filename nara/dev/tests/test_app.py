@@ -297,5 +297,176 @@ class TestMailConfig(SignupBase):
         self.assertEqual(mail.mask_email("nope"), "")
 
 
+# ----------------------------------------------------------------------- 앱 푸시 (fcm.py)
+fcm = nara_app.fcm
+_KEY = {}
+
+
+def _prime(bits):
+    import secrets as s
+    small = [p for p in range(3, 2000, 2) if all(p % q for q in range(3, int(p ** 0.5) + 1, 2))]
+    while True:
+        n = s.randbits(bits) | (1 << (bits - 1)) | 1
+        if any(n % p == 0 for p in small):
+            continue
+        d, r = n - 1, 0
+        while d % 2 == 0:
+            d, r = d // 2, r + 1
+        for _ in range(20):
+            x = pow(s.randbelow(n - 3) + 2, d, n)
+            if x in (1, n - 1):
+                continue
+            for _ in range(r - 1):
+                x = pow(x, 2, n)
+                if x == n - 1:
+                    break
+            else:
+                break
+        else:
+            return n
+
+
+def test_key():
+    """시험용 RSA 2048 키를 실행 때 만들어 PEM(PKCS#8·PKCS#1)으로 — 저장소에 개인키를 두지 않으려고"""
+    if not _KEY:
+        import base64
+        e = 65537
+        while True:
+            p, q = _prime(1024), _prime(1024)
+            phi = (p - 1) * (q - 1)
+            if p != q and phi % e and (p * q).bit_length() == 2048:
+                break
+        n, d = p * q, pow(e, -1, phi)
+
+        def ln(b):
+            return bytes([len(b)]) if len(b) < 128 else bytes([0x80 | 2]) + len(b).to_bytes(2, "big")
+
+        def tlv(tag, b):
+            return bytes([tag]) + ln(b) + b
+
+        def integer(v):
+            b = v.to_bytes((v.bit_length() + 8) // 8 or 1, "big")
+            return tlv(0x02, b)
+
+        pk1 = tlv(0x30, b"".join(integer(v) for v in (0, n, e, d, p, q, d % (p - 1), d % (q - 1), pow(q, -1, p))))
+        alg = tlv(0x30, tlv(0x06, bytes.fromhex("2a864886f70d010101")) + b"\x05\x00")
+        pk8 = tlv(0x30, integer(0) + alg + tlv(0x04, pk1))
+
+        def pem(der, label):
+            b = base64.b64encode(der).decode()
+            return "-----BEGIN %s-----\n%s\n-----END %s-----\n" % (label, "\n".join(b[i:i + 64] for i in range(0, len(b), 64)), label)
+
+        _KEY.update(n=n, e=e, pk8=pem(pk8, "PRIVATE KEY"), pk1=pem(pk1, "RSA PRIVATE KEY"))
+    return _KEY
+
+
+def service_account(**kw):
+    sa = {"type": "service_account", "project_id": "bizone-test", "private_key_id": "abc",
+          "private_key": test_key()["pk8"], "client_email": "push@bizone-test.iam.gserviceaccount.com",
+          "token_uri": "https://oauth2.googleapis.com/token"}
+    sa.update(kw)
+    return sa
+
+
+class TestFcmKey(unittest.TestCase):
+    def test_parse_and_sign(self):
+        import base64
+        import hashlib
+        k = test_key()
+        for pem in (k["pk8"], k["pk1"]):
+            key = fcm.parse_key(pem)
+            self.assertEqual((key["n"], key["e"]), (k["n"], k["e"]))
+        sig = fcm.rs256(fcm.parse_key(k["pk8"]), b"hello")
+        m = pow(int.from_bytes(sig, "big"), k["e"], k["n"]).to_bytes(256, "big")
+        self.assertTrue(m.startswith(b"\x00\x01\xff"))
+        self.assertTrue(m.endswith(hashlib.sha256(b"hello").digest()))
+        tok = fcm.jwt(service_account(), fcm.parse_key(k["pk8"]), now=1000)
+        head, claim, _ = tok.split(".")
+        c = json.loads(base64.urlsafe_b64decode(claim + "=="))
+        self.assertEqual((c["iat"], c["exp"], c["scope"]), (1000, 4600, fcm.SCOPE))
+        for bad in ("", "-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----"):
+            with self.assertRaises(fcm.FcmError):
+                fcm.parse_key(bad)
+
+
+class TestPush(AppBase):
+    def setUp(self):
+        super().setUp()
+        self.pushed = []
+        self.gone = set()
+
+        def fake_send(token, title, body, data=None):
+            if token in self.gone:
+                return "gone"
+            self.pushed.append({"token": token, "title": title, "body": body, "data": data})
+            return "ok"
+
+        self.ps = [mock.patch.object(fcm, "send", fake_send), mock.patch.object(fcm, "access_token", lambda force=False: "AT")]
+        for p in self.ps:
+            p.start()
+
+    def tearDown(self):
+        for p in self.ps:
+            p.stop()
+        super().tearDown()
+
+    def bids(self, day):
+        names = ["정보화 사업 하나", "정보화 사업 둘", "청소 용역"]
+        self.raw(day, bids=[{"_구분": "용역", "bidNtceNo": "R%d" % i, "bidNtceOrd": "000", "bidNtceNm": n,
+                             "bidClseDt": "2026-12-2%d 10:00:00" % i} for i, n in enumerate(names)])
+
+    def test_admin_config(self):
+        c = self.admin()
+        self.assertFalse(c.get("/nara/api/admin/fcm")["json"]["configured"])
+        self.assertEqual(c.post("/nara/api/admin/fcm/save", {"key": "{}"})["status"], 400)
+        self.assertIn("google-services", c.post("/nara/api/admin/fcm/save",
+                                                {"key": json.dumps({"project_info": {}})})["json"]["error"])
+        r = c.post("/nara/api/admin/fcm/save", {"key": json.dumps(service_account())})
+        self.assertTrue(r["json"]["ok"], r["json"])
+        s = c.get("/nara/api/admin/fcm")["json"]
+        self.assertEqual((s["configured"], s["projectId"]), (True, "bizone-test"))
+        self.assertNotIn("PRIVATE KEY", json.dumps(s))                         # 개인키는 안 내려감
+        self.assertEqual(Client().get("/nara/api/admin/fcm")["status"], 401)
+
+    def test_daily_and_test_push(self):
+        fcm.set_config(json.dumps(service_account()))
+        tok = self.login()
+        today = datetime.date.today()
+        day = today.strftime("%Y%m%d")
+        self.bids(day)
+        self.assertEqual(nara_app.app_api.push_daily(nara_app, today)["devices"], 0)   # FCM 토큰 등록 전
+        self.assertEqual(self.api("POST", "fcm", tok, {"token": "fcm_" + "a" * 40, "enabled": True})["status"], 200)
+        r = nara_app.app_api.push_daily(nara_app, today)
+        self.assertEqual((r["devices"], r["sent"]), (1, 1), r)
+        self.assertEqual(self.pushed[0]["title"], "오늘 맞춤 공고 2건")
+        self.assertEqual(self.pushed[0]["body"], "정보화 사업 하나 외 1건")
+        self.assertEqual(nara_app.app_api.push_daily(nara_app, today)["sent"], 0)      # 같은 날 두 번 안 보냄
+        # 관리자 시험 푸시
+        c = self.admin()
+        r = c.post("/nara/api/admin/fcm/test", {"code": "000001"})
+        self.assertEqual((r["status"], r["json"]["sent"]), (200, 1), r["json"])
+        self.assertEqual(c.post("/nara/api/admin/fcm/test", {"code": "999999"})["status"], 400)
+        # 앱에서 알림 끔 → 안 보냄
+        self.api("POST", "fcm", tok, {"token": "fcm_" + "a" * 40, "enabled": False})
+        self.assertEqual(nara_app.app_api.push_daily(nara_app, today + datetime.timedelta(days=1))["devices"], 0)
+        # 앱 삭제(토큰 만료) → 토큰 지움
+        self.api("POST", "fcm", tok, {"token": "fcm_" + "b" * 40, "enabled": True})
+        self.gone.add("fcm_" + "b" * 40)
+        tomorrow = today + datetime.timedelta(days=1)
+        self.bids(tomorrow.strftime("%Y%m%d"))
+        self.assertEqual(nara_app.app_api.push_daily(nara_app, tomorrow)["gone"], 1)
+        self.assertEqual(list(jload("app_devices.json").values())[0]["fcm"], "")
+
+    def test_no_match_no_push(self):
+        fcm.set_config(json.dumps(service_account()))
+        tok = self.login()
+        self.api("POST", "fcm", tok, {"token": "fcm_" + "a" * 40})
+        today = datetime.date.today()
+        self.raw(today.strftime("%Y%m%d"), bids=[{"_구분": "용역", "bidNtceNo": "X1", "bidNtceNm": "청소 용역"}])
+        r = nara_app.app_api.push_daily(nara_app, today)
+        self.assertEqual((r["devices"], r["sent"]), (1, 0))
+        self.assertEqual(self.pushed, [])
+
+
 if __name__ == "__main__":
     unittest.main()

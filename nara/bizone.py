@@ -981,11 +981,19 @@ def main(argv=None):
             rep = {"error": "낙찰정보서비스(%s)가 API 목록에 없음" % report.AWARD_PK}
     except Exception as e:
         rep = {"error": "%s: %s" % (type(e).__name__, core.mask(str(e)))}
+    push = None
+    if res.get("ok") and not args.no_state:
+        try:  # 안드로이드 앱 푸시: 오늘 수집분 중 맞춤 공고가 있는 회원 기기로 (실패해도 자동화 결과에는 영향 없음)
+            import app_api
+            push = app_api.push_daily(nara_app)
+            push["errors"] = push["errors"][:3]
+        except Exception as e:
+            push = {"error": "%s: %s" % (type(e).__name__, core.mask(str(e)))}
     line = {"at": started.strftime("%Y-%m-%d %H:%M:%S"), "sec": round((datetime.datetime.now() - started).total_seconds(), 1),
             "ok": res.get("ok"), "error": res.get("error", ""), "period": res.get("period"), "kinds": res.get("kinds"),
             "preKinds": res.get("preKinds"), "moved": res.get("moved"), "warnings": res.get("warnings"),
             "results": [{"code": r.get("code"), "bid": (r.get("bid") or {}).get("count"), "pre": (r.get("pre") or {}).get("count"),
-                         "error": r.get("error")} for r in res.get("results", [])], "report": rep}
+                         "error": r.get("error")} for r in res.get("results", [])], "report": rep, "push": push}
     try:
         with open(os.path.join(data, "automate.log"), "a", encoding="utf-8") as f:
             f.write(json.dumps(line, ensure_ascii=False) + "\n")
