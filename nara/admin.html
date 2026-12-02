@@ -183,10 +183,11 @@ dialog::backdrop{background:rgba(20,15,61,.5)}
         <h3>처음 한 번 설정 (카카오 디벨로퍼스)</h3>
         <ol>
           <li><a href="https://developers.kakao.com/console/app" target="_blank" rel="noopener">developers.kakao.com</a> 로그인 → <b>애플리케이션 추가하기</b> (앱 이름 예: Bizone 알림)</li>
-          <li><b>[앱 키]</b>에서 <b>REST API 키</b>를 복사해 왼쪽 '앱 키 저장'에 붙여넣고 저장</li>
-          <li><b>[플랫폼] → Web 플랫폼 등록</b> → 사이트 도메인:<div class="copy"><code id="gSite"></code><button type="button" class="btn sm" data-copy="gSite">복사</button></div></li>
-          <li><b>[카카오 로그인]</b> → 활성화 설정 <b>ON</b> → <b>Redirect URI 등록</b>:<div class="copy"><code id="gRedirect"></code><button type="button" class="btn sm" data-copy="gRedirect">복사</button></div></li>
+          <li><b>[앱] → [플랫폼 키]</b>에서 <b>REST API 키</b>를 복사해 왼쪽 '앱 키 저장'에 붙여넣고 저장 (Admin 키 아님)</li>
+          <li>같은 곳에서 <b>REST API 키</b>를 눌러 <b>카카오 로그인 리다이렉트 URI</b>에 등록 → 저장:<div class="copy"><code id="gRedirect"></code><button type="button" class="btn sm" data-copy="gRedirect">복사</button></div></li>
+          <li><b>[카카오 로그인] → [사용 설정]</b>의 상태를 <b>ON</b></li>
           <li><b>[카카오 로그인] → [동의항목]</b> → <b>카카오톡 메시지 전송(talk_message)</b> 을 '선택 동의'로 설정</li>
+          <li><b>[앱] → [제품 링크 관리] → [웹 도메인]</b>에 등록 (알림의 '관리자 페이지 열기' 버튼용):<div class="copy"><code id="gSite"></code><button type="button" class="btn sm" data-copy="gSite">복사</button></div></li>
           <li>왼쪽 <b>💬 카카오톡 연결</b> → 내 카카오 계정으로 로그인·동의 → 돌아오면 <b>시험 메시지 보내기</b></li>
         </ol>
         <p class="hint">알림은 관리자 본인 카카오톡으로만 갑니다(고객에게 보내는 알림톡은 별도 유료 서비스). 키와 토큰은 서버 비공개 폴더(data/kakao.json)에만 저장됩니다.</p>

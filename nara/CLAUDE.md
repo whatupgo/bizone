@@ -152,8 +152,9 @@ python dev\seed.py --reset   # dev/data 초기화
 - 설정: 관리자 페이지 탭 **🔔 카카오톡 알림** — REST API 키(32자 hex)·Client Secret(선택) 저장 → '카카오톡 연결' →
   `kauth.kakao.com/oauth/authorize?scope=talk_message&state=` → 콜백 **`/nara/api/kakao/callback`** (로그인 구역 밖:
   카카오에서 돌아오는 이동엔 SameSite=Strict 쿠키가 안 붙음 → 관리자가 만든 1회용 state 10분으로만 확인) → 토큰 교환
-- 카카오 디벨로퍼스: Web 사이트 도메인 `https://blog.bizone.dscloud.biz`, Redirect URI `https://blog.bizone.dscloud.biz/nara/api/kakao/callback`,
-  동의항목 talk_message. `base_url()` 은 *.dscloud.biz 면 항상 https
+- 카카오 디벨로퍼스(2026 콘솔): Redirect URI 는 **[앱] > [플랫폼 키] > REST API 키 > 카카오 로그인 리다이렉트 URI**
+  (`https://blog.bizone.dscloud.biz/nara/api/kakao/callback`), [카카오 로그인] > [사용 설정] ON, [카카오 로그인] > [동의항목] talk_message,
+  메시지 링크 도메인 [앱] > [제품 링크 관리] > [웹 도메인] `https://blog.bizone.dscloud.biz`. `base_url()` 은 *.dscloud.biz 면 항상 https
 - 저장 `data/kakao.json`(키·토큰, 권한 600, 응답·로그에 안 나감). 액세스 토큰 만료 5분 전 자동 갱신, 예약 실행이 매일 `kakao.refresh()`
   (리프레시 토큰 2개월 — 남은 기간 1개월 미만일 때 새로 받음). 결과는 automate.log 의 `kakao`
 - API `api/admin/kakao`(GET 상태), `kakao/key`, `kakao/login`(→url), `kakao/test`, `kakao/disconnect` (POST)
