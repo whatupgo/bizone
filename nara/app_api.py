@@ -52,20 +52,20 @@ def _h(*parts):
 
 
 # ======================================================================= 회원
-def find_member(bizno, phone=None):
-    """members.xlsx 줄 (사업자번호 일치, phone 주면 연락처도) 또는 None"""
-    for rec in bizone.member_rows():
-        if _digits(rec.get("bizno")) == bizno and (phone is None or _digits(rec.get("phone")) == phone):
-            return rec
-    return None
+find_member = bizone.find_member
 
 
-def member_state(rec):
-    """'' = 사용 중 / 아니면 안내 문구"""
-    if bizone._yes(rec.get("cancelled"), False):
+def member_state(rec, today=None):
+    """'' = 사용 중 / 아니면 안내 문구 (판정은 메일·푸시와 같은 bizone.member_block)"""
+    why = bizone.member_block(rec, today)
+    if why == "cancelled":
         return "해지된 회원입니다. 다시 이용하시려면 홈페이지에서 신청해 주세요."
-    if not bizone._yes(rec.get("active")):
+    if why == "inactive":
         return "서비스 이용이 잠시 중지된 회원입니다. 관리자에게 문의해 주세요."
+    if why == "expired":
+        stop = bizone.stop_date(rec)
+        return ("이용기간이 끝나 %s부터 서비스가 중지됐어요. 계속 이용하시려면 홈페이지 맨 아래 '연장신청'을 해 주세요. "
+                "https://bizone.dscloud.biz/#renew" % (stop.strftime("%Y-%m-%d") if stop else ""))
     return ""
 
 
@@ -96,7 +96,7 @@ def request_code(na, r):
     bizno, phone = _digits(r.s("bizno")), _digits(r.s("phone"))
     if not na.valid_bizno(bizno):
         return "400 Bad Request", {"ok": False, "error": "사업자등록번호 10자리를 다시 확인해 주세요."}
-    if not re.fullmatch(r"0\d{8,10}", phone):
+    if not bizone.valid_phone(phone):
         return "400 Bad Request", {"ok": False, "error": "연락처를 다시 확인해 주세요."}
     rv = _review()
     if rv and rv["bizno"] == bizno and rv["phone"] == phone:          # Play 심사용 계정 — 메일 없이 고정 인증번호
@@ -135,7 +135,7 @@ def request_code(na, r):
 
 def verify_code(na, r):
     bizno, phone, code = _digits(r.s("bizno")), _digits(r.s("phone")), _digits(r.s("code"))
-    if not (na.valid_bizno(bizno) and re.fullmatch(r"0\d{8,10}", phone) and re.fullmatch(r"\d{6}", code)):
+    if not (na.valid_bizno(bizno) and bizone.valid_phone(phone) and re.fullmatch(r"\d{6}", code)):
         return "400 Bad Request", {"ok": False, "error": "입력한 내용을 다시 확인해 주세요."}
     with na.locked():
         if not _rate_ok(na, [("vip:" + r.ip, VERIFY_RATE)]):
@@ -359,7 +359,7 @@ def route(na, r, a):
 
 
 # ======================================================================= 푸시 (fcm.py)
-def _push_targets(na, code=None):
+def _push_targets(na, code=None, today=None):
     """[(토큰 해시, 기기 기록, 회원 줄)] — FCM 토큰 있고 알림 켠 기기, 사용 중인 회원만"""
     out, members = [], {}
     for th, dev in na.jread(_p("app_devices.json"), {}).items():
@@ -368,7 +368,7 @@ def _push_targets(na, code=None):
         if dev["bizno"] not in members:
             members[dev["bizno"]] = find_member(dev["bizno"])
         rec = members[dev["bizno"]]
-        if rec and not member_state(rec):
+        if rec and not member_state(rec, today):           # 해지·중지·이용기간 끝난 회원은 메일처럼 푸시도 멈춤
             out.append((th, dev, rec))
     return out
 
@@ -397,13 +397,9 @@ def push_daily(na, today=None):
     state = na.jread(_p("app_push.json"), {})
     state = {k: v for k, v in state.items() if v >= (today - datetime.timedelta(days=7)).strftime("%Y%m%d")}
     gone, cache = [], {}
-    for th, dev, rec in _push_targets(na):
+    for th, dev, rec in _push_targets(na, today=today):
         res["devices"] += 1
         if state.get(th) == day:
-            res["skipped"] += 1
-            continue
-        m = bizone._member(rec, 0)
-        if bizone.free_expired(m, today):                # 무료 기간 끝난 회원은 메일처럼 푸시도 멈춤
             res["skipped"] += 1
             continue
         if rec.get("code") not in cache:

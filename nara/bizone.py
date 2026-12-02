@@ -569,6 +569,34 @@ def _digits(s):
     return re.sub(r"\D", "", str(s or ""))
 
 
+PHONE_RE = re.compile(r"^0\d{8,10}$")   # 홈페이지 신청 폼·앱과 같은 규칙 (숫자만)
+
+
+def valid_phone(d):
+    return bool(PHONE_RE.match(str(d or "")))
+
+
+def find_member(bizno, phone=None, folder=None):
+    """members.xlsx 줄 — 사업자번호 일치(phone 을 주면 연락처도 일치) 또는 None. 홈페이지 신청·해지·연장, 앱 로그인 공통"""
+    bizno = _digits(bizno)
+    phone = None if phone is None else _digits(phone)
+    for rec in member_rows(folder):
+        if bizno and _digits(rec.get("bizno")) == bizno and (phone is None or _digits(rec.get("phone")) == phone):
+            return rec
+    return None
+
+
+def member_block(rec, today=None):
+    """회원이 서비스(메일·앱·푸시)를 못 쓰는 이유 — '' 사용 중 / cancelled 해지 / inactive 사용 중지 / expired 이용기간 끝"""
+    if _yes(rec.get("cancelled"), False):
+        return "cancelled"
+    if not _yes(rec.get("active")):
+        return "inactive"
+    if free_expired(rec, today):
+        return "expired"
+    return ""
+
+
 def add_member(data, folder=None):
     """홈페이지 신청 한 건 → members.xlsx. 같은 사업자번호 줄이 있으면 그 줄을 고침(입력일자·코드·사용·메모 유지).
     회원코드는 바로 발급. 돌려줌: (회원코드, 기존 줄을 고쳤는지)"""

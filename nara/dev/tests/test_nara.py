@@ -728,15 +728,20 @@ class TestSignup(SignupBase):
         self.assertEqual((ms[0]["include"], ms[0]["exclude"]), (["정보화", "유지보수", "홈페이지"], ["청소", "경비"]))
         # 같은 사업자번호 → 그 줄을 고침 (입력일자·회원코드 유지), 다른 사업자 → 새 줄·새 코드
         joined = row["joined"]
-        r = self.sign({"bizno": "1234567891", "phone": "0212345678", "kinds": ["공사", "용역", "용역"], "pre": False})
+        r = self.sign({"bizno": "1234567891", "phone": "01012345678", "kinds": ["공사", "용역", "용역"], "pre": False})
         self.assertTrue(r["json"]["already"])
+        # 사업자번호만 같고 연락처가 다르면 남의 줄을 덮어쓰지 못함 (앱 로그인·알림 가로채기 방지)
+        r = self.sign({"phone": "0212345678", "email": "evil@x.com", "include": "가로채기"})
+        self.assertEqual(r["status"], 409, r["json"])
+        self.assertIn("이미 가입된", r["json"]["error"])
+        self.assertEqual((self.rows()[0]["email"], self.rows()[0]["phone"]), ("a@b.co.kr", "010-1234-5678"))
         m0 = nara_app.bizone.load_members(self.dir)[0][0]
         self.assertEqual((m0["kinds"], m0["pre"]), (["용역", "공사"], False))   # 자동화: 두 구분 조회, 사전규격 안 받음
         r = self.sign({"name": "다라건설", "bizno": self.BIZ2, "pre": None})     # 체크 안 함(값 없음) → N
         self.assertEqual(r["json"]["code"], "000002")
         rows = self.rows()
         self.assertEqual([(x["code"], x["name"], x["phone"], x["kinds"], x["pre"]) for x in rows],
-                         [("000001", "가나정보", "02-1234-5678", "용역, 공사", "N"),
+                         [("000001", "가나정보", "010-1234-5678", "용역, 공사", "N"),
                           ("000002", "다라건설", "010-1234-5678", "용역", "N")])
         self.assertEqual(rows[0]["joined"], joined)
 

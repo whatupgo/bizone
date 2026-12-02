@@ -423,13 +423,12 @@ def add_cancel(r):
     bizno, phone = re.sub(r"\D", "", r.s("bizno")), re.sub(r"\D", "", r.s("phone"))
     if not valid_bizno(bizno):
         return "400 Bad Request", {"ok": False, "error": "사업자등록번호 10자리를 다시 확인해 주세요."}
-    if not re.fullmatch(r"0\d{8,10}", phone):
+    if not bizone.valid_phone(phone):
         return "400 Bad Request", {"ok": False, "error": "전화번호를 다시 확인해 주세요."}
     with locked():
         if not rate_ok(r.ip):
             return TOO_MANY
-        member = next((m for m in bizone.member_rows() if re.sub(r"\D", "", m.get("bizno", "")) == bizno
-                       and re.sub(r"\D", "", m.get("phone", "")) == phone), None)
+        member = bizone.find_member(bizno, phone)
         if not member:
             return "404 Not Found", {"ok": False, "error": "일치하는 가입 정보가 없어요. 신청 때 입력한 사업자등록번호와 전화번호를 확인해 주세요."}
         if bizone._yes(member.get("cancelled"), False):
@@ -456,7 +455,7 @@ def add_renew(r):
     bizno, phone, plan = re.sub(r"\D", "", r.s("bizno")), re.sub(r"\D", "", r.s("phone")), r.s("plan")
     if not valid_bizno(bizno):
         return "400 Bad Request", {"ok": False, "error": "사업자등록번호 10자리를 다시 확인해 주세요."}
-    if not re.fullmatch(r"0\d{8,10}", phone):
+    if not bizone.valid_phone(phone):
         return "400 Bad Request", {"ok": False, "error": "전화번호를 다시 확인해 주세요."}
     if plan not in bizone.PLAN_MONTHS:
         return "400 Bad Request", {"ok": False, "error": "요금제(월간·연간)를 골라 주세요."}
@@ -464,8 +463,7 @@ def add_renew(r):
     with locked():
         if not rate_ok(r.ip):
             return TOO_MANY
-        member = next((m for m in bizone.member_rows() if re.sub(r"\D", "", m.get("bizno", "")) == bizno
-                       and re.sub(r"\D", "", m.get("phone", "")) == phone), None)
+        member = bizone.find_member(bizno, phone)
         if not member:
             return "404 Not Found", {"ok": False, "error": "일치하는 가입 정보가 없어요. 신청 때 입력한 사업자등록번호와 전화번호를 확인해 주세요. "
                                                            "처음이시면 '서비스 신청'을 먼저 해 주세요."}
@@ -822,7 +820,7 @@ def add_signup(r):
         return bad("사업자번호 10자리를 다시 확인해 주세요.")
     if not person:
         return bad("이름을 입력해 주세요.")
-    if not re.fullmatch(r"0\d{8,10}", phone):
+    if not bizone.valid_phone(phone):
         return bad("연락처를 다시 확인해 주세요.")
     if len(email) > 254 or not EMAIL_RE.match(email):
         return bad("이메일 주소를 다시 확인해 주세요.")
@@ -835,6 +833,11 @@ def add_signup(r):
     with locked():
         if not rate_ok(r.ip):
             return TOO_MANY
+        old = bizone.find_member(bizno)
+        if old and not bizone._yes(old.get("cancelled"), False) and re.sub(r"\D", "", old.get("phone", "")) != phone:
+            # 사업자번호만 알면 남의 연락처·이메일을 바꿔 앱 로그인·알림을 가로챌 수 있으므로, 사용 중인 회원은 등록 연락처가 맞을 때만 수정
+            return "409 Conflict", {"ok": False, "error": "이미 가입된 사업자등록번호예요. 처음 신청 때 입력한 연락처로 다시 신청하시거나, "
+                                                          "연락처가 바뀌었으면 관리자에게 문의해 주세요."}
         if len(bizone.member_rows()) >= SIGNUP_MAX:
             return "503 Service Unavailable", {"ok": False, "error": "접수가 잠시 중단됐습니다. 나중에 다시 시도해 주세요."}
         code, updated = bizone.add_member({

@@ -155,6 +155,23 @@ class TestAppLogin(AppBase):
         self.assertEqual(jload("app_devices.json"), {})
         self.assertEqual(self.code(ip="198.51.100.10")["status"], 403)
 
+    def test_expired_member_blocked_like_mail(self):
+        """이용기간 끝난 회원은 메일·푸시처럼 앱도 막힘 (판정은 bizone.member_block 하나)"""
+        tok = self.login()
+        rows = self.rows()
+        rows[0]["joined"] = "2026-01-05 10:00:00"                           # 무료 1개월 지남
+        nara_app.bizone.save_member_rows(rows, self.dir)
+        r = self.api("GET", "notices", tok)
+        self.assertEqual(r["status"], 401)
+        self.assertIn("이용기간이 끝나 2026-02-05부터", r["json"]["error"])
+        self.assertIn("#renew", r["json"]["error"])
+        self.assertEqual(jload("app_devices.json"), {})
+        self.assertEqual(self.code(ip="198.51.100.11")["status"], 403)     # 다시 로그인도 안 됨
+        rows = self.rows()
+        rows[0].update(plan="월간", until="2099-12-31")                      # 연장 승인되면 다시 됨
+        nara_app.bizone.save_member_rows(rows, self.dir)
+        self.assertEqual(self.code(ip="198.51.100.12")["status"], 200)
+
     def test_bad_token_logout_and_device_limit(self):
         self.assertEqual(self.api("GET", "me", "x" * 43)["status"], 401)
         self.assertEqual(Client().get("/nara/api/app/me")["status"], 401)
