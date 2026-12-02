@@ -369,7 +369,8 @@ def _member(rec, row_no):
             inc.append(w)
     m = {"row": row_no, "code": rec.get("code", ""), "name": rec.get("name", "").strip()[:60], "all": "*" in inc,
          "include": [w for w in inc if w != "*"][:30], "exclude": exc[:30], "pre": _yes(rec.get("pre")),
-         "active": _yes(rec.get("active")) and not _yes(rec.get("cancelled"), False), "memo": rec.get("memo", "")}
+         "active": _yes(rec.get("active")) and not _yes(rec.get("cancelled"), False), "memo": rec.get("memo", ""),
+         "plan": (rec.get("plan") or "").strip(), "joined": (rec.get("joined") or "").strip()}
     if not m["name"]:
         errs.append("업체명이 없습니다")
     if not m["include"] and not m["all"]:
@@ -389,6 +390,40 @@ def _member(rec, row_no):
     if errs:
         m["error"] = " / ".join(errs)
     return m
+
+
+# ---- 무료 플랜 기간 (가입일부터 1개월, 홈페이지 요금제 안내와 같게)
+FREE_MONTHS = 1
+
+
+def is_free(plan):
+    """요금제 칸이 비었거나 '무료'면 무료 플랜 (월간·연간은 기간 제한 없음)"""
+    p = _norm(plan)
+    return not p or "무료" in p or "free" in p
+
+
+def free_until(joined):
+    """무료 플랜 마지막 이용일 다음 날(이날부터 발송 중지) — 입력일자 + 1개월. 입력일자를 못 읽으면 None"""
+    s = re.sub(r"[./]", "-", str(joined or "").strip())[:10]
+    try:
+        d = datetime.datetime.strptime(s, "%Y-%m-%d").date()
+    except ValueError:
+        if re.match(r"^\d{5}(\.\d+)?$", s):  # 엑셀이 날짜를 일련번호로 저장한 경우
+            d = datetime.date(1899, 12, 30) + datetime.timedelta(days=int(float(s)))
+        else:
+            return None
+    y, mo = divmod(d.month - 1 + FREE_MONTHS, 12)
+    y, mo = d.year + y, mo + 1
+    last = (datetime.date(y + mo // 12, mo % 12 + 1, 1) - datetime.timedelta(days=1)).day
+    return datetime.date(y, mo, min(d.day, last))
+
+
+def free_expired(m, today=None):
+    """무료 플랜이고 가입 1개월이 지났으면 True (입력일자가 없으면 판단할 수 없어 계속 발송)"""
+    if not is_free(m.get("plan")):
+        return False
+    until = free_until(m.get("joined"))
+    return bool(until) and (today or datetime.date.today()) >= until
 
 
 # ---- 예전 txt 조건 (members.xlsx 를 처음 만들 때 옮겨 오기용)
@@ -723,6 +758,33 @@ def _xcols(cols):
 
 
 # ======================================================================= 실행
+def _expired_info(m):
+    until = free_until(m.get("joined"))
+    return {"code": m.get("code", ""), "name": m["name"], "joined": m.get("joined", "")[:10],
+            "until": until.strftime("%Y-%m-%d") if until else ""}
+
+
+FREE_NOTICE = "free_expired.json"  # data/ — 무료 기간 만료를 관리자에게 이미 알린 회원 (코드|가입일)
+
+
+def notify_expired(expired):
+    """무료 기간이 끝나 발송을 멈춘 회원을 관리자 텔레그램으로 한 번만 알림. 새로 알린 회원 수"""
+    if not expired:
+        return 0
+    path = os.path.join(data_dir(), FREE_NOTICE)
+    done = _jread(path, {"sent": []})
+    new = [e for e in expired if "%s|%s" % (e["code"], e["joined"]) not in done["sent"]]
+    if not new:
+        return 0
+    import telegram
+    lines = ["• %s (가입 %s · %s부터 중지)" % (e["name"], e["joined"], e["until"]) for e in new]
+    telegram.notify("[Bizone] 무료 기간 종료로 알림 발송 중지 ⏸\n\n%s\n\n계속 이용하려면 관리자 페이지에서 요금제를 월간·연간으로 바꾸세요."
+                    % "\n".join(lines))
+    done["sent"] = sorted(set(done["sent"]) | {"%s|%s" % (e["code"], e["joined"]) for e in new})
+    _jwrite(path, done)
+    return len(new)
+
+
 def run(folder=None, now=None, scheduled=False, apis=None):
     """전체 수집 → 회원별 xlsx(입찰공고·사전규격) → 지난 파일 backup. 결과 요약 dict
     apis = 등록된 API 번호 목록 (사전규격이 없으면 건너뛰고 경고)"""
@@ -733,9 +795,13 @@ def run(folder=None, now=None, scheduled=False, apis=None):
         members, warns = load_members(folder)
     except (RuntimeError, OSError) as e:
         return {"ok": False, "error": str(e)}
-    active = [m for m in members if m["active"]]
+    expired = [m for m in members if m["active"] and free_expired(m, now.date())]
+    if expired:
+        warns.append("무료 기간(%d개월)이 끝나 발송 중지: %s" % (FREE_MONTHS, ", ".join(m["name"] for m in expired)))
+    active = [m for m in members if m["active"] and m not in expired]
     if not active:
-        return {"ok": False, "error": "members.xlsx 에 사용 중인 업체가 없습니다.", "warnings": warns}
+        return {"ok": False, "error": "members.xlsx 에 사용 중인 업체가 없습니다.", "warnings": warns,
+                "expired": [_expired_info(m) for m in expired]}
     good = [m for m in active if not m.get("error")]
     kinds = [k for k in KINDS if any(k in m["kinds"] for m in good)]
     pre_kinds = [k for k in KINDS if any(k in m["kinds"] and m["pre"] for m in good)]
@@ -747,7 +813,7 @@ def run(folder=None, now=None, scheduled=False, apis=None):
     start, end = window(now, st.get("start") if st.get("day") == day else st.get("last"))
     bgn_s, end_s = start.strftime("%Y%m%d%H%M"), end.strftime("%Y%m%d%H%M")
     out = {"ok": True, "date": day, "period": [bgn_s, end_s], "kinds": {}, "preKinds": {}, "warnings": warns,
-           "results": [], "moved": 0}
+           "results": [], "moved": 0, "expired": [_expired_info(m) for m in expired]}
     bids, pres = [], []
     try:
         if kinds:
@@ -900,6 +966,10 @@ def main(argv=None):
             res = nara_app.bizone.run(scheduled=not args.no_state, apis=apis)
     except Exception as e:  # 예약 실행이라 어디서 죽었는지 로그로 남김
         res = {"ok": False, "error": "%s: %s" % (type(e).__name__, core.mask(str(e)))}
+    try:  # 무료 기간이 끝난 회원 → 관리자 텔레그램 (한 번만)
+        notify_expired(res.get("expired"))
+    except Exception:
+        pass
     rep = None
     try:  # 낙찰 결과 통계 리포트: 원본 보충 + 매달 연간 회원 리포트 (실패해도 입찰공고 자동화 결과에는 영향 없음)
         import report

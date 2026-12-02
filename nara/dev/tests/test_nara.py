@@ -528,6 +528,34 @@ class TestAutomate(Base):
         self.assertTrue(any("사전규격" in w for w in r["warnings"]))
         self.assertNotIn("pre", r["results"][0])
 
+    def test_free_plan_expires_after_one_month(self):
+        """무료(요금제 빈칸·무료)는 입력일자 + 1개월부터 발송 중지, 월간·연간·입력일자 없음은 계속"""
+        import datetime as dt
+        b = nara_app.bizone
+        self.assertEqual(b.free_until("2026-12-02 10:00:00"), dt.date(2027, 1, 2))
+        self.assertEqual(b.free_until("2027-01-31"), dt.date(2027, 2, 28))      # 말일 보정
+        self.assertEqual(b.free_until("46358"), dt.date(2027, 1, 2))            # 엑셀 날짜 일련번호(2026-12-02)
+        self.assertIsNone(b.free_until(""))
+        self.members([{"name": "새무료", "include": "정보화", "joined": "2026-12-10 09:00:00"},
+                      {"name": "끝난무료", "include": "정보화", "joined": "2026-11-01 09:00:00"},
+                      {"name": "무료표시", "include": "정보화", "joined": "2026-10-01", "plan": "무료"},
+                      {"name": "월간회원", "include": "정보화", "joined": "2026-10-01", "plan": "월간"},
+                      {"name": "날짜없음", "include": "정보화"}])
+        fake = self.fake_by_op(self.bids())
+        with mock.patch.object(nara_app, "_orig_call_api", fake):
+            r = b.run(now=dt.datetime(2026, 12, 15, 20, 0), apis=[PK])
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(sorted(x["name"] for x in r["results"]), ["날짜없음", "새무료", "월간회원"])
+        self.assertEqual([(e["name"], e["until"]) for e in r["expired"]],
+                         [("끝난무료", "2026-12-01"), ("무료표시", "2026-11-01")])
+        self.assertTrue(any("무료 기간" in w for w in r["warnings"]))
+        sent = []
+        with mock.patch("telegram.notify", lambda text, link=None: sent.append(text)):
+            self.assertEqual(b.notify_expired(r["expired"]), 2)
+            self.assertEqual(b.notify_expired(r["expired"]), 0)            # 같은 회원은 한 번만 알림
+        self.assertEqual(len(sent), 1)
+        self.assertIn("끝난무료", sent[0])
+
     def test_web_automate_and_download(self):
         self.use_pre()
         self.members([{"name": "bizone", "include": "정보화"}])
