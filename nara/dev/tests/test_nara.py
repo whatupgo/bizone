@@ -848,6 +848,20 @@ class TestTelegram(SignupBase):
         self.assertIn("새 서비스 신청", texts[0])
         self.assertIn("해지신청 접수", texts[1])
 
+    def test_resend_signup_notice(self):
+        self.sign({"exclude": "청소"})
+        a = self.admin()
+        self.connect(a)
+        fake = self.fake()
+        with mock.patch.object(nara_app.telegram, "_call", fake):
+            self.assertTrue(a.post("/nara/api/admin/members/notify", {"code": "000001"})["json"]["ok"])
+            self.assertEqual(a.post("/nara/api/admin/members/notify", {"code": "999999"})["status"], 404)
+        text = fake.calls[-1]["params"]["text"]
+        for part in ("새 서비스 신청", "가나정보 · 홍길동 010-1234-5678", "구분: 용역 · 사전규격 Y", "포함: 정보화, 유지보수",
+                     "제외: 청소", "회원번호 000001"):
+            self.assertIn(part, text)
+        self.assertEqual(self.user(a).post("/nara/api/admin/members/notify", {"code": "000001"})["status"], 403)
+
     def test_signup_ok_when_telegram_fails(self):
         a = self.admin()
         self.connect(a)

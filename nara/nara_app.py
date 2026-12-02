@@ -521,6 +521,16 @@ def admin_api(r, a, me):
                 rows.append(vals)
             bizone.save_member_rows(rows)
         return "200 OK", {"ok": True}
+    if a == "members/notify":                      # 그 회원의 신청 알림을 텔레그램으로 (다시) 보내기
+        code = r.s("code")
+        m = next((x for x in bizone.member_rows() if x.get("code") == code), None)
+        if not code or not m:
+            return "404 Not Found", {"ok": False, "error": "없는 회원입니다."}
+        try:
+            telegram.send(signup_message(m), admin_url(r))
+        except telegram.TelegramError as e:
+            return "400 Bad Request", {"ok": False, "error": str(e)}
+        return "200 OK", {"ok": True}
     if a == "members/delete":
         code = r.s("code")
         with locked():
@@ -596,11 +606,18 @@ def add_signup(r):
             "joined": now_str(), "name": name, "bizno": "%s-%s-%s" % (bizno[:3], bizno[3:5], bizno[5:]),
             "person": person, "phone": fmt_phone(phone), "email": email, "include": include, "exclude": exclude,
             "kinds": kinds, "pre": "Y" if b.get("pre") is True else "N"})
-    alert("[Bizone] %s\n%s · %s %s\n구분: %s · 사전규격 %s\n포함: %s%s\n회원번호 %s"
-                 % ("신청 내용 변경 ✏️" if updated else "새 서비스 신청 🎉", name, person, fmt_phone(phone), kinds,
-                    "Y" if b.get("pre") is True else "N", include, ("\n제외: " + exclude) if exclude else "", code),
-                 admin_url(r))
+    alert(signup_message({"name": name, "person": person, "phone": fmt_phone(phone), "kinds": kinds,
+                          "pre": "Y" if b.get("pre") is True else "N", "include": include, "exclude": exclude, "code": code},
+                         updated), admin_url(r))
     return "200 OK", {"ok": True, "already": updated, "code": code}
+
+
+def signup_message(m, updated=False):
+    """신청 알림 문구 (members.xlsx 한 줄 dict 그대로 써도 됨)"""
+    return ("[Bizone] %s\n%s · %s %s\n구분: %s · 사전규격 %s\n포함: %s%s\n회원번호 %s"
+            % ("신청 내용 변경 ✏️" if updated else "새 서비스 신청 🎉", m.get("name", ""), m.get("person", ""),
+               m.get("phone", ""), m.get("kinds", "") or "용역", m.get("pre", "") or "Y", m.get("include", ""),
+               ("\n제외: " + m["exclude"]) if m.get("exclude") else "", m.get("code", "")))
 
 
 def handle(environ, start_response, prefix="/nara"):
