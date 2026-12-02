@@ -1,0 +1,301 @@
+# -*- coding: utf-8 -*-
+"""
+안드로이드 앱 API(app_api.py)·메일 발송(mail.py) 자동 테스트 — 메일은 가짜로 바꿔 끼움
+test_nara.py 의 도우미·임시 데이터 폴더를 그대로 쓴다.
+"""
+import datetime
+import json
+import os
+import smtplib
+import unittest
+from unittest import mock
+
+from test_nara import TMP, Client, SignupBase, nara_app
+
+app_api = nara_app.app_api
+mail = nara_app.mail
+
+
+def jload(name):
+    with open(os.path.join(TMP, name), encoding="utf-8") as f:
+        return json.load(f)
+
+
+class FakeMail:
+    """mail.send 대신 — 보낸 메일 기록"""
+
+    def __init__(self, fail=False):
+        self.sent, self.fail = [], fail
+
+    def __call__(self, to, subject, text):
+        if self.fail:
+            raise mail.MailError("메일 서버 오류: 시험")
+        self.sent.append({"to": to, "subject": subject, "text": text})
+        return True
+
+    def code(self):
+        import re
+        return re.search(r"\b(\d{6})\b", self.sent[-1]["text"]).group(1)
+
+
+class AppBase(SignupBase):
+    PHONE = "010-1234-5678"
+
+    def setUp(self):
+        super().setUp()
+        self.mail = FakeMail()
+        self.pm = mock.patch.object(mail, "send", self.mail)
+        self.pm.start()
+        self.sign({"email": "kimbiz@example.com"})                   # 회원 000001 (포함: 정보화, 유지보수 / 용역 / 사전규격 Y)
+
+    def tearDown(self):
+        self.pm.stop()
+        super().tearDown()
+
+    def code(self, bizno=None, phone=None, ip="198.51.100.7"):
+        return Client(ip).post("/nara/api/app/code", {"bizno": bizno or self.BIZ1, "phone": phone or self.PHONE})
+
+    def verify(self, code, bizno=None, phone=None, ip="198.51.100.7"):
+        return Client(ip).post("/nara/api/app/verify", {"bizno": bizno or self.BIZ1, "phone": phone or self.PHONE,
+                                                        "code": code, "device": "Pixel 7"})
+
+    def login(self):
+        self.assertEqual(self.code()["status"], 200)
+        r = self.verify(self.mail.code())
+        self.assertEqual(r["status"], 200, r["json"])
+        return r["json"]["token"]
+
+    def api(self, method, path, token, body=None):
+        c = Client("198.51.100.7")
+        return c.req(method, "/nara/api/app/" + path, body if method == "POST" else None,
+                     headers={"Authorization": "Bearer " + token})
+
+    def raw(self, day, bids=(), pres=(), end=None):
+        for sub, items in (("bids", bids), ("prespec", pres)):
+            os.makedirs(os.path.join(TMP, sub), exist_ok=True)
+            with open(os.path.join(TMP, sub, day + ".json"), "w", encoding="utf-8") as f:
+                json.dump({"period": [day + "0000", end or day + "2000"], "items": list(items)}, f, ensure_ascii=False)
+
+
+class TestAppLogin(AppBase):
+    def test_code_and_verify(self):
+        r = self.code()
+        self.assertEqual(r["status"], 200, r["json"])
+        self.assertEqual(r["json"]["email"], "ki****@example.com")      # 가려서
+        (m,) = self.mail.sent
+        self.assertEqual(m["to"], "kimbiz@example.com")
+        code = self.mail.code()
+        stored = jload("app_codes.json")
+        self.assertNotIn(code, json.dumps(stored))                      # 인증번호는 해시로만 저장
+        wrong = "000000" if code != "000000" else "111111"
+        self.assertEqual(self.verify(wrong)["status"], 401)
+        r = self.verify(code)
+        self.assertEqual(r["status"], 200, r["json"])
+        tok = r["json"]["token"]
+        self.assertEqual(r["json"]["member"]["name"], "가나정보")
+        self.assertEqual(r["json"]["member"]["include"], ["정보화", "유지보수"])
+        devs = jload("app_devices.json")
+        self.assertNotIn(tok, json.dumps(devs))                         # 토큰도 해시로만
+        (d,) = devs.values()
+        self.assertEqual((d["code"], d["device"]), ("000001", "Pixel 7"))
+        self.assertEqual(self.verify(code)["status"], 401)              # 1회용
+        me = self.api("GET", "me", tok)
+        self.assertEqual(me["json"]["member"]["code"], "000001")
+
+    def test_wrong_member_and_validation(self):
+        self.assertEqual(self.code(phone="010-9999-0000")["status"], 404)   # 연락처 불일치
+        self.assertEqual(self.code(bizno="123-45-67890")["status"], 400)    # 검증번호 틀림
+        self.assertEqual(self.code(phone="12345")["status"], 400)
+        self.assertEqual(self.mail.sent, [])
+        r = Client().post("/nara/api/app/code", {"bizno": self.BIZ1, "phone": self.PHONE}, csrf=False)
+        self.assertEqual(r["status"], 403)                                  # X-Requested-With 없음
+
+    def test_tries_and_expiry(self):
+        self.code()
+        code = self.mail.code()
+        wrong = "000000" if code != "000000" else "111111"
+        for _ in range(app_api.CODE_TRIES):
+            self.assertEqual(self.verify(wrong)["status"], 401)
+        self.assertEqual(self.verify(code)["status"], 401)                 # 5번 틀리면 폐기
+        self.code(ip="198.51.100.8")
+        code = self.mail.code()
+        with mock.patch.object(app_api.time, "time", lambda: 9e12):       # 5분 지남
+            self.assertEqual(self.verify(code)["status"], 401)
+
+    def test_rate_limit(self):
+        for i in range(app_api.RATE["biz"][0]):
+            self.assertEqual(self.code(ip="198.51.100.%d" % (20 + i))["status"], 200)
+        self.assertEqual(self.code(ip="198.51.100.99")["status"], 429)     # 같은 사업자번호 1시간 5회
+        for i in range(app_api.RATE["ip"][0]):                             # 같은 IP 10분 10회 (없는 회원이어도 셈)
+            self.code(bizno="1111111119", ip="198.51.100.200")
+        self.assertEqual(self.code(bizno="1111111119", ip="198.51.100.200")["status"], 429)
+
+    def test_mail_failure_and_no_email(self):
+        self.mail.fail = True
+        with mock.patch.object(nara_app.telegram, "notify", lambda *a, **k: False):
+            r = self.code()
+        self.assertEqual(r["status"], 503)
+        self.assertFalse(os.path.exists(os.path.join(TMP, "app_codes.json")) and
+                         jload("app_codes.json"))   # 못 보낸 인증번호는 지움
+        rows = self.rows()
+        rows[0]["email"] = ""
+        nara_app.bizone.save_member_rows(rows, self.dir)
+        self.mail.fail = False
+        self.assertEqual(self.code(ip="198.51.100.9")["status"], 409)
+
+    def test_cancelled_member_loses_token(self):
+        tok = self.login()
+        self.assertEqual(self.api("GET", "me", tok)["status"], 200)
+        rows = self.rows()
+        rows[0].update(cancelled="Y", active="N")
+        nara_app.bizone.save_member_rows(rows, self.dir)
+        r = self.api("GET", "me", tok)
+        self.assertEqual(r["status"], 401)
+        self.assertIn("해지", r["json"]["error"])
+        self.assertEqual(jload("app_devices.json"), {})
+        self.assertEqual(self.code(ip="198.51.100.10")["status"], 403)
+
+    def test_bad_token_logout_and_device_limit(self):
+        self.assertEqual(self.api("GET", "me", "x" * 43)["status"], 401)
+        self.assertEqual(Client().get("/nara/api/app/me")["status"], 401)
+        toks = []
+        self.addCleanup(app_api.RATE.__setitem__, "biz", app_api.RATE["biz"])
+        app_api.RATE["biz"] = (100, 3600)                                    # 사업자번호당 요청 제한은 따로 시험
+        for i in range(app_api.MAX_DEVICES + 1):
+            self.code(ip="198.51.101.%d" % i)
+            toks.append(self.verify(self.mail.code(), ip="198.51.101.%d" % i)["json"]["token"])
+        devs = jload("app_devices.json")
+        self.assertEqual(len(devs), app_api.MAX_DEVICES)                    # 오래된 기기 정리
+        self.assertEqual(self.api("GET", "me", toks[-1])["status"], 200)
+        self.assertEqual(self.api("POST", "fcm", toks[-1], {"token": "fcm_" + "a" * 40})["status"], 200)
+        devs = jload("app_devices.json")
+        self.assertIn("fcm_" + "a" * 40, [d["fcm"] for d in devs.values()])
+        self.assertEqual(self.api("POST", "logout", toks[-1])["status"], 200)
+        self.assertEqual(self.api("GET", "me", toks[-1])["status"], 401)
+
+    def test_review_account(self):
+        with open(os.path.join(TMP, "app_review.json"), "w", encoding="utf-8") as f:
+            json.dump({"bizno": self.BIZ1, "phone": self.PHONE, "code": "246810"}, f)
+        r = self.code()
+        self.assertEqual((r["status"], r["json"].get("review")), (200, True))
+        self.assertEqual(self.mail.sent, [])                                 # 메일 안 보냄
+        self.assertEqual(self.verify("123456")["status"], 401)
+        r = self.verify("246810")
+        self.assertEqual(r["status"], 200, r["json"])
+        self.assertTrue(self.api("GET", "me", r["json"]["token"])["json"]["review"])
+
+
+class TestAppNotices(AppBase):
+    def bid(self, no, name, kind="용역", amt="100000000", close="2026-12-10 10:00:00"):
+        return {"_구분": kind, "bidNtceNo": no, "bidNtceOrd": "000", "bidNtceNm": name, "ntceInsttNm": "가나시청",
+                "dminsttNm": "가나시 정보과", "asignBdgtAmt": amt, "bidNtceDt": "2026-12-01 10:58:04", "bidClseDt": close,
+                "opengDt": "2026-12-10 11:00:00", "cntrctCnclsMthdNm": "일반경쟁", "bidNtceDtlUrl": "https://www.g2b.go.kr/link/x?bidPbancNo=" + no,
+                "big": "x" * 500}
+
+    def test_notices(self):
+        tok = self.login()
+        today = datetime.date.today()
+        d0, d1, old = (today.strftime("%Y%m%d"), (today - datetime.timedelta(days=1)).strftime("%Y%m%d"),
+                       (today - datetime.timedelta(days=20)).strftime("%Y%m%d"))
+        self.raw(d0, bids=[self.bid("R1", "정보화 사업 B", close="2026-12-20 10:00:00"), self.bid("R2", "청소 용역"),
+                           self.bid("R3", "정보 화 사업 A", close="2026-12-05 10:00:00"),   # 띄어쓰기 무시
+                           self.bid("R4", "정보화 공사", kind="공사")],                      # 구분 안 맞음
+                 pres=[{"_구분": "용역", "bfSpecRgstNo": "P1", "prdctClsfcNoNm": "전산 유지보수", "orderInsttNm": "다라청",
+                        "asignBdgtAmt": "5000000", "rcptDt": "2026-12-01 09:00:00", "opninRgstClseDt": "2026-12-04 00:00:00"}])
+        self.raw(d1, bids=[self.bid("R5", "유지보수 용역")], end=d1 + "2001")
+        self.raw(old, bids=[self.bid("R9", "정보화 오래된 공고")])
+        r = self.api("GET", "notices", tok)
+        self.assertEqual(r["status"], 200, r["json"])
+        items = r["json"]["items"]
+        self.assertEqual([x["id"] for x in items], ["p:P1", "b:R3-000", "b:R1-000", "b:R5-000"])   # 최신 수집일 먼저, 그날은 마감순
+        b = items[1]
+        self.assertEqual((b["kind"], b["title"], b["agency"], b["amount"], b["deadline"], b["keywords"], b["received"]),
+                         ("bid", "정보 화 사업 A", "가나시청", 100000000, "2026-12-05 10:00", ["정보화"],
+                          "%s-%s-%s 20:00" % (d0[:4], d0[4:6], d0[6:])))
+        self.assertTrue(b["url"].startswith("https://www.g2b.go.kr/link/"))
+        self.assertNotIn("big", json.dumps(items))                                   # 필요한 칸만
+        p = items[0]
+        self.assertEqual((p["kind"], p["agency"], p["url"]), ("pre", "다라청", app_api.G2B))
+        self.assertEqual(r["json"]["updated"], "%s-%s-%s 20:00" % (d0[:4], d0[4:6], d0[6:]))
+        self.assertTrue(os.path.isfile(os.path.join(TMP, "app_index", d0 + ".json")))   # 사본 만들어 둠
+        r = self.api("GET", "notices?days=1", tok)
+        self.assertEqual(len(r["json"]["items"]), 3)
+        # 조건을 바꾸면 바로 반영 (사전규격 끔 + 제외 단어)
+        rows = self.rows()
+        rows[0].update(pre="N", exclude="사업A")
+        nara_app.bizone.save_member_rows(rows, self.dir)
+        ids = [x["id"] for x in self.api("GET", "notices", tok)["json"]["items"]]
+        self.assertEqual(ids, ["b:R1-000", "b:R5-000"])
+
+    def test_condition_error(self):
+        tok = self.login()
+        rows = self.rows()
+        rows[0]["amount"] = "엉터리"
+        nara_app.bizone.save_member_rows(rows, self.dir)
+        r = self.api("GET", "notices", tok)
+        self.assertEqual((r["status"], r["json"]["items"]), (200, []))
+        self.assertIn("금액", r["json"]["warning"])
+
+
+class TestMailConfig(SignupBase):
+    def test_admin_save_and_status(self):
+        c = self.admin()
+        self.assertFalse(c.get("/nara/api/admin/mail")["json"]["configured"])
+        r = c.post("/nara/api/admin/mail/save", {"host": "smtp.example.com", "port": 465, "security": "ssl",
+                                                 "user": "me@example.com", "password": "s3cret-pw",
+                                                 "from_addr": "me@example.com", "from_name": "Bizone"})
+        self.assertTrue(r["json"]["ok"], r["json"])
+        s = c.get("/nara/api/admin/mail")
+        self.assertTrue(s["json"]["configured"] and s["json"]["hasPassword"])
+        self.assertNotIn("s3cret-pw", json.dumps(s["json"]))                    # 비밀번호는 안 내려감
+        c.post("/nara/api/admin/mail/save", {"host": "smtp.example.com", "port": 465, "security": "ssl",
+                                             "user": "me@example.com", "password": "", "from_addr": "me@example.com"})
+        self.assertEqual(mail.load()["password"], "s3cret-pw")                  # 비우면 유지
+        for bad in ({"host": "x"}, {"port": 0}, {"security": "tls13"}, {"from_addr": "nope"}):
+            body = dict({"host": "smtp.example.com", "port": 465, "security": "ssl", "from_addr": "me@example.com"}, **bad)
+            self.assertEqual(c.post("/nara/api/admin/mail/save", body)["status"], 400)
+        self.assertEqual(Client().get("/nara/api/admin/mail")["status"], 401)   # 로그인 필요
+
+    def test_send_hides_password(self):
+        mail.save({"host": "smtp.example.com", "port": 465, "security": "ssl", "user": "u", "password": "PW-123456",
+                   "from_addr": "me@example.com"})
+
+        class Boom:
+            def __init__(self, *a, **k):
+                raise smtplib.SMTPException("bad PW-123456 here")
+
+        with mock.patch.object(mail.smtplib, "SMTP_SSL", Boom):
+            with self.assertRaises(mail.MailError) as cm:
+                mail.send("to@example.com", "s", "t")
+        self.assertNotIn("PW-123456", str(cm.exception))
+        self.assertNotIn("PW-123456", mail.load().get("last_error", ""))
+
+        sent = {}
+
+        class Fake:
+            def __init__(self, host, port, timeout=None, context=None):
+                sent["host"] = host
+
+            def login(self, u, p):
+                sent["login"] = (u, p)
+
+            def sendmail(self, frm, to, msg):
+                sent["msg"] = msg
+
+            def quit(self):
+                pass
+
+        with mock.patch.object(mail.smtplib, "SMTP_SSL", Fake):
+            mail.send("to@example.com", "[Bizone] 한글 제목", "본문 123456")
+        self.assertEqual((sent["host"], sent["login"]), ("smtp.example.com", ("u", "PW-123456")))
+        self.assertIn("Subject: =?utf-8?", sent["msg"])
+        self.assertTrue(mail.load().get("last_sent"))
+
+    def test_mask_email(self):
+        self.assertEqual(mail.mask_email("kim1234@example.com"), "ki*****@example.com")
+        self.assertEqual(mail.mask_email("ab@x.kr"), "a***@x.kr")
+        self.assertEqual(mail.mask_email("nope"), "")
+
+
+if __name__ == "__main__":
+    unittest.main()

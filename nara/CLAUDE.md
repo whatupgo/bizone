@@ -164,6 +164,24 @@ python dev\seed.py --reset   # dev/data 초기화
 - 홈페이지 로컬 미리보기(launch `bizone-home`, 8792)는 로컬 nara 서버(8770)로 보냄 → 둘 다 띄워서 시험.
   로컬 서버(dev/serve.py)는 `NARA_PRESETS=dev/data/bizone` 이라 blog/bizone 의 실제 members.xlsx 를 안 건드림
 
+## 메일 발송 (`mail.py`, 2026-12-02)
+- SMTP(smtplib)만. 설정은 관리자 페이지 **✉️ 메일 발송** 탭 → `data/mail.json`(600) {host, port, security ssl|starttls|none, user, password, from_addr, from_name}
+- 비밀번호는 `status()`·오류 문구에 안 나감. 저장 때 비밀번호를 비우면 같은 아이디일 때 기존 값 유지
+- API `api/admin/mail`(GET), `mail/save`, `mail/test {to}`(비우면 보내는 사람 주소로)
+- 지금 용도: 안드로이드 앱 로그인 인증번호
+
+## 안드로이드 앱 API (`app_api.py`, 2026-12-02) — 앱 코드는 `D:\projects\bizone-app`
+- `/nara/api/app/*`, `_route` 에서 POST CSRF 확인 바로 뒤에 분기(로그인 쿠키 안 씀). 앱은 POST 에 `X-Requested-With: nara` 를 붙임
+- 로그인: `POST app/code {bizno, phone}` → members.xlsx 에서 사업자번호+연락처 일치·해지 아님·사용 Y·이메일 있음 확인
+  → 6자리 인증번호(sha256, 5분, 5번 틀리면 폐기)를 **등록 이메일로** 발송 → `POST app/verify {bizno, phone, code, device}` → 기기 토큰
+  (`Authorization: Bearer`, 서버엔 sha256 만, 회원당 기기 5대 — 넘으면 오래된 것부터 정리). 해지되면 다음 요청에서 토큰 삭제(401)
+- 제한: 인증번호 요청 IP당 10분 10회·사업자번호당 1시간 5회, 확인 IP당 10분 20회. 메일 실패 503 + 텔레그램 알림
+- `GET app/me`, `GET app/notices?days=7`(최대 14, 수집일 최신 먼저·그날은 마감순, 회원 조건은 `bizone.match` 그대로 → 엑셀을 고치면 바로 반영),
+  `POST app/fcm {token, enabled}`(푸시용 FCM 토큰 저장 — 발송은 아직 없음), `POST app/logout`
+- 데이터: `data/app_codes.json`, `app_devices.json`, `app_rate.json`, `app_index/YYYYMMDD.json`(원본 bids/prespec 에서 필요한 칸만 뽑은 사본, 원본 mtime 바뀌면 다시 만듦)
+- **Play 심사용 계정**: `data/app_review.json` {bizno, phone, code} 가 있으면 그 번호는 메일 없이 고정 인증번호로 로그인
+- 테스트 `dev/tests/test_app.py` (메일은 가짜)
+
 ## 알려진 사항 / 개선 후보
 - `nara_app.py` 의 `NARA_DATA` 환경변수 지원은 로컬 개발용으로 추가됨(2026-11-30). NAS 동작은 동일
 - `index.html` 연결 실패 메시지에 PC판 문구("server.py가 실행 중인지") 남아 있음

@@ -1,0 +1,363 @@
+# -*- coding: utf-8 -*-
+"""
+Bizone 안드로이드 앱용 API — /nara/api/app/*  (nara_app._route 가 넘겨줌)
+
+로그인: 사업자번호 + 등록한 연락처 → members.xlsx 와 맞으면 등록 이메일로 6자리 인증번호(mail.py)
+       → 인증번호 확인 → 기기 토큰 발급(서버엔 sha256 만). 이후 요청은 'Authorization: Bearer <토큰>'
+공고:   그날그날 수집한 원본(data/bids|prespec/YYYYMMDD.json)을 회원의 '현재' 조건으로 비교 (bizone.match)
+       원본은 하루 수 MB 라 필요한 칸만 뽑은 사본을 data/app_index/ 에 만들어 두고 씀(원본이 바뀌면 다시 만듦)
+
+데이터 (모두 data/, 웹 공개 안 됨)
+  app_codes.json    {사업자번호: {hash, exp, tries}}  인증번호 5분, 5번 틀리면 폐기, 1회용
+  app_rate.json     {"ip:…"|"biz:…": [시각…]}          요청 횟수 제한
+  app_devices.json  {sha256(토큰): {bizno, code, created, seen, device, fcm}}  회원당 최대 MAX_DEVICES
+  app_review.json   (선택) Play 심사용 계정 {"bizno": "...", "phone": "...", "code": "6자리"} — 메일 없이 고정 인증번호
+"""
+import datetime
+import hashlib
+import hmac
+import json
+import os
+import re
+import secrets
+import time
+
+import bizone
+import mail
+
+CODE_SEC, CODE_TRIES = 300, 5
+RATE = {"ip": (10, 600), "biz": (5, 3600)}     # IP당 10분 10회, 사업자번호당 1시간 5회 (인증번호 요청)
+VERIFY_RATE = (20, 600)                         # IP당 10분 20회 (인증번호 확인)
+MAX_DEVICES = 5
+DEFAULT_DAYS, MAX_DAYS = 7, 14
+SEEN_EVERY = 3600                               # 기기 '마지막 사용' 기록 간격(초) — 매 요청마다 파일 쓰지 않게
+G2B = "https://www.g2b.go.kr/"
+
+BID_KEYS = ("_구분", "bidNtceNo", "bidNtceOrd", "bidNtceNm", "ntceInsttNm", "dminsttNm", "asignBdgtAmt", "presmptPrce",
+            "bidNtceDt", "bidClseDt", "opengDt", "cntrctCnclsMthdNm", "bidNtceDtlUrl")
+PRE_KEYS = ("_구분", "bfSpecRgstNo", "prdctClsfcNoNm", "orderInsttNm", "rlDminsttNm", "asignBdgtAmt", "rcptDt",
+            "opninRgstClseDt", "specDocFileUrl1")
+
+
+def _p(name):
+    return os.path.join(bizone.data_dir(), name)
+
+
+def _digits(s):
+    return re.sub(r"\D", "", str(s or ""))
+
+
+def _h(*parts):
+    return hashlib.sha256(":".join(parts).encode("utf-8")).hexdigest()
+
+
+# ======================================================================= 회원
+def find_member(bizno, phone=None):
+    """members.xlsx 줄 (사업자번호 일치, phone 주면 연락처도) 또는 None"""
+    for rec in bizone.member_rows():
+        if _digits(rec.get("bizno")) == bizno and (phone is None or _digits(rec.get("phone")) == phone):
+            return rec
+    return None
+
+
+def member_state(rec):
+    """'' = 사용 중 / 아니면 안내 문구"""
+    if bizone._yes(rec.get("cancelled"), False):
+        return "해지된 회원입니다. 다시 이용하시려면 홈페이지에서 신청해 주세요."
+    if not bizone._yes(rec.get("active")):
+        return "서비스 이용이 잠시 중지된 회원입니다. 관리자에게 문의해 주세요."
+    return ""
+
+
+def _review():
+    d = bizone._jread(_p("app_review.json"), {})
+    if _digits(d.get("bizno")) and _digits(d.get("phone")) and re.fullmatch(r"\d{6}", str(d.get("code", ""))):
+        return {"bizno": _digits(d["bizno"]), "phone": _digits(d["phone"]), "code": str(d["code"])}
+    return None
+
+
+# ======================================================================= 요청 횟수 제한
+def _rate_ok(na, keys):
+    """keys = [(키, (횟수, 초))…] 모두 한도 안이면 기록하고 True. locked() 안에서 부를 것"""
+    now, path = time.time(), _p("app_rate.json")
+    rate = {k: [t for t in ts if now - t < 3600] for k, ts in na.jread(path, {}).items()}
+    rate = {k: ts for k, ts in rate.items() if ts}
+    for k, (n, sec) in keys:
+        if len([t for t in rate.get(k, []) if now - t < sec]) >= n:
+            return False
+    for k, _ in keys:
+        rate.setdefault(k, []).append(now)
+    na.jwrite(path, rate)
+    return True
+
+
+# ======================================================================= 인증번호
+def request_code(na, r):
+    bizno, phone = _digits(r.s("bizno")), _digits(r.s("phone"))
+    if not na.valid_bizno(bizno):
+        return "400 Bad Request", {"ok": False, "error": "사업자등록번호 10자리를 다시 확인해 주세요."}
+    if not re.fullmatch(r"0\d{8,10}", phone):
+        return "400 Bad Request", {"ok": False, "error": "연락처를 다시 확인해 주세요."}
+    rv = _review()
+    if rv and rv["bizno"] == bizno and rv["phone"] == phone:          # Play 심사용 계정 — 메일 없이 고정 인증번호
+        return "200 OK", {"ok": True, "email": "(심사용 계정)", "review": True}
+    with na.locked():
+        if not _rate_ok(na, [("ip:" + r.ip, RATE["ip"]), ("biz:" + bizno, RATE["biz"])]):
+            return na.TOO_MANY
+    rec = find_member(bizno, phone)
+    if not rec:
+        return "404 Not Found", {"ok": False, "error": "일치하는 가입 정보가 없어요. 서비스 신청 때 입력한 사업자등록번호와 연락처를 확인해 주세요."}
+    msg = member_state(rec)
+    if msg:
+        return "403 Forbidden", {"ok": False, "error": msg}
+    email = str(rec.get("email", "")).strip()
+    if not mail.EMAIL_RE.match(email):
+        return "409 Conflict", {"ok": False, "error": "등록된 이메일이 없어 인증번호를 보낼 수 없어요. 관리자에게 문의해 주세요."}
+    code = "%06d" % secrets.randbelow(10 ** 6)
+    with na.locked():
+        codes = {k: v for k, v in na.jread(_p("app_codes.json"), {}).items() if v.get("exp", 0) > time.time()}
+        codes[bizno] = {"hash": _h(bizno, phone, code), "exp": time.time() + CODE_SEC, "tries": 0}
+        na.jwrite(_p("app_codes.json"), codes)
+    try:
+        mail.send(email, "[Bizone] 앱 로그인 인증번호 %s" % code,
+                  "Bizone 앱 로그인 인증번호입니다.\n\n    %s\n\n5분 안에 앱에 입력해 주세요.\n"
+                  "본인이 요청하지 않았다면 이 메일은 무시하셔도 됩니다.\n\n"
+                  "— Bizone 조달정보 알림 (조달청·나라장터와 무관한 민간 서비스)\nhttps://bizone.dscloud.biz/" % code)
+    except mail.MailError as e:
+        with na.locked():
+            codes = na.jread(_p("app_codes.json"), {})
+            codes.pop(bizno, None)
+            na.jwrite(_p("app_codes.json"), codes)
+        na.alert("[Bizone] 앱 인증번호 메일 발송 실패 ⚠️\n%s (%s)\n%s" % (rec.get("name", ""), rec.get("code", ""), e))
+        return "503 Service Unavailable", {"ok": False, "error": "인증번호 메일을 보내지 못했어요. 잠시 후 다시 시도해 주세요."}
+    return "200 OK", {"ok": True, "email": mail.mask_email(email)}
+
+
+def verify_code(na, r):
+    bizno, phone, code = _digits(r.s("bizno")), _digits(r.s("phone")), _digits(r.s("code"))
+    if not (na.valid_bizno(bizno) and re.fullmatch(r"0\d{8,10}", phone) and re.fullmatch(r"\d{6}", code)):
+        return "400 Bad Request", {"ok": False, "error": "입력한 내용을 다시 확인해 주세요."}
+    with na.locked():
+        if not _rate_ok(na, [("vip:" + r.ip, VERIFY_RATE)]):
+            return na.TOO_MANY
+    rv = _review()
+    review = bool(rv and rv["bizno"] == bizno and rv["phone"] == phone)
+    if review:
+        ok = hmac.compare_digest(rv["code"], code)
+    else:
+        with na.locked():
+            codes = na.jread(_p("app_codes.json"), {})
+            rec = codes.get(bizno)
+            if not rec or rec.get("exp", 0) < time.time() or rec.get("tries", 0) >= CODE_TRIES:
+                codes.pop(bizno, None)
+                ok = False
+            else:
+                ok = hmac.compare_digest(rec["hash"], _h(bizno, phone, code))
+                if ok:
+                    codes.pop(bizno, None)
+                else:
+                    rec["tries"] = rec.get("tries", 0) + 1
+            na.jwrite(_p("app_codes.json"), codes)
+    if not ok:
+        na.time.sleep(0.5)
+        return "401 Unauthorized", {"ok": False, "error": "인증번호가 틀렸거나 만료됐어요. 다시 받으려면 '인증번호 다시 받기'를 눌러 주세요."}
+    rec = find_member(bizno, phone)
+    if not rec:
+        return "404 Not Found", {"ok": False, "error": "일치하는 가입 정보가 없어요."}
+    msg = member_state(rec)
+    if msg:
+        return "403 Forbidden", {"ok": False, "error": msg}
+    token = secrets.token_urlsafe(32)
+    now = na.now_str()
+    with na.locked():
+        devs = na.jread(_p("app_devices.json"), {})
+        mine = sorted((v.get("seen", ""), k) for k, v in devs.items() if v.get("bizno") == bizno)
+        for _, k in mine[:max(0, len(mine) - (MAX_DEVICES - 1))]:   # 오래된 기기부터 정리
+            devs.pop(k, None)
+        devs[_h(token)] = {"bizno": bizno, "code": rec.get("code", ""), "created": now, "seen": now,
+                           "device": re.sub(r"[\x00-\x1f\x7f]", "", r.s("device"))[:60], "fcm": "", "review": review}
+        na.jwrite(_p("app_devices.json"), devs)
+    return "200 OK", {"ok": True, "token": token, "member": member_info(rec)}
+
+
+# ======================================================================= 기기 토큰
+def device(na, r):
+    """(토큰 해시, 기기 기록, 회원 줄) 또는 (None, None, 오류 응답)"""
+    auth = r.env.get("HTTP_AUTHORIZATION", "")
+    token = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
+    if not re.fullmatch(r"[A-Za-z0-9_\-]{20,100}", token):
+        return None, None, ("401 Unauthorized", {"ok": False, "error": "다시 로그인해 주세요.", "login": True})
+    th = _h(token)
+    dev = na.jread(_p("app_devices.json"), {}).get(th)
+    if not dev:
+        return None, None, ("401 Unauthorized", {"ok": False, "error": "다시 로그인해 주세요.", "login": True})
+    rec = find_member(dev["bizno"])
+    msg = member_state(rec) if rec else "가입 정보를 찾을 수 없어요."
+    if msg:                                          # 해지·중지·삭제 → 토큰 끊기
+        with na.locked():
+            devs = na.jread(_p("app_devices.json"), {})
+            devs.pop(th, None)
+            na.jwrite(_p("app_devices.json"), devs)
+        return None, None, ("401 Unauthorized", {"ok": False, "error": msg, "login": True})
+    if not str(dev.get("seen", "")).startswith(na.now_str()[:13]):   # 1시간에 한 번만 '마지막 사용' 기록
+        with na.locked():
+            devs = na.jread(_p("app_devices.json"), {})
+            if th in devs:
+                devs[th]["seen"] = na.now_str()
+                na.jwrite(_p("app_devices.json"), devs)
+    return th, dev, rec
+
+
+def member_info(rec):
+    m = bizone._member(rec, 0)
+    return {"code": rec.get("code", ""), "name": rec.get("name", ""), "bizno": _digits(rec.get("bizno")),
+            "phone": _digits(rec.get("phone")), "email": mail.mask_email(rec.get("email", "")),
+            "plan": rec.get("plan", "") or "무료", "include": m["include"], "all": m["all"], "exclude": m["exclude"],
+            "kinds": m["kinds"], "pre": m["pre"], "amount": rec.get("amount", ""), "conditionError": m.get("error", "")}
+
+
+# ======================================================================= 공고
+def _day_index(day):
+    """그날 원본에서 필요한 칸만 뽑은 사본 {received, bids, pres} — 원본 수정 시각이 바뀌면 다시 만듦"""
+    srcs = [os.path.join(bizone.data_dir(), sub, day + ".json") for sub in ("bids", "prespec")]
+    sig = [int(os.path.getmtime(p)) if os.path.isfile(p) else 0 for p in srcs]
+    if not any(sig):
+        return None
+    idx_dir = _p("app_index")
+    path = os.path.join(idx_dir, day + ".json")
+    cached = bizone._jread(path, None)
+    if cached and cached.get("sig") == sig:
+        return cached
+    out = {"sig": sig, "received": "", "bids": [], "pres": []}
+    ends = []
+    for p, key, keys in ((srcs[0], "bids", BID_KEYS), (srcs[1], "pres", PRE_KEYS)):
+        raw = bizone._jread(p, None)
+        if not raw:
+            continue
+        end = str((raw.get("period") or ["", ""])[-1])
+        if re.fullmatch(r"\d{12}", end):
+            ends.append(end)
+        out[key] = [{k: it.get(k) for k in keys if it.get(k) not in (None, "")} for it in raw.get("items", [])]
+    if ends:                                         # 받은 시각 = 수집 기간 끝 (예약 실행 시각)
+        e = max(ends)
+        out["received"] = "%s-%s-%s %s:%s" % (e[:4], e[4:6], e[6:8], e[8:10], e[10:12])
+    os.makedirs(idx_dir, exist_ok=True)
+    bizone._jwrite(path, out)
+    for old in sorted(n for n in os.listdir(idx_dir) if n.endswith(".json"))[:-(MAX_DAYS + 2)]:
+        try:
+            os.remove(os.path.join(idx_dir, old))
+        except OSError:
+            pass
+    return out
+
+
+def _t(s):
+    """'2026-12-01 10:58:04' → '2026-12-01 10:58' (형식이 다르면 그대로)"""
+    s = str(s or "").strip()
+    return s[:16] if re.match(r"^\d{4}-\d\d-\d\d \d\d:\d\d", s) else s
+
+
+def _days(n, today=None):
+    folder = os.path.join(bizone.data_dir(), "bids")
+    try:
+        names = os.listdir(folder)
+    except OSError:
+        names = []
+    try:
+        names += os.listdir(os.path.join(bizone.data_dir(), "prespec"))
+    except OSError:
+        pass
+    since = ((today or datetime.date.today()) - datetime.timedelta(days=n - 1)).strftime("%Y%m%d")
+    return sorted({x[:8] for x in names if re.fullmatch(r"\d{8}\.json", x) and x[:8] >= since}, reverse=True)
+
+
+def notices(rec, days=DEFAULT_DAYS, today=None):
+    """회원 조건에 맞는 최근 days 일 공고 (최신 수집일 먼저, 같은 날은 마감 빠른 순)"""
+    m = bizone._member(rec, 0)
+    if m.get("error"):
+        return [], m["error"]
+    out, seen = [], set()
+    for day in _days(days, today):
+        idx = _day_index(day)
+        if not idx:
+            continue
+        got = []
+        for it in idx["bids"]:
+            hits = bizone.match(m, it, "bidNtceNm")
+            if hits is None:
+                continue
+            nid = "b:%s-%s" % (it.get("bidNtceNo", ""), it.get("bidNtceOrd", "000"))
+            if nid in seen:
+                continue
+            seen.add(nid)
+            got.append({"id": nid, "kind": "bid", "cat": it.get("_구분", ""), "title": str(it.get("bidNtceNm", "")).strip(),
+                        "agency": it.get("ntceInsttNm", ""), "demand": it.get("dminsttNm", ""),
+                        "no": "%s-%s" % (it.get("bidNtceNo", ""), it.get("bidNtceOrd", "")) if it.get("bidNtceOrd") else it.get("bidNtceNo", ""),
+                        "amount": bizone.item_amount(it) or None, "method": it.get("cntrctCnclsMthdNm", ""),
+                        "deadline": _t(it.get("bidClseDt")), "opening": _t(it.get("opengDt")), "posted": _t(it.get("bidNtceDt")),
+                        "keywords": [h for h in hits if h != "*"], "received": idx["received"],
+                        "url": it.get("bidNtceDtlUrl") if str(it.get("bidNtceDtlUrl", "")).startswith("https://") else G2B})
+        if m["pre"]:
+            for it in idx["pres"]:
+                hits = bizone.match(m, it, "prdctClsfcNoNm")
+                if hits is None:
+                    continue
+                nid = "p:%s" % it.get("bfSpecRgstNo", "")
+                if nid in seen:
+                    continue
+                seen.add(nid)
+                url = str(it.get("specDocFileUrl1", ""))
+                got.append({"id": nid, "kind": "pre", "cat": it.get("_구분", ""), "title": str(it.get("prdctClsfcNoNm", "")).strip(),
+                            "agency": it.get("orderInsttNm", ""), "demand": it.get("rlDminsttNm", ""),
+                            "no": it.get("bfSpecRgstNo", ""), "amount": bizone.item_amount(it) or None, "method": "",
+                            "deadline": _t(it.get("opninRgstClseDt")), "opening": "", "posted": _t(it.get("rcptDt")),
+                            "keywords": [h for h in hits if h != "*"], "received": idx["received"],
+                            "url": url if url.startswith("https://") else G2B})
+        got.sort(key=lambda x: (x["deadline"] or "9999", x["id"]))
+        out += got
+    return out, ""
+
+
+# ======================================================================= 라우터
+def route(na, r, a):
+    """(HTTP 상태, 응답 dict). a = 'app/' 뒤 경로"""
+    if a == "code" and r.method == "POST":
+        return request_code(na, r)
+    if a == "verify" and r.method == "POST":
+        return verify_code(na, r)
+    th, dev, rec = device(na, r)
+    if th is None:
+        return rec
+    if a == "me" and r.method == "GET":
+        return "200 OK", {"ok": True, "member": member_info(rec), "review": bool(dev.get("review"))}
+    if a == "notices" and r.method == "GET":
+        try:
+            days = max(1, min(MAX_DAYS, int(r.qs.get("days") or DEFAULT_DAYS)))
+        except ValueError:
+            days = DEFAULT_DAYS
+        items, warn = notices(rec, days)
+        return "200 OK", {"ok": True, "days": days, "items": items, "warning": warn,
+                          "updated": max([x["received"] for x in items] + [""])}
+    if a == "fcm" and r.method == "POST":
+        tok = r.s("token")
+        if tok and not re.fullmatch(r"[A-Za-z0-9_:\-]{20,300}", tok):
+            return "400 Bad Request", {"ok": False, "error": "잘못된 푸시 토큰입니다."}
+        with na.locked():
+            devs = na.jread(_p("app_devices.json"), {})
+            if th in devs:
+                devs[th]["fcm"] = tok
+                devs[th]["push"] = bool(r.body.get("enabled", True)) if isinstance(r.body, dict) else True
+                na.jwrite(_p("app_devices.json"), devs)
+        return "200 OK", {"ok": True}
+    if a == "logout" and r.method == "POST":
+        with na.locked():
+            devs = na.jread(_p("app_devices.json"), {})
+            devs.pop(th, None)
+            na.jwrite(_p("app_devices.json"), devs)
+        return "200 OK", {"ok": True}
+    return "404 Not Found", {"ok": False, "error": "없는 기능입니다."}
+
+
+def devices_for(code):
+    """관리자용: 회원코드의 등록 기기 수"""
+    return sum(1 for v in bizone._jread(_p("app_devices.json"), {}).values() if v.get("code") == code)

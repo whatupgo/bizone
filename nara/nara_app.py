@@ -31,6 +31,8 @@ import core  # noqa: E402
 import bizone  # noqa: E402
 import report  # noqa: E402
 import telegram  # noqa: E402
+import mail  # noqa: E402
+import app_api  # noqa: E402
 
 
 def alert(text, link=None):
@@ -503,6 +505,8 @@ def admin_api(r, a, me):
                           "reportDay": report.REPORT_DAY, "trendMonths": report.TREND_MONTHS}
     if a == "telegram" and r.method == "GET":      # 텔레그램 알림 연결 상태
         return "200 OK", dict(telegram.status(), ok=True)
+    if a == "mail" and r.method == "GET":          # 메일 발송(SMTP) 설정 상태 — 비밀번호는 안 내려감
+        return "200 OK", dict(mail.status(), ok=True)
     if a == "cancels" and r.method == "GET":
         rows = bizone.cancel_rows()
         rows.sort(key=lambda c: (c.get("status") != "대기", -(int(c["no"]) if str(c.get("no", "")).isdigit() else 0)))
@@ -534,6 +538,20 @@ def admin_api(r, a, me):
             return "200 OK", {"ok": True}
         except telegram.TelegramError as e:
             return "400 Bad Request", {"ok": False, "error": str(e)}
+    if a == "mail/save":
+        with locked():
+            err = mail.set_config(r.body if isinstance(r.body, dict) else {})
+        if err:
+            return "400 Bad Request", {"ok": False, "error": err}
+        return "200 OK", dict(mail.status(), ok=True)
+    if a == "mail/test":
+        to = r.s("to") or mail.load().get("from_addr", "")
+        try:
+            mail.send(to, "[Bizone] 메일 발송 시험",
+                      "Bizone 메일 발송 시험 메일입니다.\n앱 로그인 인증번호가 이 설정으로 발송됩니다.\n(%s, %s)" % (now_str()[:16], me["name"]))
+        except mail.MailError as e:
+            return "400 Bad Request", {"ok": False, "error": str(e)}
+        return "200 OK", {"ok": True, "to": to}
     if a == "reports/make":                        # 회원 한 명 리포트 만들기 (데이터가 모자라면 조금 보충)
         code, ym = r.s("code"), r.s("month")
         if not re.fullmatch(r"20\d{2}(0[1-9]|1[0-2])", ym):
@@ -722,6 +740,11 @@ def _route(r, sr):
 
     if r.method == "POST" and r.env.get("HTTP_X_REQUESTED_WITH") != "nara":
         return fail(sr, "잘못된 요청입니다.", "403 Forbidden")
+
+    # ---------- Bizone 안드로이드 앱 (쿠키 대신 기기 토큰) — app_api.py
+    if a.startswith("app/"):
+        status, obj = app_api.route(sys.modules[__name__], r, a[4:])
+        return reply(sr, obj, status)
 
     # ---------- 로그인 없이
     if a == "setup-status":

@@ -119,6 +119,7 @@ dialog::backdrop{background:rgba(20,15,61,.5)}
     <button class="tab" role="tab" aria-selected="false" data-tab="cancels">🚪 해지 신청 <span class="badge" id="waitBadge" hidden>0</span></button>
     <button class="tab" role="tab" aria-selected="false" data-tab="reports">📊 낙찰 리포트</button>
     <button class="tab" role="tab" aria-selected="false" data-tab="notify">🔔 텔레그램 알림 <span class="badge" id="notifyBadge" hidden>!</span></button>
+    <button class="tab" role="tab" aria-selected="false" data-tab="mail">✉️ 메일 발송 <span class="badge" id="mailBadge" hidden>!</span></button>
   </div>
 
   <section id="pMembers">
@@ -189,6 +190,59 @@ dialog::backdrop{background:rgba(20,15,61,.5)}
         </ol>
         <p class="hint">홈페이지 <b>서비스 신청·신청 변경·해지신청</b>이 들어오면 알림이 옵니다. 알림은 '시작'을 누른 내 채팅으로만 가고,
           토큰은 서버 비공개 폴더(data/telegram.json)에만 저장됩니다.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="pMail" hidden>
+    <div class="kgrid">
+      <div class="kcard">
+        <h3>✉️ 메일 발송 (SMTP)</h3>
+        <div id="eState" class="kstate">불러오는 중…</div>
+        <form id="eForm" class="kform" autocomplete="off">
+          <label>SMTP 서버</label>
+          <input id="eHost" placeholder="예) smtp.gmail.com" spellcheck="false">
+          <label>포트 · 보안 방식</label>
+          <div style="display:flex;gap:8px">
+            <input id="ePort" type="number" min="1" max="65535" placeholder="465" style="max-width:110px">
+            <select id="eSec"><option value="ssl">SSL (보통 465)</option><option value="starttls">STARTTLS (보통 587)</option><option value="none">없음 (권장 안 함)</option></select>
+          </div>
+          <label>로그인 아이디</label>
+          <input id="eUser" placeholder="예) bizone.notice@gmail.com" spellcheck="false">
+          <label>비밀번호 <span class="hint" id="ePwNow"></span></label>
+          <input id="ePw" type="password" placeholder="비워 두면 저장된 비밀번호 유지" autocomplete="new-password">
+          <label>보내는 사람 주소 · 이름</label>
+          <div style="display:flex;gap:8px">
+            <input id="eFrom" placeholder="보내는 메일 주소" spellcheck="false">
+            <input id="eName" placeholder="Bizone" style="max-width:140px">
+          </div>
+          <button class="btn primary" type="submit">저장</button>
+          <span class="msg" id="eMsg"></span>
+        </form>
+        <h3 style="margin-top:22px">시험 메일</h3>
+        <form id="eTestForm" class="kform" autocomplete="off">
+          <label>받는 주소 <span class="hint">(비우면 보내는 사람 주소로)</span></label>
+          <input id="eTo" placeholder="받아 볼 메일 주소" spellcheck="false">
+          <button class="btn" type="submit" id="eTestBtn">시험 메일 보내기</button>
+        </form>
+      </div>
+      <div class="kcard guide">
+        <h3>무엇에 쓰나요</h3>
+        <p>안드로이드 앱 로그인 때 회원이 등록한 이메일로 <b>6자리 인증번호</b>를 보냅니다. 설정이 없으면 앱에 로그인할 수 없습니다.</p>
+        <h3>Gmail 로 보내기</h3>
+        <ol>
+          <li>보낼 구글 계정에서 <b>2단계 인증</b>을 켭니다 (구글 계정 → 보안)</li>
+          <li>구글 계정 → 보안 → <b>앱 비밀번호</b>에서 16자리 비밀번호를 만듭니다</li>
+          <li>SMTP 서버 <code>smtp.gmail.com</code>, 포트 <code>465</code>, SSL, 아이디 = 메일 주소, 비밀번호 = 앱 비밀번호</li>
+          <li>저장 후 <b>시험 메일 보내기</b>로 확인</li>
+        </ol>
+        <h3>네이버 메일로 보내기</h3>
+        <ol>
+          <li>네이버 메일 → 환경설정 → POP3/IMAP 설정에서 <b>SMTP 사용</b>을 켭니다</li>
+          <li><code>smtp.naver.com</code>, 포트 <code>465</code>, SSL, 아이디(@ 앞부분), 네이버 비밀번호(2단계 인증이면 애플리케이션 비밀번호)</li>
+        </ol>
+        <p class="hint">비밀번호는 서버 비공개 폴더(data/mail.json)에만 저장되고 이 화면에도 다시 나오지 않습니다.
+          보내는 사람 주소는 로그인 계정과 같게 하세요 (다르면 스팸으로 분류되기 쉽습니다).</p>
       </div>
     </div>
   </section>
@@ -413,6 +467,39 @@ $("#tOff").onclick = async () => {
   await post("api/admin/telegram/disconnect"); toast("연결을 끊었습니다"); loadTelegram();
 };
 
+/* ---------- 메일 발송 ---------- */
+async function loadMail(){
+  const s = await get("api/admin/mail");
+  if (!s.ok) { $("#eState").textContent = s.error || "불러오지 못했습니다"; return; }
+  $("#eState").innerHTML = (s.configured
+      ? `<span class="big" style="color:var(--mint)">● 설정됨</span><br>${esc(s.fromName || "Bizone")} &lt;${esc(s.fromAddr)}&gt; · ${esc(s.host)}:${esc(s.port)}`
+      : `<span class="big" style="color:var(--muted)">○ 설정 안 됨</span><br>앱 로그인 인증번호를 보내려면 아래를 채워 저장하세요.`) +
+    (s.lastSent ? `<br>마지막 발송: ${esc(s.lastSent)}` : "") + (s.lastError ? `<br><span class="msg err">⚠ ${esc(s.lastError)}</span>` : "");
+  if (!$("#eHost").value) {
+    $("#eHost").value = s.host || ""; $("#ePort").value = s.port || 465; $("#eSec").value = s.security || "ssl";
+    $("#eUser").value = s.user || ""; $("#eFrom").value = s.fromAddr || ""; $("#eName").value = s.fromName || "Bizone";
+  }
+  $("#ePwNow").textContent = s.hasPassword ? "(저장됨)" : "(아직 없음)";
+  $("#eTestBtn").disabled = !s.configured;
+  $("#mailBadge").hidden = !(s.lastError || !s.configured);
+}
+$("#eForm").onsubmit = async e => {
+  e.preventDefault();
+  $("#eMsg").textContent = "저장 중…"; $("#eMsg").className = "msg";
+  const r = await post("api/admin/mail/save", {host: $("#eHost").value.trim(), port: $("#ePort").value, security: $("#eSec").value,
+    user: $("#eUser").value.trim(), password: $("#ePw").value, from_addr: $("#eFrom").value.trim(), from_name: $("#eName").value.trim()});
+  $("#eMsg").textContent = r.ok ? "저장했어요. 시험 메일로 확인하세요." : r.error; $("#eMsg").className = "msg" + (r.ok ? "" : " err");
+  if (r.ok) { $("#ePw").value = ""; loadMail(); }
+};
+$("#eTestForm").onsubmit = async e => {
+  e.preventDefault();
+  $("#eTestBtn").disabled = true; $("#eTestBtn").textContent = "보내는 중…";
+  try {
+    const r = await post("api/admin/mail/test", {to: $("#eTo").value.trim()});
+    if (!r.ok) alert(r.error); else toast(`${r.to} 로 시험 메일을 보냈어요`);
+  } finally { $("#eTestBtn").textContent = "시험 메일 보내기"; loadMail(); }
+};
+
 /* ---------- 공통 ---------- */
 function stats(){
   $("#sAll").textContent = MEMBERS.length;
@@ -425,11 +512,13 @@ document.querySelectorAll(".tab").forEach(t => t.onclick = () => {
   document.querySelectorAll(".tab").forEach(x => x.setAttribute("aria-selected", x === t));
   $("#pMembers").hidden = t.dataset.tab !== "members"; $("#pCancels").hidden = t.dataset.tab !== "cancels";
   $("#pReports").hidden = t.dataset.tab !== "reports"; $("#pNotify").hidden = t.dataset.tab !== "notify";
+  $("#pMail").hidden = t.dataset.tab !== "mail";
   if (t.dataset.tab === "reports") loadReports();
   if (t.dataset.tab === "notify") loadTelegram();
+  if (t.dataset.tab === "mail") loadMail();
   history.replaceState(null, "", "#" + t.dataset.tab);
 });
-loadTelegram();
+loadTelegram(); loadMail();
 if (location.hash.length > 1) { const t = document.querySelector(`.tab[data-tab="${location.hash.slice(1)}"]`); if (t) t.click(); }
 $("#logout").onclick = async () => { await post("api/logout"); location.href = "login"; };
 get("api/me").then(r => { $("#me").textContent = r.user ? "👤 " + r.user : ""; });
