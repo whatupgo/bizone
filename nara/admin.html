@@ -20,7 +20,7 @@ header .sp{flex:1}
 header a,header button{color:#D8D5FF;text-decoration:none;background:none;border:0;cursor:pointer;font-size:13px}
 header a:hover,header button:hover{color:#fff}
 main{max-width:1400px;margin:0 auto;padding:24px}
-.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
+.stats{display:grid;grid-template-columns:repeat(5,1fr);gap:14px}
 .stat{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px 20px}
 .stat span{color:var(--muted);font-size:13px;font-weight:600}
 .stat b{display:block;font-size:28px;letter-spacing:-.5px;margin-top:2px}
@@ -54,6 +54,7 @@ td.kw{min-width:170px;max-width:280px;color:var(--ink2)}
 .p-off{background:#EEEEF4;color:var(--muted)}
 .p-cancel{background:var(--hotbg);color:var(--hot)}
 .p-wait{background:var(--amberbg);color:var(--amber)}
+.p-exp{background:var(--amberbg);color:var(--amber)}
 .p-err{background:var(--hotbg);color:var(--hot)}
 .empty{padding:48px;text-align:center;color:var(--muted)}
 .infobox{background:#fff;border:1px solid var(--line);border-radius:14px;padding:14px 18px;margin-bottom:12px;font-size:13.5px;line-height:1.7}
@@ -110,6 +111,7 @@ dialog::backdrop{background:rgba(20,15,61,.5)}
   <section class="stats">
     <div class="stat"><span>전체 회원</span><b id="sAll">-</b></div>
     <div class="stat"><span>사용 중</span><b id="sOn">-</b></div>
+    <div class="stat" id="sExpBox" style="cursor:pointer" title="눌러서 무료 만료 회원만 보기"><span>⏸ 무료 만료</span><b id="sExp">-</b></div>
     <div class="stat"><span>해지</span><b id="sCancel">-</b></div>
     <div class="stat warn"><span>해지 승인 대기</span><b id="sWait">-</b></div>
   </section>
@@ -127,7 +129,7 @@ dialog::backdrop{background:rgba(20,15,61,.5)}
       <input type="search" id="q" placeholder="사업명·사업자번호·이름·연락처·이메일·포함 단어 검색">
       <select id="filter">
         <option value="">전체</option><option value="on">사용 중</option><option value="off">사용 안 함</option>
-        <option value="cancel">해지</option><option value="err">조건 오류</option>
+        <option value="expired">⏸ 무료 만료(발송 중지)</option><option value="cancel">해지</option><option value="err">조건 오류</option>
       </select>
       <button class="btn primary" id="addBtn">＋ 회원 추가</button>
       <a class="btn" href="api/automate/file?c=&amp;f=members.xlsx">⬇ members.xlsx</a>
@@ -278,6 +280,7 @@ function toast(t){ const el = $("#toast"); el.textContent = t; el.classList.add(
 function state(m){
   if (yes(m.cancelled)) return ["cancel", '<span class="pill p-cancel">해지</span>'];
   if (m._error) return ["err", '<span class="pill p-err" title="' + esc(m._error) + '">조건 오류</span>'];
+  if (m._expired) return ["expired", `<span class="pill p-exp" title="무료 기간(1개월) 종료 — ${esc(m._freeUntil)}부터 발송 중지. 요금제를 월간·연간으로 바꾸면 다시 발송">⏸ 무료 만료</span>`];
   if (m._active) return ["on", '<span class="pill p-on">사용 중</span>'];
   return ["off", '<span class="pill p-off">사용 안 함</span>'];
 }
@@ -315,7 +318,7 @@ function field(k, label, v){
 function openMember(m){
   CUR = m;
   $("#dlgTitle").textContent = m ? `${m.name || "(이름 없음)"} — ${m.code || "코드 미발급"}` : "회원 추가";
-  $("#dlgState").innerHTML = m ? state(m)[1] : "";
+  $("#dlgState").innerHTML = m ? state(m)[1] + (m._freeUntil && !yes(m.cancelled) ? ` <span class="hint">무료 기간: ${esc(m._freeUntil)}부터 발송 중지${m._expired ? " (계속 받으려면 요금제를 월간·연간으로)" : ""}</span>` : "") : "";
   $("#dlgBody").innerHTML = COLS.map(c => field(c[0], c[1], m ? m[c[0]] : (c[0] === "kinds" ? "용역" : ""))).join("") +
     (m && m._error ? `<div class="wide msg err">⚠ ${esc(m._error)}</div>` : "");
   $("#delBtn").hidden = !m; $("#notifyBtn").hidden = !m; $("#notifyCancelBtn").hidden = !m; $("#dlgMsg").textContent = ""; $("#dlgMsg").className = "msg";
@@ -325,6 +328,7 @@ $("#mBody").onclick = e => { const tr = e.target.closest("tr[data-code]"); if (t
 $("#addBtn").onclick = () => openMember(null);
 $("#cancelBtn").onclick = () => $("#dlg").close();
 $("#q").oninput = renderMembers; $("#filter").onchange = renderMembers;
+$("#sExpBox").onclick = () => { document.querySelector('.tab[data-tab="members"]').click(); $("#filter").value = "expired"; renderMembers(); };
 $("#mForm").onsubmit = async e => {
   e.preventDefault();
   const fields = {}; new FormData($("#mForm")).forEach((v, k) => { if (k !== "code") fields[k] = v; });
@@ -505,6 +509,7 @@ function stats(){
   $("#sAll").textContent = MEMBERS.length;
   $("#sOn").textContent = MEMBERS.filter(m => state(m)[0] === "on").length;
   $("#sCancel").textContent = MEMBERS.filter(m => yes(m.cancelled)).length;
+  $("#sExp").textContent = MEMBERS.filter(m => state(m)[0] === "expired").length;
   const w = CANCELS.filter(c => c.status === "대기").length;
   $("#sWait").textContent = w; $("#waitBadge").textContent = w; $("#waitBadge").hidden = !w;
 }

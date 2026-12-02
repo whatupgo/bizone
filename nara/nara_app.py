@@ -491,6 +491,9 @@ def admin_api(r, a, me):
             m = ms.get(row.get("code"), {})
             row["_error"] = m.get("error", "")
             row["_active"] = bool(m.get("active"))
+            until = bizone.free_until(row.get("joined")) if bizone.is_free(row.get("plan")) else None
+            row["_freeUntil"] = until.strftime("%Y-%m-%d") if until else ""   # 이날부터 발송 중지
+            row["_expired"] = bool(m.get("active")) and bizone.free_expired(m)
         return "200 OK", {"ok": True, "members": rows, "cols": [[c[0], c[1]] for c in bizone.MEMBER_COLS]}
     if a == "reports" and r.method == "GET":       # 낙찰 결과 통계 리포트 목록 + 데이터 수집 현황
         members = [m for m in bizone.load_members()[0] if m["active"] and not m.get("error")] if bizone.member_rows() else []

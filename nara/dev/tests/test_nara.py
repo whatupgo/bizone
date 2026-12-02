@@ -746,6 +746,21 @@ class TestCancelAdmin(SignupBase):
         finally:
             os.remove(nara_app.ADMIN_IPS)
 
+    def test_admin_shows_free_expired(self):
+        """관리자 회원 목록: 무료 기간 끝난 회원은 _expired, 월간으로 바꾸면 풀림"""
+        self.sign({})
+        a = self.admin()
+        rows = self.rows()
+        rows[0]["joined"] = "2026-01-05 10:00:00"
+        nara_app.bizone.save_member_rows(rows)
+        m = a.get("/nara/api/admin/members")["json"]["members"][0]
+        self.assertEqual((m["_expired"], m["_freeUntil"]), (True, "2026-02-05"))
+        f = {k: v for k, v in m.items() if not k.startswith("_") and k != "code"}
+        f["plan"] = "월간"
+        self.assertTrue(a.post("/nara/api/admin/members/save", {"code": m["code"], "fields": f})["json"]["ok"])
+        m = a.get("/nara/api/admin/members")["json"]["members"][0]
+        self.assertEqual((m["_expired"], m["_freeUntil"], m["_active"]), (False, "", True))
+
     def test_admin_edit_add_delete(self):
         self.sign({})
         a = self.admin()
