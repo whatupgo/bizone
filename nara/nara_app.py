@@ -31,6 +31,13 @@ import core  # noqa: E402
 import bizone  # noqa: E402
 import report  # noqa: E402
 import kakao  # noqa: E402
+import telegram  # noqa: E402
+
+
+def alert(text, link=None):
+    """관리자 알림 — 연결된 곳(텔레그램·카카오톡)으로. 실패해도 예외 없음"""
+    telegram.notify(text, link)
+    kakao.notify(text, link)
 
 try:
     import fcntl  # NAS(리눅스)
@@ -391,7 +398,7 @@ def add_cancel(r):
                      "bizno": bz, "person": member.get("person", ""), "phone": member.get("phone", ""),
                      "email": member.get("email", ""), "status": "대기"})
         bizone.write_cancels(rows)
-    kakao.notify("[Bizone] 해지신청 접수 🚪\n%s (%s) · %s\n%s %s\n관리자 페이지에서 승인해 주세요 (접수 %d번)"
+    alert("[Bizone] 해지신청 접수 🚪\n%s (%s) · %s\n%s %s\n관리자 페이지에서 승인해 주세요 (접수 %d번)"
                  % (member.get("name", ""), member.get("code", ""), bz, member.get("person", ""), member.get("phone", ""), no),
                  admin_url(r))
     return "200 OK", {"ok": True, "state": "requested", "no": no}
@@ -472,6 +479,8 @@ def admin_api(r, a, me):
                           "coverage": {k: {"got": g, "total": t} for k, (g, t) in cov.items()},
                           "since": t0.isoformat(), "state": bizone._jread(report._state_path(), {}),
                           "reportDay": report.REPORT_DAY, "trendMonths": report.TREND_MONTHS}
+    if a == "telegram" and r.method == "GET":      # 텔레그램 알림 연결 상태
+        return "200 OK", dict(telegram.status(), ok=True)
     if a == "kakao" and r.method == "GET":         # 카카오톡 알림 연결 상태
         return "200 OK", dict(kakao.status(), ok=True, redirectUri=kakao_redirect(r), site=base_url(r))
     if a == "cancels" and r.method == "GET":
@@ -480,6 +489,31 @@ def admin_api(r, a, me):
         return "200 OK", {"ok": True, "cancels": rows}
     if r.method != "POST":
         return "404 Not Found", {"ok": False, "error": "없는 기능입니다."}
+    if a == "telegram/token":
+        token = r.s("token")
+        if not re.fullmatch(r"\d{5,15}:[A-Za-z0-9_\-]{30,60}", token):
+            return "400 Bad Request", {"ok": False, "error": "봇 토큰 형식이 아닙니다. BotFather 가 준 '숫자:영문' 형태 전체를 넣어 주세요."}
+        try:
+            with locked():
+                bot = telegram.set_token(token)
+        except telegram.TelegramError as e:
+            return "400 Bad Request", {"ok": False, "error": str(e)}
+        return "200 OK", {"ok": True, "bot": bot, "link": telegram.link()}
+    if a in ("telegram/confirm", "telegram/test", "telegram/disconnect"):
+        try:
+            if a.endswith("confirm"):
+                with locked():
+                    ok, msg = telegram.confirm()
+                return ("200 OK" if ok else "400 Bad Request"), {"ok": ok, "error": "" if ok else msg, "message": msg}
+            if a.endswith("test"):
+                telegram.send("[Bizone] 텔레그램 알림 시험 메시지예요 🔔\n홈페이지 서비스 신청·해지신청이 들어오면 이렇게 알려 드려요.\n(%s, %s)"
+                              % (now_str()[:16], me["name"]), admin_url(r))
+                return "200 OK", {"ok": True}
+            with locked():
+                telegram.disconnect()
+            return "200 OK", {"ok": True}
+        except telegram.TelegramError as e:
+            return "400 Bad Request", {"ok": False, "error": str(e)}
     if a == "kakao/key":
         key, secret = r.s("rest_key"), r.s("client_secret")
         if not re.fullmatch(r"[0-9a-fA-F]{32}", key):
@@ -617,7 +651,7 @@ def add_signup(r):
             "joined": now_str(), "name": name, "bizno": "%s-%s-%s" % (bizno[:3], bizno[3:5], bizno[5:]),
             "person": person, "phone": fmt_phone(phone), "email": email, "include": include, "exclude": exclude,
             "kinds": kinds, "pre": "Y" if b.get("pre") is True else "N"})
-    kakao.notify("[Bizone] %s\n%s · %s %s\n구분: %s · 사전규격 %s\n포함: %s%s\n회원번호 %s"
+    alert("[Bizone] %s\n%s · %s %s\n구분: %s · 사전규격 %s\n포함: %s%s\n회원번호 %s"
                  % ("신청 내용 변경 ✏️" if updated else "새 서비스 신청 🎉", name, person, fmt_phone(phone), kinds,
                     "Y" if b.get("pre") is True else "N", include, ("\n제외: " + exclude) if exclude else "", code),
                  admin_url(r))

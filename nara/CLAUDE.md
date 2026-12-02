@@ -158,6 +158,14 @@ python dev\seed.py --reset   # dev/data 초기화
 - 저장 `data/kakao.json`(키·토큰, 권한 600, 응답·로그에 안 나감). 액세스 토큰 만료 5분 전 자동 갱신, 예약 실행이 매일 `kakao.refresh()`
   (리프레시 토큰 2개월 — 남은 기간 1개월 미만일 때 새로 받음). 결과는 automate.log 의 `kakao`
 - API `api/admin/kakao`(GET 상태), `kakao/key`, `kakao/login`(→url), `kakao/test`, `kakao/disconnect` (POST)
+- 2026-12-02 사용자 설정 중 KOE205(동의항목 talk_message 미설정)에서 막혀 텔레그램을 추가함
+
+## 텔레그램 알림 (`telegram.py`, 2026-12-02) — 추천
+- `nara_app.alert()` 가 텔레그램·카카오 둘 다 notify (연결된 쪽만, 실패해도 예외 없음)
+- 설정: @BotFather `/newbot` → 토큰을 관리자 페이지 **🔔 알림** 탭에 저장(`telegram/token` → getMe 확인, 1회용 코드 발급)
+  → `t.me/<봇>?start=<코드>` 로 봇 열고 '시작' → **연결 확인**(`telegram/confirm`: getUpdates 에서 '/start <코드>' 보낸 chat_id 저장, offset 으로 비움)
+- `data/telegram.json`(토큰·chat_id, 600). 오류 문구에서 토큰 가림. 버튼(inline_keyboard url)은 https 링크일 때만
+- API `api/admin/telegram`(GET), `telegram/token|confirm|test|disconnect` (POST)
 - 홈페이지 로컬 미리보기(launch `bizone-home`, 8792)는 로컬 nara 서버(8770)로 보냄 → 둘 다 띄워서 시험.
   로컬 서버(dev/serve.py)는 `NARA_PRESETS=dev/data/bizone` 이라 blog/bizone 의 실제 members.xlsx 를 안 건드림
 

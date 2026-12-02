@@ -887,6 +887,102 @@ class TestKakao(SignupBase):
         self.assertEqual(nara_app.kakao.load()["refresh_token"], "RT1")                   # 새 리프레시 토큰 없으면 유지
 
 
+class TestTelegram(SignupBase):
+    TOKEN = "1234567890:AAHabcdefghijklmnopqrstuvwxyz012345"
+
+    def fake(self, updates=None, fail_send=False):
+        calls = []
+
+        def f(token, method, params=None):
+            calls.append({"token": token, "method": method, "params": dict(params or {})})
+            if method == "getMe":
+                return {"id": 1, "username": "bizone_alert_bot", "first_name": "Bizone 알림"}
+            if method == "getUpdates":
+                return [] if (params or {}).get("offset") else list(updates or [])
+            if method == "sendMessage" and fail_send:
+                raise nara_app.telegram.TelegramError("텔레그램 오류: Forbidden: bot was blocked by the user")
+            return {"message_id": 7}
+        f.calls = calls
+        return f
+
+    def start_update(self, code, chat_id=555, text=None):
+        return {"update_id": 10, "message": {"chat": {"id": chat_id, "first_name": "홍", "last_name": "길동"},
+                                             "text": text or "/start " + code}}
+
+    def connect(self, a):
+        fake = self.fake()
+        with mock.patch.object(nara_app.telegram, "_call", fake):
+            r = a.post("/nara/api/admin/telegram/token", {"token": self.TOKEN})["json"]
+        self.assertTrue(r["ok"], r)
+        code = r["link"].split("start=")[1]
+        self.assertEqual(r["link"], "https://t.me/bizone_alert_bot?start=" + code)
+        fake = self.fake([self.start_update("wrong", 999), self.start_update(code)])
+        with mock.patch.object(nara_app.telegram, "_call", fake):
+            r = a.post("/nara/api/admin/telegram/confirm")["json"]
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(nara_app.telegram.load()["chat_id"], 555)                     # 코드를 보낸 채팅만
+        self.assertIn("offset", [c for c in fake.calls if c["method"] == "getUpdates"][-1]["params"])
+        return code
+
+    def test_token_confirm_and_status(self):
+        a = self.admin()
+        self.assertEqual(a.post("/nara/api/admin/telegram/token", {"token": "nope"})["status"], 400)
+        self.assertEqual(self.user(a).get("/nara/api/admin/telegram")["status"], 403)
+        with mock.patch.object(nara_app.telegram, "_call", self.fake()):
+            a.post("/nara/api/admin/telegram/token", {"token": self.TOKEN})
+        with mock.patch.object(nara_app.telegram, "_call", self.fake([])):           # 아직 시작 안 누름
+            r = a.post("/nara/api/admin/telegram/confirm")
+        self.assertEqual(r["status"], 400)
+        code = self.connect(a)
+        s = a.get("/nara/api/admin/telegram")
+        self.assertTrue(s["json"]["connected"])
+        self.assertEqual((s["json"]["bot"], s["json"]["chatName"]), ("bizone_alert_bot", "홍 길동"))
+        self.assertNotIn(self.TOKEN.encode(), s["body"])
+        self.assertNotIn(code.encode(), s["body"])                                       # 연결 뒤엔 코드도 없어짐
+        fake = self.fake()
+        with mock.patch.object(nara_app.telegram, "_call", fake):
+            self.assertTrue(a.post("/nara/api/admin/telegram/test")["json"]["ok"])
+        sent = fake.calls[-1]
+        self.assertEqual((sent["method"], sent["params"]["chat_id"]), ("sendMessage", 555))
+        self.assertNotIn("reply_markup", sent["params"])                                 # 시험 환경 주소는 http → 버튼 없음
+        with mock.patch.object(nara_app.telegram, "_call", fake):                        # 운영(https) 주소면 버튼
+            nara_app.telegram.send("x", "https://blog.bizone.dscloud.biz/nara/admin")
+        self.assertIn("관리자 페이지", fake.calls[-1]["params"]["reply_markup"])
+        self.assertTrue(a.post("/nara/api/admin/telegram/disconnect")["json"]["ok"])
+        self.assertFalse(a.get("/nara/api/admin/telegram")["json"]["connected"])
+
+    def test_notify_on_signup_and_cancel(self):
+        a = self.admin()
+        self.connect(a)
+        fake = self.fake()
+        with mock.patch.object(nara_app.telegram, "_call", fake):
+            self.assertTrue(self.sign({})["json"]["ok"])
+            Client("203.0.113.9").post("/nara/api/cancel", {"bizno": self.BIZ1, "phone": "01012345678"}, headers=self.ORIGIN)
+        texts = [c["params"]["text"] for c in fake.calls if c["method"] == "sendMessage"]
+        self.assertEqual(len(texts), 2)
+        self.assertIn("새 서비스 신청", texts[0])
+        self.assertIn("해지신청 접수", texts[1])
+
+    def test_signup_ok_when_telegram_fails(self):
+        a = self.admin()
+        self.connect(a)
+        with mock.patch.object(nara_app.telegram, "_call", self.fake(fail_send=True)):
+            self.assertTrue(self.sign({})["json"]["ok"])
+        self.assertIn("blocked", a.get("/nara/api/admin/telegram")["json"]["lastError"])
+
+    def test_error_hides_token(self):
+        import urllib.error
+        tok = self.TOKEN
+
+        def boom(req, timeout=None):
+            raise urllib.error.HTTPError(req.full_url, 400, "x", {}, io.BytesIO(
+                json.dumps({"ok": False, "error_code": 400, "description": "bad " + tok}).encode()))
+        with mock.patch.object(nara_app.telegram.urllib.request, "urlopen", boom):
+            with self.assertRaises(nara_app.telegram.TelegramError) as cm:
+                nara_app.telegram._call(tok, "getMe")
+        self.assertNotIn(tok, str(cm.exception))
+
+
 class TestReport(Base):
     AWARD = "15129397"
 

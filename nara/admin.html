@@ -9,6 +9,7 @@
 :root{--ink:#140F3D;--ink2:#2A2560;--muted:#6B6890;--line:#E6E4F2;--bg:#F6F5FC;--card:#fff;--brand:#4B3BFF;--soft:#EFEDFF;
   --mint:#00A57A;--mintbg:#E5FBF4;--hot:#E5484D;--hotbg:#FFECEC;--amber:#B07600;--amberbg:#FFF4DE}
 *{box-sizing:border-box;margin:0;padding:0}
+[hidden]{display:none!important}
 body{font-family:"Pretendard Variable",Pretendard,"Malgun Gothic",system-ui,sans-serif;background:var(--bg);color:var(--ink);font-size:14px;line-height:1.5}
 button,input,select,textarea{font:inherit;color:inherit}
 header{background:var(--ink);color:#fff;display:flex;align-items:center;gap:16px;padding:0 24px;height:60px;position:sticky;top:0;z-index:5}
@@ -117,7 +118,7 @@ dialog::backdrop{background:rgba(20,15,61,.5)}
     <button class="tab" role="tab" aria-selected="true" data-tab="members">👥 회원 관리</button>
     <button class="tab" role="tab" aria-selected="false" data-tab="cancels">🚪 해지 신청 <span class="badge" id="waitBadge" hidden>0</span></button>
     <button class="tab" role="tab" aria-selected="false" data-tab="reports">📊 낙찰 리포트</button>
-    <button class="tab" role="tab" aria-selected="false" data-tab="kakao">🔔 카카오톡 알림 <span class="badge" id="kakaoBadge" hidden>!</span></button>
+    <button class="tab" role="tab" aria-selected="false" data-tab="kakao">🔔 알림 (텔레그램·카톡) <span class="badge" id="kakaoBadge" hidden>!</span></button>
   </div>
 
   <section id="pMembers">
@@ -158,6 +159,38 @@ dialog::backdrop{background:rgba(20,15,61,.5)}
   </section>
 
   <section id="pKakao" hidden>
+    <div class="kgrid" style="margin-bottom:16px">
+      <div class="kcard">
+        <h3>✈️ 텔레그램 알림 <span class="pill p-on" style="margin-left:4px">추천 · 설정 간단</span></h3>
+        <div id="tState" class="kstate">불러오는 중…</div>
+        <div class="kbtns">
+          <a class="btn primary" id="tOpen" href="#" target="_blank" rel="noopener" hidden>① 봇 열고 '시작' 누르기</a>
+          <button class="btn primary" id="tConfirm" hidden>② 연결 확인</button>
+          <button class="btn" id="tTest">시험 메시지 보내기</button>
+          <button class="btn danger" id="tOff">연결 끊기</button>
+        </div>
+        <h3 style="margin-top:22px">봇 토큰 저장</h3>
+        <form id="tForm" class="kform" autocomplete="off">
+          <label>봇 토큰 <span class="hint" id="tTokNow"></span></label>
+          <input id="tToken" placeholder="예) 1234567890:AAH... (BotFather 가 준 토큰 전체)" spellcheck="false">
+          <button class="btn primary" type="submit">저장</button>
+          <span class="msg" id="tMsg"></span>
+        </form>
+      </div>
+      <div class="kcard guide">
+        <h3>텔레그램 설정 (5분)</h3>
+        <ol>
+          <li>휴대폰이나 PC에 <b>텔레그램</b> 앱을 설치하고 로그인</li>
+          <li>텔레그램에서 <b>@BotFather</b> 검색 → 대화 시작 → <code>/newbot</code> 입력</li>
+          <li>봇 이름 입력(예: <code>Bizone 알림</code>) → 봇 아이디 입력 — 반드시 <b>bot</b> 으로 끝나야 함(예: <code>bizone_alert_bot</code>)</li>
+          <li>BotFather 가 주는 <b>토큰</b>(<code>숫자:영문…</code>)을 복사해 왼쪽 '봇 토큰 저장'에 붙여넣고 저장</li>
+          <li><b>① 봇 열고 '시작' 누르기</b> → 텔레그램에서 <b>시작(START)</b> 버튼 → 이 화면으로 돌아와 <b>② 연결 확인</b></li>
+          <li>"연결됐어요" 메시지가 텔레그램에 오면 끝. <b>시험 메시지 보내기</b>로 다시 확인할 수 있어요</li>
+        </ol>
+        <p class="hint">알림은 '시작'을 누른 내 채팅으로만 갑니다. 토큰은 서버 비공개 폴더(data/telegram.json)에만 저장됩니다.
+          텔레그램과 카카오톡을 둘 다 연결하면 양쪽으로 갑니다.</p>
+      </div>
+    </div>
     <div class="kgrid">
       <div class="kcard">
         <h3>연결 상태</h3>
@@ -364,8 +397,49 @@ $("#rBody").onclick = async e => {
   } finally { btn.disabled = false; btn.textContent = "리포트 만들기"; }
 };
 
+/* ---------- 텔레그램 알림 ---------- */
+async function loadTelegram(){
+  const s = await get("api/admin/telegram");
+  if (!s.ok) { $("#tState").textContent = s.error || "불러오지 못했습니다"; return; }
+  $("#tTokNow").textContent = s.hasToken ? `(저장됨: @${s.bot})` : "(아직 없음)";
+  $("#tState").innerHTML = (s.connected
+      ? `<span class="big" style="color:var(--mint)">● 연결됨</span><br>봇 @${esc(s.bot)} → ${esc(s.chatName || "내 채팅")} · 연결: ${esc(s.connectedAt)}`
+      : `<span class="big" style="color:var(--muted)">○ 연결 안 됨</span><br>${s.hasToken ? "① 버튼으로 봇을 열어 '시작'을 누른 뒤 ② 연결 확인을 누르세요." : "먼저 아래에 봇 토큰을 저장하세요."}`) +
+    (s.lastSent ? `<br>마지막 알림: ${esc(s.lastSent)}` : "") + (s.lastError ? `<br><span class="msg err">⚠ ${esc(s.lastError)}</span>` : "");
+  $("#tOpen").hidden = !(s.hasToken && !s.connected && s.link); if (s.link) $("#tOpen").href = s.link;
+  $("#tConfirm").hidden = !(s.hasToken && !s.connected);
+  $("#tTest").disabled = !s.connected; $("#tOff").disabled = !s.connected;
+  return s;
+}
+$("#tForm").onsubmit = async e => {
+  e.preventDefault();
+  $("#tMsg").textContent = "확인 중…"; $("#tMsg").className = "msg";
+  const r = await post("api/admin/telegram/token", {token: $("#tToken").value.trim()});
+  $("#tMsg").textContent = r.ok ? `@${r.bot} 봇을 확인했어요. 이제 ① 버튼을 누르세요.` : r.error; $("#tMsg").className = "msg" + (r.ok ? "" : " err");
+  if (r.ok) { $("#tToken").value = ""; loadTelegram(); }
+};
+$("#tConfirm").onclick = async () => {
+  $("#tConfirm").disabled = true;
+  const r = await post("api/admin/telegram/confirm");
+  $("#tConfirm").disabled = false;
+  if (!r.ok) { alert(r.error); return; }
+  toast("텔레그램이 연결됐어요"); loadTelegram();
+};
+$("#tTest").onclick = async () => {
+  $("#tTest").disabled = true;
+  const r = await post("api/admin/telegram/test");
+  $("#tTest").disabled = false;
+  if (!r.ok) alert(r.error); else toast("텔레그램으로 시험 메시지를 보냈어요");
+  loadTelegram();
+};
+$("#tOff").onclick = async () => {
+  if (!confirm("텔레그램 알림 연결을 끊을까요? (봇 토큰은 남겨 둡니다)")) return;
+  await post("api/admin/telegram/disconnect"); toast("연결을 끊었습니다"); loadTelegram();
+};
+
 /* ---------- 카카오톡 알림 ---------- */
 async function loadKakao(){
+  loadTelegram();
   const s = await get("api/admin/kakao");
   if (!s.ok) { $("#kState").textContent = s.error || "불러오지 못했습니다"; return; }
   $("#gSite").textContent = s.site; $("#gRedirect").textContent = s.redirectUri;
@@ -377,7 +451,7 @@ async function loadKakao(){
     (s.lastError ? `<br><span class="msg err">⚠ ${esc(s.lastError)}</span>` : "");
   $("#kLogin").textContent = s.connected ? "💬 다시 연결" : "💬 카카오톡 연결";
   $("#kLogin").disabled = !s.hasKey; $("#kTest").disabled = !s.connected; $("#kOff").disabled = !s.connected;
-  $("#kakaoBadge").hidden = !(s.lastError || (s.hasKey && !s.connected));
+  $("#kakaoBadge").hidden = !s.lastError;
 }
 $("#kForm").onsubmit = async e => {
   e.preventDefault();
