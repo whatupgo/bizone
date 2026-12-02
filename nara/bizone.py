@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-bizone 자동화 — 그날 올라온 입찰공고·사전규격 '전체'를 한 번 받아 두고, 회원(업체)별 조건으로 걸러 엑셀(xlsx)로 저장
+bizone 자동화 — 그날 올라온 입찰공고·사전규격·낙찰정보 '전체'를 한 번 받아 두고, 회원(업체)별 조건으로 걸러 엑셀(xlsx)로 저장
 
 회원 목록: web/blog/bizone/members.xlsx  (첫 시트, 1행 = 열 이름, 2행부터 업체 한 줄씩)
   회원코드 | 업체명 | 포함 | 제외 | 구분 | 금액 | 사전규격 | 사용 | 메모
@@ -14,9 +14,11 @@ bizone 자동화 — 그날 올라온 입찰공고·사전규격 '전체'를 한
 결과 (폴더·파일 이름은 회원코드 → 한글 파일명 없음)
   bizone/<회원코드>/YYYYMMDD_<회원코드>.xlsx       입찰공고 (공고번호·공고명·입찰마감 …)
   bizone/<회원코드>/YYYYMMDD_<회원코드>_pre.xlsx   사전규격 (등록번호·품명·의견마감·규격문서 …, 열 구성이 다름)
-  bizone/_all/YYYYMMDD_all.xlsx, YYYYMMDD_pre_all.xlsx   받은 전체
-  원본 JSON: data/bids/YYYYMMDD.json, data/prespec/YYYYMMDD.json (비공개, 90일)
-  각 폴더의 지난 날짜 파일은 backup/ 으로 → 폴더에는 오늘 파일만
+  bizone/<회원코드>/YYYYMMDD_<회원코드>_award.xlsx 낙찰정보 (같은 기간에 '개찰'된 건 · 낙찰업체·낙찰금액·낙찰률 …)
+  bizone/_all/YYYYMMDD_all.xlsx, YYYYMMDD_pre_all.xlsx, YYYYMMDD_award_all.xlsx   받은 전체
+  원본 JSON: data/bids/, data/prespec/, data/award/ YYYYMMDD.json (비공개, 90일)
+  저장 전에 각 폴더의 지난 날짜 파일을 backup/ 으로 옮김 → 폴더에는 오늘 파일만 (3종 모두)
+  낙찰정보(AWARD_PK)가 API 목록에 없거나 조회에 실패하면 낙찰정보만 건너뜀(경고)
 
 기간: 지난 '예약 실행' 끝 ~ 지금 (처음이면 최근 24시간, 최대 7일) — 평일 20:00 예약이면 전날 20시~오늘 20시, 월요일은 금요일 20시부터
 예약 실행(main)만 마지막 실행 시각을 기록. 웹 '자동화' 버튼은 같은 기간으로 미리 돌려 보기(오늘 파일을 덮어씀)
@@ -43,12 +45,16 @@ KINDS = {"용역": "getBidPblancListInfoServcPPSSrch02",
 PRE_KINDS = {"용역": "getPublicPrcureThngInfoServcPPSSrch",
              "물품": "getPublicPrcureThngInfoThngPPSSrch",
              "공사": "getPublicPrcureThngInfoCnstwkPPSSrch"}
+AWARD_PK = "15129397"  # 낙찰정보서비스 (report.py 도 이 값을 씀)
+AWARD_KINDS = {"용역": "getScsbidListSttusServcPPSSrch", "물품": "getScsbidListSttusThngPPSSrch",
+               "공사": "getScsbidListSttusCnstwkPPSSrch"}
+AWARD_DIV = "2"  # 낙찰정보는 개찰일시 기준으로 기간 조회 (입찰공고·사전규격은 1 = 공고·등록일시)
 DEFAULT_KINDS = ["용역"]
 ALL_DIR, BACKUP_DIR = "_all", "backup"
 CODE_RE = re.compile(r"^\d{6}$")
 FILE_RE = re.compile(r"^\d{8}_[A-Za-z0-9_]+\.(xlsx|csv)$")
 MAX_DAYS = 7  # 나라장터 조회 기간 한도
-AMOUNT_KEYS = ("asignBdgtAmt", "presmptPrce", "bdgtAmt")
+AMOUNT_KEYS = ("asignBdgtAmt", "presmptPrce", "bdgtAmt", "sucsfbidAmt")  # 낙찰정보는 낙찰금액으로 금액 조건 비교
 PK_HOOK = None  # nara_app 이 사용량 카운트용 API 번호를 받으려고 연결 (fn(pk))
 
 # 결과 열: (키, 제목, 너비, 형식)  형식 s 문자열 / n 금액 / u 링크
@@ -63,6 +69,11 @@ PRE_COLS = [("_구분", "구분", 6, "s"), ("_일치", "일치 단어", 14, "s")
             ("swBizObjYn", "SW사업", 7, "s"), ("ofclNm", "담당자", 10, "s"), ("ofclTelNo", "전화", 14, "s"),
             ("bidNtceNoList", "입찰공고번호", 16, "s"), ("specDocFileUrl1", "규격문서1", 10, "u"), ("specDocFileUrl2", "규격문서2", 10, "u"),
             ("specDocFileUrl3", "규격문서3", 10, "u")]
+AWARD_COLS = [("_구분", "구분", 6, "s"), ("_일치", "일치 단어", 14, "s"), ("bidNtceNo", "공고번호", 15, "s"),
+              ("bidNtceOrd", "차수", 5, "s"), ("bidNtceNm", "공고명", 60, "s"), ("dminsttNm", "수요기관", 24, "s"),
+              ("prtcptCnum", "참가업체수", 9, "n"), ("bidwinnrNm", "낙찰업체", 24, "s"), ("bidwinnrBizno", "낙찰업체 사업자번호", 15, "s"),
+              ("bidwinnrCeoNm", "대표자", 10, "s"), ("sucsfbidAmt", "낙찰금액", 15, "n"), ("sucsfbidRate", "낙찰률(%)", 9, "s"),
+              ("rlOpengDt", "개찰일시", 17, "s"), ("fnlSucsfDate", "최종낙찰일자", 12, "s")]
 # 회원 목록 열 (제목에 이 글자가 들어 있으면 그 열로 인식)
 MEMBER_COLS = [("code", "회원코드", 10, ("코드",)), ("joined", "입력일자", 17, ("입력일", "신청일", "등록일", "가입")),
                ("name", "사업명", 22, ("업체", "회사", "회원명", "사업명", "상호")),
@@ -91,7 +102,7 @@ GUIDE = [
     "bizone.dscloud.biz 홈페이지에서 신청하면 이 파일 맨 아래에 한 줄이 자동으로 추가됩니다(같은 사업자번호는 그 줄을 고침).",
     "",
     "회원코드: 비워 두세요. 신청 즉시·평일 20시 자동 실행(또는 관리자 '⚙ 자동화') 때 000001 부터 순서대로 발급해 채워 넣습니다.",
-    "          결과 폴더·파일 이름이 회원코드입니다 → bizone/000001/20261201_000001.xlsx (입찰공고), 20261201_000001_pre.xlsx (사전규격)",
+    "          결과 폴더·파일 이름이 회원코드입니다 → bizone/000001/20261201_000001.xlsx (입찰공고), _pre.xlsx (사전규격), _award.xlsx (낙찰정보)",
     "입력일자: 홈페이지 신청 때 자동 기록 (직접 넣을 때는 비워 두거나 날짜 입력)",
     "사업명: 자유롭게 (한글 가능). 같은 사업명이면 같은 회원코드를 다시 씁니다.",
     "사업자번호·이름·연락처·이메일: 연락용 정보 (조회 조건에는 쓰이지 않음)",
@@ -722,16 +733,24 @@ def _save_raw(sub, day, items, meta):
 
 
 # ======================================================================= 수집
-def collect(pk, ops, kinds, bgn, end, key_fields):
+def _mask(text):
+    """오류 문구에서 인증키 가림 (core.mask 는 키를 직접 받아야 함)"""
+    try:
+        return core.mask(text, core.get_key()[0])
+    except Exception:
+        return text
+
+
+def collect(pk, ops, kinds, bgn, end, key_fields, div="1"):
     """구분별 전체 페이지 조회 → (목록, 구분별 건수, 경고) / 실패 시 RuntimeError"""
     items, seen, counts, warns = [], set(), {}, []
-    params = {"inqryDiv": "1", "inqryBgnDt": bgn, "inqryEndDt": end}
+    params = {"inqryDiv": div, "inqryBgnDt": bgn, "inqryEndDt": end}
     if PK_HOOK:
         PK_HOOK(pk)
     for kind in kinds:
         res = core.call_all(pk, ops[kind], params, 1, 999, True, None, None)
         if not res.get("ok"):
-            raise RuntimeError("%s 조회 실패: %s" % (kind, core.mask(str(res.get("error") or "알 수 없는 오류"))))
+            raise RuntimeError("%s 조회 실패: %s" % (kind, _mask(str(res.get("error") or "알 수 없는 오류"))))
         got = 0
         for it in res["items"]:
             sig = (kind,) + tuple(str(it.get(k)) for k in key_fields)
@@ -786,8 +805,8 @@ def notify_expired(expired):
 
 
 def run(folder=None, now=None, scheduled=False, apis=None):
-    """전체 수집 → 회원별 xlsx(입찰공고·사전규격) → 지난 파일 backup. 결과 요약 dict
-    apis = 등록된 API 번호 목록 (사전규격이 없으면 건너뛰고 경고)"""
+    """전체 수집 → 지난 파일 backup → 회원별 xlsx(입찰공고·사전규격·낙찰정보). 결과 요약 dict
+    apis = 등록된 API 번호 목록 (사전규격·낙찰정보가 없으면 건너뛰고 경고)"""
     folder = folder or FOLDER
     now = (now or datetime.datetime.now()).replace(second=0, microsecond=0)
     day = now.strftime("%Y%m%d")
@@ -812,9 +831,13 @@ def run(folder=None, now=None, scheduled=False, apis=None):
     # 오늘 이미 예약 실행이 됐으면 오늘 파일의 시작 시각을 그대로 (다시 돌려도 오늘 파일이 줄어들지 않게)
     start, end = window(now, st.get("start") if st.get("day") == day else st.get("last"))
     bgn_s, end_s = start.strftime("%Y%m%d%H%M"), end.strftime("%Y%m%d%H%M")
-    out = {"ok": True, "date": day, "period": [bgn_s, end_s], "kinds": {}, "preKinds": {}, "warnings": warns,
-           "results": [], "moved": 0, "expired": [_expired_info(m) for m in expired]}
-    bids, pres = [], []
+    award_kinds = list(kinds)
+    if award_kinds and apis is not None and AWARD_PK not in apis:
+        warns.append("낙찰정보서비스(%s)가 API 목록에 없어 낙찰정보는 건너뜀" % AWARD_PK)
+        award_kinds = []
+    out = {"ok": True, "date": day, "period": [bgn_s, end_s], "kinds": {}, "preKinds": {}, "awardKinds": {},
+           "warnings": warns, "results": [], "moved": 0, "expired": [_expired_info(m) for m in expired]}
+    bids, pres, awards = [], [], []
     try:
         if kinds:
             bids, out["kinds"], w = collect(PK, KINDS, kinds, bgn_s, end_s, ("bidNtceNo", "bidNtceOrd"))
@@ -824,25 +847,40 @@ def run(folder=None, now=None, scheduled=False, apis=None):
             warns += ["사전규격 " + x for x in w]
     except RuntimeError as e:
         return dict(out, ok=False, error=str(e))
+    if award_kinds:  # 낙찰정보는 실패해도 입찰공고·사전규격 파일은 만듦 (경고만)
+        try:
+            awards, out["awardKinds"], w = collect(AWARD_PK, AWARD_KINDS, award_kinds, bgn_s, end_s,
+                                                   ("bidNtceNo", "bidNtceOrd", "bidClsfcNo", "rbidNo"), AWARD_DIV)
+            warns += ["낙찰정보 " + x for x in w]
+        except RuntimeError as e:
+            warns.append("낙찰정보 수집 실패 (건너뜀): %s" % e)
+            award_kinds = []
     bids.sort(key=lambda it: (str(it.get("bidClseDt") or "9999"), str(it.get("bidNtceNo") or "")))
     pres.sort(key=lambda it: (str(it.get("opninRgstClseDt") or "9999"), str(it.get("bfSpecRgstNo") or "")))
+    awards.sort(key=lambda it: (str(it.get("rlOpengDt") or ""), str(it.get("bidNtceNo") or "")), reverse=True)  # 최근 개찰 먼저
     period = "%s ~ %s" % (start.strftime("%Y-%m-%d %H:%M"), end.strftime("%Y-%m-%d %H:%M"))
+    # (종류 키, 목록, 열, 이름 칸, 전체 파일 꼬리, 회원 파일 꼬리, 제목, 링크 글자, 기간 기준)
+    sets = [("bid", bids, BID_COLS, "bidNtceNm", "all", "", "입찰공고", "공고 보기", "공고일시", kinds)]
+    if pre_kinds:
+        sets.append(("pre", pres, PRE_COLS, "prdctClsfcNoNm", "pre_all", "_pre", "사전규격", "규격서", "접수일시", pre_kinds))
+    if award_kinds:
+        sets.append(("award", awards, AWARD_COLS, "bidNtceNm", "award_all", "_award", "낙찰정보", "", "개찰일시", award_kinds))
     try:
         _save_raw("bids", day, bids, {"period": [bgn_s, end_s], "kinds": out["kinds"]})
-        all_dir = os.path.join(folder, ALL_DIR)
-        os.makedirs(_fs(all_dir), exist_ok=True)
-        keep = {"%s_all.xlsx" % day}
-        write_xlsx(os.path.join(all_dir, "%s_all.xlsx" % day), [{
-            "name": "입찰공고", "cols": _xcols(BID_COLS), "rows": _rows(bids, BID_COLS), "link_text": "공고 보기",
-            "title": "입찰공고 전체 (%s) · 공고일시 %s · %d건" % ("·".join(kinds), period, len(bids))}])
         if pre_kinds:
             _save_raw("prespec", day, pres, {"period": [bgn_s, end_s], "kinds": out["preKinds"]})
-            keep.add("%s_pre_all.xlsx" % day)
-            write_xlsx(os.path.join(all_dir, "%s_pre_all.xlsx" % day), [{
-                "name": "사전규격", "cols": _xcols(PRE_COLS), "rows": _rows(pres, PRE_COLS), "link_text": "규격서",
-                "title": "사전규격 전체 (%s) · 접수일시 %s · %d건" % ("·".join(pre_kinds), period, len(pres))}])
-        out["moved"] += move_old(all_dir, keep)
-        out["all"] = {"bid": len(bids), "pre": len(pres) if pre_kinds else None, "files": sorted(keep)}
+        if award_kinds:
+            _save_raw("award", day, awards, {"period": [bgn_s, end_s], "kinds": out["awardKinds"]})
+        all_dir = os.path.join(folder, ALL_DIR)
+        os.makedirs(_fs(all_dir), exist_ok=True)
+        keep = {"%s_%s.xlsx" % (day, s[4]) for s in sets}
+        out["moved"] += move_old(all_dir, keep)   # 새로 저장하기 전에 지난 파일을 backup 으로 → 오늘 파일만 남음
+        for key, src, cols, _, tail, _, label, link, basis, ks in sets:
+            write_xlsx(os.path.join(all_dir, "%s_%s.xlsx" % (day, tail)), [{
+                "name": label, "cols": _xcols(cols), "rows": _rows(src, cols), "link_text": link,
+                "title": "%s 전체 (%s) · %s %s · %d건" % (label, "·".join(ks), basis, period, len(src))}])
+        out["all"] = {"bid": len(bids), "pre": len(pres) if pre_kinds else None,
+                      "award": len(awards) if award_kinds else None, "files": sorted(keep)}
     except OSError as e:
         return dict(out, ok=False, error="파일 저장 실패 (NAS 폴더 쓰기 권한 확인): %s" % e.strerror)
     for m in active:
@@ -859,14 +897,12 @@ def run(folder=None, now=None, scheduled=False, apis=None):
             cond += " / 제외 " + ", ".join(m["exclude"])
         cond += " / " + "·".join(m["kinds"])
         cdir = os.path.join(folder, code)
-        keep = set()
+        mine = [s for s in sets if s[0] != "pre" or m["pre"]]
+        keep = {"%s_%s%s.xlsx" % (day, code, s[5]) for s in mine}
         try:
             os.makedirs(_fs(cdir), exist_ok=True)
-            for kind_key, src, cols, name_key, suffix, label, link in (
-                    ("bid", bids, BID_COLS, "bidNtceNm", "", "입찰공고", "공고 보기"),
-                    ("pre", pres, PRE_COLS, "prdctClsfcNoNm", "_pre", "사전규격", "규격서")):
-                if kind_key == "pre" and not (m["pre"] and pre_kinds):
-                    continue
+            out["moved"] += move_old(cdir, keep)   # 새로 저장하기 전에 지난 파일을 backup 으로 → 오늘 파일만 남음
+            for kind_key, src, cols, name_key, _, suffix, label, link, basis, _ in mine:
                 rows, per = [], {}
                 for it in src:
                     hits = match(m, it, name_key)
@@ -878,11 +914,8 @@ def run(folder=None, now=None, scheduled=False, apis=None):
                 fname = "%s_%s%s.xlsx" % (day, code, suffix)
                 write_xlsx(os.path.join(cdir, fname), [{
                     "name": label, "cols": _xcols(cols), "rows": _rows(rows, cols), "link_text": link,
-                    "title": "[%s] %s %s · %s %s · %s · %d건" % (code, m["name"], label, "공고일시" if kind_key == "bid" else "접수일시",
-                                                            period, cond, len(rows))}])
-                keep.add(fname)
+                    "title": "[%s] %s %s · %s %s · %s · %d건" % (code, m["name"], label, basis, period, cond, len(rows))}])
                 r[kind_key] = {"file": fname, "count": len(rows), "perKeyword": per}
-            out["moved"] += move_old(cdir, keep)
         except OSError as e:
             r["error"] = "파일 저장 실패 (NAS 폴더 쓰기 권한 확인): %s" % e.strerror
     if scheduled:
@@ -965,7 +998,7 @@ def main(argv=None):
         else:
             res = nara_app.bizone.run(scheduled=not args.no_state, apis=apis)
     except Exception as e:  # 예약 실행이라 어디서 죽었는지 로그로 남김
-        res = {"ok": False, "error": "%s: %s" % (type(e).__name__, core.mask(str(e)))}
+        res = {"ok": False, "error": "%s: %s" % (type(e).__name__, _mask(str(e)))}
     try:  # 무료 기간이 끝난 회원 → 관리자 텔레그램 (한 번만)
         notify_expired(res.get("expired"))
     except Exception:
@@ -980,7 +1013,7 @@ def main(argv=None):
         else:
             rep = {"error": "낙찰정보서비스(%s)가 API 목록에 없음" % report.AWARD_PK}
     except Exception as e:
-        rep = {"error": "%s: %s" % (type(e).__name__, core.mask(str(e)))}
+        rep = {"error": "%s: %s" % (type(e).__name__, _mask(str(e)))}
     push = None
     if res.get("ok") and not args.no_state:
         try:  # 안드로이드 앱 푸시: 오늘 수집분 중 맞춤 공고가 있는 회원 기기로 (실패해도 자동화 결과에는 영향 없음)
@@ -988,12 +1021,12 @@ def main(argv=None):
             push = app_api.push_daily(nara_app)
             push["errors"] = push["errors"][:3]
         except Exception as e:
-            push = {"error": "%s: %s" % (type(e).__name__, core.mask(str(e)))}
+            push = {"error": "%s: %s" % (type(e).__name__, _mask(str(e)))}
     line = {"at": started.strftime("%Y-%m-%d %H:%M:%S"), "sec": round((datetime.datetime.now() - started).total_seconds(), 1),
             "ok": res.get("ok"), "error": res.get("error", ""), "period": res.get("period"), "kinds": res.get("kinds"),
-            "preKinds": res.get("preKinds"), "moved": res.get("moved"), "warnings": res.get("warnings"),
+            "preKinds": res.get("preKinds"), "awardKinds": res.get("awardKinds"), "moved": res.get("moved"), "warnings": res.get("warnings"),
             "results": [{"code": r.get("code"), "bid": (r.get("bid") or {}).get("count"), "pre": (r.get("pre") or {}).get("count"),
-                         "error": r.get("error")} for r in res.get("results", [])], "report": rep, "push": push}
+                         "award": (r.get("award") or {}).get("count"), "error": r.get("error")} for r in res.get("results", [])], "report": rep, "push": push}
     try:
         with open(os.path.join(data, "automate.log"), "a", encoding="utf-8") as f:
             f.write(json.dumps(line, ensure_ascii=False) + "\n")

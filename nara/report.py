@@ -20,9 +20,8 @@ import re
 import core
 import bizone
 
-AWARD_PK = "15129397"
-AWARD_OPS = {"용역": "getScsbidListSttusServcPPSSrch", "물품": "getScsbidListSttusThngPPSSrch",
-             "공사": "getScsbidListSttusCnstwkPPSSrch"}
+AWARD_PK = bizone.AWARD_PK          # 낙찰정보서비스 (bizone 매일 수집과 같은 API)
+AWARD_OPS = bizone.AWARD_KINDS
 KEEP = ("bidNtceNo", "bidNtceOrd", "bidClsfcNo", "rbidNo", "bidNtceNm", "prtcptCnum", "bidwinnrNm", "bidwinnrBizno",
         "sucsfbidAmt", "sucsfbidRate", "rlOpengDt", "dminsttNm", "fnlSucsfDate")
 SETTLE_DAYS = 14        # 개찰 후 이만큼 지나서 받은 날만 '확정'으로 보고 다시 받지 않음
@@ -154,7 +153,7 @@ def ensure(kinds, days, today=None, budget=None):
             res = core.call_all(AWARD_PK, AWARD_OPS[kind], params, 1, 999, True, None, None)
             calls += max(1, -(-len(res.get("items") or []) // 999))
             if not res.get("ok"):
-                raise RuntimeError("낙찰정보 %s 조회 실패: %s" % (kind, core.mask(str(res.get("error") or "알 수 없는 오류"))))
+                raise RuntimeError("낙찰정보 %s 조회 실패: %s" % (kind, bizone._mask(str(res.get("error") or "알 수 없는 오류"))))
             if res.get("totalCount", 0) > len(res["items"]):
                 warns.append("낙찰정보 %s %s~%s: 전체 %d건 중 %d건만 받음" % (kind, _ymd(a), _ymd(b), res["totalCount"], len(res["items"])))
             bucket, seen = {}, set()

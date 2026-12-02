@@ -519,6 +519,73 @@ class TestAutomate(Base):
             r2 = nara_app.bizone.run(now=dt.datetime(2026, 12, 1, 21, 0))
         self.assertEqual(r2["period"], ["202611302000", "202612012100"])
 
+    def test_run_award_and_backup_before_save(self):
+        """낙찰정보도 같은 기간(개찰일시 기준)으로 받아 _award 파일, 저장 전 전날 파일 3종 모두 backup → 오늘 파일만"""
+        import datetime as dt
+        b = nara_app.bizone
+        self.use_pre()
+        core.save_apis([PK, self.PRE, b.AWARD_PK])
+        self.members([{"name": "bizone", "include": "정보화, 유지보수", "amount": "1000만~"},
+                      {"name": "사전안봄", "include": "유지보수", "pre": "N"}])
+        by_op = self.bids()
+        by_op[b.AWARD_KINDS["용역"]] = [
+            {"bidNtceNo": "A1", "bidNtceOrd": "000", "bidClsfcNo": "0", "rbidNo": "0", "bidNtceNm": "정보시스템 유지보수",
+             "bidwinnrNm": "가나(주)", "sucsfbidAmt": "45000000", "sucsfbidRate": "87.745", "rlOpengDt": "2026-12-01 11:00:00"},
+            {"bidNtceNo": "A1", "bidNtceOrd": "000", "bidClsfcNo": "0", "rbidNo": "0", "bidNtceNm": "정보시스템 유지보수"},  # 중복
+            {"bidNtceNo": "A2", "bidNtceOrd": "000", "bidClsfcNo": "0", "rbidNo": "0", "bidNtceNm": "소규모 유지보수",
+             "sucsfbidAmt": "5000000", "rlOpengDt": "2026-12-01 10:00:00"},                            # 금액 미달(1000만~)
+            {"bidNtceNo": "A3", "bidNtceOrd": "000", "bidClsfcNo": "0", "rbidNo": "0", "bidNtceNm": "청사 경비 용역",
+             "sucsfbidAmt": "90000000", "rlOpengDt": "2026-12-01 09:00:00"}]
+        for code, names in (("000001", ["20261130_000001.xlsx", "20261130_000001_pre.xlsx", "20261130_000001_award.xlsx"]),
+                            ("_all", ["20261130_all.xlsx", "20261130_pre_all.xlsx", "20261130_award_all.xlsx"])):
+            os.makedirs(os.path.join(self.dir, code))
+            for n in names:
+                open(os.path.join(self.dir, code, n), "w").close()
+        fake = self.fake_by_op(by_op)
+        with mock.patch.object(nara_app, "_orig_call_api", fake):
+            nara_app._CTX.user = "t"
+            r = b.run(now=dt.datetime(2026, 12, 1, 20, 0), apis=core.load_apis())
+        self.assertTrue(r["ok"], r)
+        award_calls = [c for c in fake.calls if c["op"] in b.AWARD_KINDS.values()]
+        self.assertEqual(len(award_calls), 1)                                          # 회원 구분(용역)만
+        self.assertEqual(award_calls[0]["params"]["inqryDiv"], "2")                    # 개찰일시 기준
+        self.assertEqual((award_calls[0]["params"]["inqryBgnDt"], award_calls[0]["pk"]), ("202611302000", b.AWARD_PK))
+        self.assertEqual(r["awardKinds"], {"용역": 3})
+        res = {x["name"]: x for x in r["results"]}
+        self.assertEqual((res["bizone"]["award"]["file"], res["bizone"]["award"]["count"]), ("20261201_000001_award.xlsx", 1))
+        self.assertEqual(res["사전안봄"]["award"]["count"], 2)                           # A1, A2 (금액 조건 없음)
+        self.assertNotIn("pre", res["사전안봄"])
+        rows, _ = self.read_xlsx(os.path.join(self.dir, "000001", "20261201_000001_award.xlsx"))
+        self.assertIn("낙찰업체", rows[1])
+        self.assertIn("가나(주)", rows[2])
+        # 폴더마다 오늘 파일만, 전날 파일 3종은 backup
+        self.assertEqual(sorted(os.listdir(os.path.join(self.dir, "000001"))),
+                         ["20261201_000001.xlsx", "20261201_000001_award.xlsx", "20261201_000001_pre.xlsx", "backup"])
+        self.assertEqual(sorted(os.listdir(os.path.join(self.dir, "000001", "backup"))),
+                         ["20261130_000001.xlsx", "20261130_000001_award.xlsx", "20261130_000001_pre.xlsx"])
+        self.assertEqual(sorted(os.listdir(os.path.join(self.dir, "_all"))),
+                         ["20261201_all.xlsx", "20261201_award_all.xlsx", "20261201_pre_all.xlsx", "backup"])
+        self.assertEqual(len(os.listdir(os.path.join(self.dir, "_all", "backup"))), 3)
+        self.assertEqual(r["moved"], 6)
+        self.assertTrue(os.path.isfile(os.path.join(TMP, "award", "20261201.json")))
+
+    def test_award_failure_does_not_block_bids(self):
+        import datetime as dt
+        b = nara_app.bizone
+        self.members([{"name": "bizone", "include": "정보화"}])
+        fake = self.fake_by_op(self.bids())
+
+        def f(base, op, params, key, page, rows):
+            if op in b.AWARD_KINDS.values():
+                return {"ok": False, "error": "07 입력범위값 초과 에러"}
+            return fake(base, op, params, key, page, rows)
+        with mock.patch.object(nara_app, "_orig_call_api", f):
+            r = b.run(now=dt.datetime(2026, 12, 1, 20, 0), apis=[PK, b.AWARD_PK])
+        self.assertTrue(r["ok"], r)
+        self.assertTrue(any("낙찰정보 수집 실패" in w for w in r["warnings"]))
+        self.assertNotIn("award", r["results"][0])
+        self.assertIn("bid", r["results"][0])
+
     def test_prespec_skipped_when_not_registered(self):
         self.members([{"name": "bizone", "include": "정보화"}])
         fake = self.fake_by_op(self.bids())
@@ -594,7 +661,7 @@ class TestAutomate(Base):
         with open(os.path.join(TMP, "automate.log"), encoding="utf-8") as f:
             line = json.loads(f.read().splitlines()[-1])
         self.assertTrue(line["ok"])
-        self.assertEqual(line["results"][0], {"code": "000001", "bid": 1, "pre": None, "error": None})
+        self.assertEqual(line["results"][0], {"code": "000001", "bid": 1, "pre": None, "award": None, "error": None})
         self.assertIn("last", nara_app.bizone.load_state())
         self.members([])
         with mock.patch("builtins.print"):

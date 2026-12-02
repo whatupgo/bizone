@@ -469,9 +469,9 @@ const fmtDt = s => s ? `${s.slice(0,4)}-${s.slice(4,6)}-${s.slice(6,8)} ${s.slic
 const kindsTxt = o => Object.entries(o || {}).map(([k, n]) => `${esc(k)} ${n.toLocaleString("ko-KR")}건`).join(" · ");
 const perTxt = p => Object.entries(p || {}).map(([k, n]) => `${esc(k === "*" ? "전부" : k)} ${n}`).join(" · ") || "해당 없음";
 $("#autoBtn").onclick = async () => {
-  if (!confirm("지난 예약 실행 이후 올라온 입찰공고·사전규격 전체를 받아\n회원목록(bizone/members.xlsx) 조건으로 나눠 회원코드별 오늘 날짜 엑셀로 저장합니다. 진행할까요?\n(지난 파일은 backup 폴더로 옮겨지고, 구분별로 API 호출 몇 건 사용)")) return;
+  if (!confirm("지난 예약 실행 이후 올라온 입찰공고·사전규격·낙찰정보 전체를 받아\n회원목록(bizone/members.xlsx) 조건으로 나눠 회원코드별 오늘 날짜 엑셀로 저장합니다. 진행할까요?\n(지난 파일은 backup 폴더로 옮겨지고, 구분별로 API 호출 몇 건 사용)")) return;
   const btn = $("#autoBtn"); btn.disabled = true; btn.innerHTML = '<span class="spin" style="border-color:var(--brand);border-right-color:transparent"></span>자동화 중…';
-  $("#result").innerHTML = '<div class="empty"><div class="big">자동화 실행 중…</div>입찰공고·사전규격을 받아 회원별로 나누고 있어요.</div>';
+  $("#result").innerHTML = '<div class="empty"><div class="big">자동화 실행 중…</div>입찰공고·사전규격·낙찰정보를 받아 회원별로 나누고 있어요. (낙찰정보는 조금 오래 걸려요)</div>';
   const t0 = performance.now();
   try {
     const r = await post("/api/automate");
@@ -481,7 +481,8 @@ $("#autoBtn").onclick = async () => {
     const allLinks = ((r.all && r.all.files) || []).map(f => `<a href="${fileUrl("_all", f)}">${esc(f)}</a>`).join(" · ");
     $("#result").innerHTML = `<div class="card"><h2>자동화 결과 <span style="font-weight:400;font-size:12px">(${sec}초)</span></h2>
       <div class="hint">기간 ${fmtDt(r.period[0])} ~ ${fmtDt(r.period[1])}<br>입찰공고: ${kindsTxt(r.kinds) || "조회 없음"}
-      ${Object.keys(r.preKinds || {}).length ? `<br>사전규격: ${kindsTxt(r.preKinds)}` : ""}<br>전체: ${allLinks}
+      ${Object.keys(r.preKinds || {}).length ? `<br>사전규격: ${kindsTxt(r.preKinds)}` : ""}
+      ${Object.keys(r.awardKinds || {}).length ? `<br>낙찰정보(개찰): ${kindsTxt(r.awardKinds)}` : ""}<br>전체: ${allLinks}
       ${r.moved ? ` · 지난 파일 ${r.moved}개 backup 으로 이동` : ""}</div>${warn}` +
       r.results.map(x => x.error
         ? `<div class="err-box" style="margin-top:8px"><b>${esc(x.code || "-")} ${esc(x.name)}</b> (members.xlsx ${x.row}행): ${esc(x.error)}</div>`
@@ -489,7 +490,9 @@ $("#autoBtn").onclick = async () => {
            <div>입찰공고 ${x.bid.count.toLocaleString("ko-KR")}건 → <a href="${fileUrl(x.code, x.bid.file)}">${esc(x.bid.file)}</a>
              <span class="hint">${perTxt(x.bid.perKeyword)}</span></div>
            ${x.pre ? `<div>사전규격 ${x.pre.count.toLocaleString("ko-KR")}건 → <a href="${fileUrl(x.code, x.pre.file)}">${esc(x.pre.file)}</a>
-             <span class="hint">${perTxt(x.pre.perKeyword)}</span></div>` : ""}</div>`).join("") + `</div>`;
+             <span class="hint">${perTxt(x.pre.perKeyword)}</span></div>` : ""}
+           ${x.award ? `<div>낙찰정보 ${x.award.count.toLocaleString("ko-KR")}건 → <a href="${fileUrl(x.code, x.award.file)}">${esc(x.award.file)}</a>
+             <span class="hint">${perTxt(x.award.perKeyword)}</span></div>` : ""}</div>`).join("") + `</div>`;
     loadUsage();
   } catch (e) {
     $("#result").innerHTML = `<div class="err-box">서버와 연결이 끊겼습니다: ${esc(String(e))}</div>`;
