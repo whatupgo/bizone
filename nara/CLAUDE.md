@@ -177,6 +177,16 @@ python dev\seed.py --reset   # dev/data 초기화
 - API `api/admin/mail`(GET), `mail/save`, `mail/test {to}`(비우면 보내는 사람 주소로)
 - 지금 용도: 안드로이드 앱 로그인 인증번호
 
+## 이용기간·연장신청 (2026-12-02)
+- members.xlsx **이용종료일**(`until`, 요금제 뒤) = 월간·연간의 마지막 이용일. `bizone.stop_date(m)`: 무료 → 입력일자+1개월, 유료 → 이용종료일+1일
+  (비어 있으면 None = 계속 발송). `free_expired(m)` 은 이름과 달리 무료·유료 공통 만료 판정 → `run()` 에서 빼고 `notify_expired`(코드|중지일 기준 1회)
+- 홈페이지 푸터 **연장신청**(또는 `https://bizone.dscloud.biz/#renew`, 만료 문자 기본 문구에 링크) → `POST api/renew {bizno, phone, plan 월간|연간}`
+  (CORS·rate_ok 는 신청·해지와 같음, 회원 일치 필요, 해지 회원은 400, 같은 회원 대기 건은 요금제만 갱신) → `bizone/renewals.xlsx` 대기 + 텔레그램
+- 관리자 **🔄 연장 신청** 탭: `GET api/admin/renewals`(지금 요금제·중지일·승인 시 기간 `_newPeriod`), `renewals/approve|reject {no, memo}`
+  승인 = `renew_period`(유료 기간이 남았으면 그 다음 날부터) → members 요금제·이용종료일·사용 Y, renewals 이용기간·처리자·처리일시
+- 결제 연동 없음: 입금 확인은 관리자가 수동. 금액 `bizone.PLAN_PRICE`(월간 9,900 / 연간 99,000), 기간 `PLAN_MONTHS`
+- 연간 리포트(`report.annual_members`)도 기간 만료 회원은 뺌
+
 ## 문자 발송 (`sms.py`, 솔라피, 2026-12-02)
 - 솔라피 REST `POST https://api.solapi.com/messages/v4/send`, 인증 `HMAC-SHA256 apiKey=, date=, salt=, signature=hex(HMAC(secret, date+salt))`
 - 설정은 관리자 페이지 **💬 문자 발송** 탭 → `data/sms.json`(600) {api_key, api_secret, sender, template}. Key·Secret 을 비우고 저장하면 기존 값 유지.
