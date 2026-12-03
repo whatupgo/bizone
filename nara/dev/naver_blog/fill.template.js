@@ -3,6 +3,7 @@ async page => {
   // 최종 '발행' 버튼은 누르지 않음 (사람이 확인 후 누름). post.ps1 이 글 JSON 을 넣어 실행.
   const POST = __POST__;
   const CATEGORY = __CATEGORY__;
+  const SAVE = __SAVE__;
   const out = [];
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: 'https://blog.naver.com' });
   // post.ps1 이 먼저 새 글쓰기 화면으로 이동시켜 둠 (쓰던 화면이면 '나가기' 확인창 수락)
@@ -58,6 +59,16 @@ async page => {
     }
     if (!hit) await f.locator('[class*="layer_publish"] button[class*="selectbox_button"]').first().click();
     out.push(hit ? '카테고리 ' + CATEGORY : '카테고리 없음(' + CATEGORY + ')');
+  }
+  if (SAVE) {   // 발행 설정 창 닫고 임시저장 (발행 아님 — 나만 보는 임시저장 글)
+    const fold = f.locator('[class*="layer_publish"] button[class*="publish_fold"]').first();
+    if (await fold.isVisible().catch(() => false)) { await fold.click(); await page.waitForTimeout(600); }
+    const cnt = async () => parseInt((await f.locator('button[class*="save_count_btn"]').first().innerText().catch(() => '0')).replace(/\D/g, '') || '0', 10);
+    const before = await cnt();
+    await f.locator('button[class*="save_btn"]').first().click();
+    let after = before;
+    for (let i = 0; i < 20 && after <= before; i++) { await page.waitForTimeout(500); after = await cnt(); }
+    out.push(after > before ? '임시저장(' + after + ')' : '임시저장 확인 못 함');
   }
   return 'OK ' + out.join(' / ');
 }
