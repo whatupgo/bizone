@@ -461,11 +461,11 @@ def mark_posted(week, slug, posted, url=""):
     return None
 
 
-def next_to_post(weeks=None):
-    """블로그에 아직 안 올린 글 중 다음 차례 (최근 주부터, 업종 순서대로)"""
+def next_to_post(weeks=None, skip=()):
+    """블로그에 아직 안 올린 글 중 다음 차례 (최근 주부터, 업종 순서대로). skip: 건너뛸 "주/업종" (이미 임시저장한 글)"""
     for w in (list_weeks() if weeks is None else weeks):
         for p in w.get("posts") or []:
-            if not p.get("blogPosted") and p["counts"]["bids"]:
+            if not p.get("blogPosted") and p["counts"]["bids"] and "%s/%s" % (w["week"], p["slug"]) not in skip:
                 return {"week": w["week"], "slug": p["slug"]}
     return None
 
@@ -533,9 +533,9 @@ def bot_ok(tok):
     return ok
 
 
-def bot_next():
+def bot_next(skip=()):
     """다음에 올릴 글 전체 (블로그 붙여넣기용 html·text·tags 포함) 또는 None"""
-    nx = next_to_post()
+    nx = next_to_post(skip=skip)
     if not nx:
         return None
     p = next(x for x in load_week_posts(nx["week"])["posts"] if x["slug"] == nx["slug"])

@@ -991,7 +991,8 @@ def _route(r, sr):
         if not weekly.bot_ok(auth[7:].strip() if auth.startswith("Bearer ") else ""):
             return fail(sr, "인증에 실패했습니다.", "401 Unauthorized")
         if a == "blogbot/next" and r.method == "GET":
-            return reply(sr, {"ok": True, "next": weekly.bot_next()})
+            skip = {x.strip() for x in r.qs.get("skip", "").split(",") if x.strip()}   # 이미 임시저장한 "주/업종"
+            return reply(sr, {"ok": True, "next": weekly.bot_next(skip)})
         if a == "blogbot/posted" and r.method == "POST":
             url = r.s("url")
             if url and not re.match(r"^https://(m\.)?blog\.naver\.com/", url):
