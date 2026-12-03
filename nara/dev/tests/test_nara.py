@@ -1539,6 +1539,32 @@ class TestWeekly(Base):
         self.assertEqual(a.get("/nara/api/admin/weekly")["json"]["next"]["slug"], "clean")
         self.assertEqual(a.post("/nara/api/admin/weekly/posted", {"week": "20261130", "slug": "nope", "posted": True})["status"], 404)
 
+    def test_blogbot_token(self):
+        """PC 블로그 자동 입력 도구: 관리자가 발급한 토큰으로만 다음 글 받기·게시 기록"""
+        self.raw()
+        a = self.admin()
+        a.post("/nara/api/admin/weekly/make", {"week": "20261130"})
+        c = Client()
+        self.assertEqual(c.get("/nara/api/blogbot/next")["status"], 401)              # 토큰 없음
+        tok = a.post("/nara/api/admin/weekly/bot-token")["json"]["token"]
+        self.assertTrue(tok.startswith("bzb_"))
+        self.assertNotIn(tok, json.dumps(a.get("/nara/api/admin/weekly")["json"]))     # 원문은 발급 응답에서만
+        bad = {"Authorization": "Bearer " + tok + "x"}
+        good = {"Authorization": "Bearer " + tok}
+        self.assertEqual(c.get("/nara/api/blogbot/next", headers=bad)["status"], 401)
+        r = c.get("/nara/api/blogbot/next", headers=good)["json"]
+        self.assertEqual((r["next"]["week"], r["next"]["slug"]), ("20261130", "it"))
+        self.assertIn("<table", r["next"]["html"])
+        self.assertEqual(c.post("/nara/api/blogbot/posted", {"week": "20261130", "slug": "it", "url": "https://evil.example/x"}, headers=good)["status"], 400)
+        r = c.post("/nara/api/blogbot/posted", {"week": "20261130", "slug": "it", "url": "https://blog.naver.com/x/224000000001"}, headers=good)["json"]
+        self.assertEqual(r["next"], {"week": "20261130", "slug": "clean"})
+        w = a.get("/nara/api/admin/weekly")["json"]
+        self.assertTrue(w["bot"]["has"] and w["bot"]["used"])
+        it = next(p for p in w["weeks"][0]["posts"] if p["slug"] == "it")
+        self.assertEqual(it["blogUrl"], "https://blog.naver.com/x/224000000001")
+        a.post("/nara/api/admin/weekly/bot-token")                                     # 다시 발급 → 옛 토큰 무효
+        self.assertEqual(c.get("/nara/api/blogbot/next", headers=good)["status"], 401)
+
     def test_scheduled_once_a_week(self):
         import datetime as dt
         import weekly

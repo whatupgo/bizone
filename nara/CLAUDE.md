@@ -262,6 +262,15 @@ python dev\seed.py --reset   # dev/data 초기화
 - 관리자 **📝 주간 글** 탭: `GET api/admin/weekly`(주 목록·`next` 다음에 올릴 글), `GET weekly/post?w=&s=`(블로그용 인라인 스타일 HTML·텍스트),
   `POST weekly/make {week}`, `POST weekly/posted {week, slug, posted, url}`. 본문 복사는 ClipboardItem(text/html) → 네이버 블로그에 표·링크 그대로 붙음
   (네이버 블로그는 글쓰기 API 가 없어 게시는 사람이 함)
+- **반자동 게시 도구** `dev/naver_blog/post.ps1` (PC, Playwright CLI `playwright-cli` 세션 `naver` = 로그인 유지 Chrome 프로필, Node 는 `%LOCALAPPDATA%\Programs\node`):
+  `post.ps1 [-Category 이름]` → `GET api/blogbot/next`(Bearer 토큰) → 새 글쓰기 화면(쓰던 화면이면 beforeunload 수락, '작성 중인 글' 팝업 취소)에
+  제목 입력·본문 ClipboardItem(text/html) 붙여넣기·발행 설정 창 열고 태그·카테고리 → **최종 발행은 사람이** → `post.ps1 -Done` 이 글 주소를
+  `POST api/blogbot/posted` 로 기록. 토큰: 관리자 '🤖 자동 입력 토큰'(`POST admin/weekly/bot-token`, `data/blogbot.json` 에 sha256 만) → `dev/naver_blog/token.txt`(git 제외).
+  `blogbot/*` 는 로그인 쿠키 없이 토큰만, next·posted 두 가지뿐. Claude Code 스킬 `naver-blog-post`(사용자 ~/.claude/skills)
+  - 주의: PowerShell 에서 `-s=$session` 처럼 `-` 로 시작하는 인자 안 변수는 안 펼쳐짐 → `"-s=$session"` 로 감쌀 것(2026-12-03 실제 발생: 로그인 안 된 새 브라우저가 열림)
+  - 네이버 에디터 선택자(2026-12): iframe `#mainFrame`, 제목 `.se-documentTitle .se-text-paragraph`, 본문 `.se-component.se-text .se-text-paragraph`,
+    발행 설정 `button[class*=publish_btn]`, 태그 `[class*=layer_publish] input[class*=tag_input]`, 카테고리 `button[class*=selectbox_button]` → `label[class*=radio_label]`,
+    최종 발행 `button[class*=confirm_btn]`(누르지 않음). 클래스 뒤 해시는 바뀔 수 있어 `[class*=...]` 로 찾음
 
 ## 알려진 사항 / 개선 후보
 - `nara_app.py` 의 `NARA_DATA` 환경변수 지원은 로컬 개발용으로 추가됨(2026-11-30). NAS 동작은 동일

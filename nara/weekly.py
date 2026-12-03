@@ -8,10 +8,13 @@
 표준 라이브러리만, Python 3.9.
 """
 import datetime
+import hashlib
+import hmac
 import html
 import json
 import os
 import re
+import secrets
 
 import bizone
 
@@ -205,8 +208,7 @@ _TD = 'style="border:1px solid #ddd;padding:8px;font-size:14px"'
 
 def blog_html(post):
     c = post["counts"]
-    h = ['<h2 style="font-size:22px">%s</h2>' % _E(post["title"]),
-         '<p style="font-size:16px;line-height:1.8">%s</p>' % _E(post["intro"]),
+    h = ['<p style="font-size:16px;line-height:1.8">%s</p>' % _E(post["intro"]),
          '<p style="font-size:16px;line-height:1.8">✅ 입찰공고 <b>%d건</b> · 사전규격 <b>%d건</b>%s</p>' % (
              c["bids"], c["pre"], (" · 배정예산 합계 <b>%s</b>" % _E(krw(c["total"]))) if c["total"] else "")]
     if post["bids"]:
@@ -496,6 +498,49 @@ def scheduled(today=None):
     except Exception:
         pass
     return res
+
+
+# ----------------------------------------------------------------------- 블로그 자동 입력 도구용 토큰 (PC 의 dev/naver_blog/post.ps1)
+def _bot_path():
+    return os.path.join(bizone.data_dir(), "blogbot.json")
+
+
+def new_bot_token():
+    """새 토큰 발급(이전 토큰은 무효) — 서버엔 sha256 만 저장, 원문은 이때 한 번만 보여 줌"""
+    tok = "bzb_" + secrets.token_urlsafe(32)
+    bizone._jwrite(_bot_path(), {"hash": hashlib.sha256(tok.encode()).hexdigest(),
+                                 "made": datetime.datetime.now().strftime("%Y-%m-%d %H:%M")})
+    try:
+        os.chmod(_bot_path(), 0o600)
+    except OSError:
+        pass
+    return tok
+
+
+def bot_status():
+    d = bizone._jread(_bot_path(), {})
+    return {"has": bool(d.get("hash")), "made": d.get("made", ""), "used": d.get("used", "")}
+
+
+def bot_ok(tok):
+    d = bizone._jread(_bot_path(), {})
+    if not d.get("hash") or not tok:
+        return False
+    ok = hmac.compare_digest(d["hash"], hashlib.sha256(str(tok).encode()).hexdigest())
+    if ok:
+        d["used"] = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
+        bizone._jwrite(_bot_path(), d)
+    return ok
+
+
+def bot_next():
+    """다음에 올릴 글 전체 (블로그 붙여넣기용 html·text·tags 포함) 또는 None"""
+    nx = next_to_post()
+    if not nx:
+        return None
+    p = next(x for x in load_week_posts(nx["week"])["posts"] if x["slug"] == nx["slug"])
+    return {"week": nx["week"], "slug": p["slug"], "sector": p["sector"], "title": p["title"], "tags": p["tags"],
+            "html": blog_html(p), "text": blog_text(p), "url": p["url"], "counts": p["counts"]}
 
 
 if __name__ == "__main__":  # 로컬 시험: python weekly.py [YYYYMMDD]

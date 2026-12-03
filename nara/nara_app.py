@@ -600,7 +600,8 @@ def admin_api(r, a, me):
                                   for p in w.get("posts") or []]})
         return "200 OK", {"ok": True, "weeks": out, "next": weekly.next_to_post(weeks),
                           "defaultWeek": weekly.default_week().strftime("%Y%m%d"),
-                          "state": bizone._jread(weekly._state_path(), {}), "siteUrl": weekly.SITE_URL + "/weekly/"}
+                          "state": bizone._jread(weekly._state_path(), {}), "siteUrl": weekly.SITE_URL + "/weekly/",
+                          "bot": weekly.bot_status()}
     if a == "weekly/post" and r.method == "GET":   # 글 하나 — 블로그 붙여넣기용 HTML·텍스트
         wk, slug = r.qs.get("w", ""), r.qs.get("s", "")
         post = next((p for p in weekly.load_week_posts(wk).get("posts") or [] if p["slug"] == slug), None)             if re.fullmatch(r"\d{8}", wk) else None
@@ -740,6 +741,8 @@ def admin_api(r, a, me):
         except ValueError as e:
             return "400 Bad Request", {"ok": False, "error": str(e)}
         return "200 OK", res
+    if a == "weekly/bot-token":                    # 블로그 자동 입력 도구 토큰 새로 발급 (원문은 이 응답에서만)
+        return "200 OK", {"ok": True, "token": weekly.new_bot_token()}
     if a == "weekly/posted":                       # 블로그에 올렸다고 표시 (순서대로 올리기 관리)
         p = weekly.mark_posted(r.s("week"), r.s("slug"), bool(r.body.get("posted")), r.s("url"))
         if not p:
@@ -981,6 +984,23 @@ def _route(r, sr):
 
     if r.method == "POST" and r.env.get("HTTP_X_REQUESTED_WITH") != "nara":
         return fail(sr, "잘못된 요청입니다.", "403 Forbidden")
+
+    # ---------- 블로그 자동 입력 도구 (PC 스크립트, 토큰) — 주간 글 다음 차례 받기·게시 표시만
+    if a.startswith("blogbot/"):
+        auth = r.env.get("HTTP_AUTHORIZATION", "")
+        if not weekly.bot_ok(auth[7:].strip() if auth.startswith("Bearer ") else ""):
+            return fail(sr, "인증에 실패했습니다.", "401 Unauthorized")
+        if a == "blogbot/next" and r.method == "GET":
+            return reply(sr, {"ok": True, "next": weekly.bot_next()})
+        if a == "blogbot/posted" and r.method == "POST":
+            url = r.s("url")
+            if url and not re.match(r"^https://(m\.)?blog\.naver\.com/", url):
+                return fail(sr, "블로그 글 주소가 아닙니다.", "400 Bad Request")
+            p = weekly.mark_posted(r.s("week"), r.s("slug"), True, url)
+            if not p:
+                return fail(sr, "글이 없습니다.", "404 Not Found")
+            return reply(sr, {"ok": True, "blogPosted": p["blogPosted"], "next": weekly.next_to_post()})
+        return fail(sr, "없는 기능입니다.", "404 Not Found")
 
     # ---------- Bizone 안드로이드 앱 (쿠키 대신 기기 토큰) — app_api.py
     if a.startswith("app/"):

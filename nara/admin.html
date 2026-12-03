@@ -203,6 +203,7 @@ dialog::backdrop{background:rgba(20,15,61,.5)}
       <input type="date" id="wDate" title="이 날짜가 속한 주(월~일)" style="height:40px;border:1.5px solid var(--line);border-radius:10px;padding:0 10px;background:#fff">
       <button class="btn" id="wMake">다른 주 만들기</button>
       <a class="btn" id="wSite" href="#" target="_blank" rel="noopener">🌐 홈페이지 주간 공고</a>
+      <button class="btn" id="wBot" title="PC의 블로그 자동 입력 도구(dev/naver_blog/post.ps1)가 쓰는 토큰">🤖 자동 입력 토큰</button>
     </div>
     <div class="wgrid">
       <div class="wlist" id="wList"></div>
@@ -642,7 +643,8 @@ async function loadWeekly(keep){
   const np = nx && nx.posts.find(p => p.slug === r.next.slug);
   $("#wInfo").innerHTML = (r.weeks.length ? "" : `아직 만든 글이 없습니다. 오른쪽 위 날짜를 고르고 <b>다른 주 만들기</b>로 지난주 글을 만들어 보세요. `) +
     (np ? `👉 <b>다음에 올릴 글:</b> ${esc(nx.label)} · <b>${esc(np.sector)}</b> (입찰공고 ${np.counts.bids}건) &nbsp; ` : (r.weeks.length ? "✅ 만든 글을 모두 블로그에 올렸습니다. " : "")) +
-    `<br>블로그에 아직 안 올린 글 <b>${left}</b>개 · 마지막 자동 생성: ${r.state && r.state.week ? esc(r.state.at) : "없음"}`;
+    `<br>블로그에 아직 안 올린 글 <b>${left}</b>개 · 마지막 자동 생성: ${r.state && r.state.week ? esc(r.state.at) : "없음"}` +
+    ` · 자동 입력 도구: ${r.bot && r.bot.has ? "토큰 있음(" + esc(r.bot.made) + " 발급" + (r.bot.used ? ", 마지막 사용 " + esc(r.bot.used) : "") + ")" : "토큰 없음"}`;
   renderWeekly();
   if (!WCUR && r.next) openPost(r.next.week, r.next.slug);
 }
@@ -687,6 +689,14 @@ async function copyText(t){
   catch (e) { const ta = document.createElement("textarea"); ta.value = t; document.body.appendChild(ta); ta.select(); document.execCommand("copy"); ta.remove(); }
 }
 $("#wWeek").onchange = renderWeekly;
+$("#wBot").onclick = async () => {
+  if (WEEKLY && WEEKLY.bot && WEEKLY.bot.has && !confirm("새 토큰을 만들면 지금 쓰는 토큰은 더 이상 동작하지 않습니다. 계속할까요?")) return;
+  const r = await post("api/admin/weekly/bot-token");
+  if (!r.ok) { alert(r.error || "만들지 못했습니다"); return; }
+  await copyText(r.token);
+  prompt("토큰을 복사했습니다. PC의 dev/naver_blog/token.txt 에 붙여넣어 저장하세요. (이 창을 닫으면 다시 볼 수 없습니다)", r.token);
+  loadWeekly(true);
+};
 $("#wList").onclick = e => { const b = e.target.closest(".witem"); if (b) openPost(b.dataset.w, b.dataset.s); };
 $("#wView").onclick = async e => {
   if (!WCUR) return;
