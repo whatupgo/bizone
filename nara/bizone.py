@@ -1120,6 +1120,43 @@ def _drop_root(path):
         os.setuid(st.st_uid)
 
 
+def run_summary(line, test=False):
+    """automate.log 한 줄 → 관리자 텔레그램용 짧은 결과 문구"""
+    def total(k):
+        return sum((line.get(k) or {}).values())
+    results = line.get("results") or []
+    member_errs = [r for r in results if r.get("error")]
+    mail_ = line.get("mail") or {}
+    push = line.get("push") or {}
+    bad = (not line.get("ok")) or member_errs or mail_.get("errors") or push.get("errors") \
+        or (mail_.get("error") and "꺼짐" not in mail_["error"]) or push.get("error")
+    out = ["[Bizone] %s자동 실행 %s" % ("시험 " if test else "", "⚠️ 확인 필요" if bad else "✅ 정상"),
+           "%s · %s초" % (line.get("at", ""), line.get("sec", ""))]
+    if not line.get("ok"):
+        out.append("수집 실패: %s" % (line.get("error") or "알 수 없음"))
+    else:
+        out.append("수집: 입찰공고 %d · 사전규격 %d · 낙찰 %d" % (total("kinds"), total("preKinds"), total("awardKinds")))
+        out.append("회원 %d명%s" % (len(results), " · 오류 %d명 (%s)" % (len(member_errs), ", ".join(r.get("code") or "?" for r in member_errs[:5]))
+                                    if member_errs else ""))
+    if test:
+        out.append("메일·푸시: 시험 실행이라 보내지 않음")
+        return "\n".join(out)
+    if mail_.get("error"):
+        out.append("메일: 못 보냄 — %s" % mail_["error"])
+    elif mail_:
+        out.append("메일: 보냄 %d · 공고 없음 %d · 이메일 없음 %d · 건너뜀 %d" % (mail_.get("sent", 0), mail_.get("noItems", 0),
+                                                                 mail_.get("noEmail", 0), mail_.get("skipped", 0)))
+    for e in (mail_.get("errors") or [])[:3]:
+        out.append("  메일 오류: %s" % e)
+    if push.get("error"):
+        out.append("앱 푸시: 못 보냄 — %s" % push["error"])
+    elif push:
+        out.append("앱 푸시: 보냄 %d (기기 %d)" % (push.get("sent", 0), push.get("devices", 0)))
+    for e in (push.get("errors") or [])[:3]:
+        out.append("  푸시 오류: %s" % e)
+    return "\n".join(out)
+
+
 def main(argv=None):
     """예약 실행용: python3 nara/bizone.py [--no-state] — 웹 '자동화' 버튼과 같은 일 + 마지막 실행 시각 기록.
     사용량은 사용자 'scheduler' 로 카운트, 결과는 data/automate.log 에 한 줄씩"""
@@ -1162,13 +1199,6 @@ def main(argv=None):
             import daily_mail
             sent = daily_mail.send_daily(res)
             sent["errors"] = sent["errors"][:3]
-            if sent.get("error") == "메일 발송 미설정":  # 설정을 못 읽은 경우 포함 — 조용히 넘어가지 않게
-                import telegram
-                telegram.notify("[Bizone] 회원 메일을 보내지 못했어요 ⚠️\n메일 설정을 읽지 못했습니다(미설정).\n관리자 페이지 '✉️ 메일 발송' 설정을 확인하세요.")
-            if sent["errors"]:
-                import telegram
-                telegram.notify("[Bizone] 회원 메일 발송 오류 ⚠️\n보냄 %d건 · 오류 %d건\n%s\n관리자 페이지 '✉️ 메일 발송' 설정을 확인하세요."
-                                % (sent["sent"], len(sent["errors"]), "\n".join(sent["errors"])))
         except Exception as e:
             sent = {"error": "%s: %s" % (type(e).__name__, _mask(str(e)))}
     push = None
@@ -1195,6 +1225,11 @@ def main(argv=None):
         with open(os.path.join(data, "automate.log"), "a", encoding="utf-8") as f:
             f.write(json.dumps(line, ensure_ascii=False) + "\n")
     except OSError:
+        pass
+    try:  # 실행 결과를 관리자 텔레그램으로 (PC 없이도 매일 확인 — 2026-12-03 메일이 조용히 안 나간 일 이후)
+        import telegram
+        telegram.notify(run_summary(line, test=args.no_state))
+    except Exception:
         pass
     print(json.dumps(line))  # ensure_ascii → NAS 콘솔(ASCII)에서도 안전
     return 0 if res.get("ok") and not any(r.get("error") for r in res.get("results", [])) else 1

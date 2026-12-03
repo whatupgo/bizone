@@ -1633,6 +1633,64 @@ class TestDropRoot(unittest.TestCase):
         g.assert_not_called()
 
 
+class TestRunSummary(unittest.TestCase):
+    """예약 실행 결과 텔레그램 문구"""
+
+    def line(self, **kw):
+        d = {"at": "2026-12-04 20:00:02", "sec": 590.1, "ok": True, "error": "", "kinds": {"용역": 1300, "물품": 700},
+             "preKinds": {"용역": 500}, "awardKinds": {"용역": 120},
+             "results": [{"code": "000002", "error": None}, {"code": "000003", "error": None}],
+             "mail": {"sent": 2, "skipped": 0, "noItems": 1, "noEmail": 0, "errors": []},
+             "push": {"devices": 1, "sent": 1, "errors": []}}
+        d.update(kw)
+        return d
+
+    def test_ok(self):
+        import bizone
+        t = bizone.run_summary(self.line())
+        self.assertIn("✅ 정상", t)
+        self.assertIn("입찰공고 2000 · 사전규격 500 · 낙찰 120", t)
+        self.assertIn("메일: 보냄 2 · 공고 없음 1", t)
+        self.assertIn("앱 푸시: 보냄 1 (기기 1)", t)
+
+    def test_mail_not_configured_is_warning(self):
+        import bizone
+        t = bizone.run_summary(self.line(mail={"sent": 0, "errors": [], "error": "메일 발송 미설정"},
+                                         push={"errors": [], "error": "앱 푸시 미설정"}))
+        self.assertIn("⚠️ 확인 필요", t)
+        self.assertIn("메일: 못 보냄 — 메일 발송 미설정", t)
+        self.assertIn("앱 푸시: 못 보냄", t)
+
+    def test_mail_switch_off_is_not_warning(self):
+        import bizone
+        t = bizone.run_summary(self.line(mail={"sent": 0, "errors": [], "error": "회원 메일 꺼짐 (관리자 페이지 ✉️ 메일 발송에서 켜기)"}))
+        self.assertIn("✅ 정상", t)
+        self.assertIn("회원 메일 꺼짐", t)
+
+    def test_collect_fail_and_member_error_and_test_run(self):
+        import bizone
+        t = bizone.run_summary(self.line(ok=False, error="API 오류", mail=None, push=None))
+        self.assertIn("⚠️", t)
+        self.assertIn("수집 실패: API 오류", t)
+        t = bizone.run_summary(self.line(results=[{"code": "000002", "error": "조건 오류"}]))
+        self.assertIn("오류 1명 (000002)", t)
+        t = bizone.run_summary(self.line(mail=None, push=None), test=True)
+        self.assertIn("시험 자동 실행", t)
+        self.assertIn("보내지 않음", t)
+
+    def test_main_sends_summary(self):
+        import bizone
+        tg = mock.MagicMock()
+        with mock.patch.dict(sys.modules, {"telegram": tg}), \
+                mock.patch.object(bizone.core, "load_apis", return_value={}), \
+                mock.patch.object(bizone, "_drop_root"), \
+                mock.patch("builtins.open", mock.mock_open()), \
+                mock.patch.object(sys, "stdout", io.StringIO()):
+            bizone.main(["--no-state"])
+        tg.notify.assert_called_once()
+        self.assertIn("수집 실패", tg.notify.call_args[0][0])
+
+
 class TestParse(unittest.TestCase):
     def test_normal(self):
         raw = json.dumps({"response": {"header": {"resultCode": "00", "resultMsg": "OK"},
