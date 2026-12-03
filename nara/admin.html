@@ -20,8 +20,7 @@ header .sp{flex:1}
 header a,header button{color:#D8D5FF;text-decoration:none;background:none;border:0;cursor:pointer;font-size:13px}
 header a:hover,header button:hover{color:#fff}
 main{max-width:1400px;margin:0 auto;padding:24px}
-.stats{display:grid;grid-template-columns:repeat(6,1fr);gap:14px}
-.plans{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}.plans button{border:0;border-radius:99px;padding:3px 10px;font-weight:800;font-size:13px;cursor:pointer}
+.stats{display:grid;grid-template-columns:repeat(5,1fr);gap:14px}
 .p-free{background:#EEF0F4;color:#5B6070}.p-month{background:#E3F2FF;color:#1565C0}.p-year{background:#EEEAFF;color:var(--brand)}
 .stat{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px 20px}
 .stat span{color:var(--muted);font-size:13px;font-weight:600}
@@ -113,8 +112,6 @@ dialog::backdrop{background:rgba(20,15,61,.5)}
   <section class="stats">
     <div class="stat"><span>전체 회원</span><b id="sAll">-</b></div>
     <div class="stat"><span>사용 중</span><b id="sOn">-</b></div>
-    <div class="stat" title="해지 회원 제외 · 눌러서 그 요금제만 보기"><span>요금제 (해지 제외)</span>
-      <div class="plans"><button class="p-free" data-plan="무료">무료 <span id="sFree">-</span></button><button class="p-month" data-plan="월간">월간 <span id="sMonth">-</span></button><button class="p-year" data-plan="연간">연간 <span id="sYear">-</span></button></div></div>
     <div class="stat" id="sExpBox" style="cursor:pointer" title="눌러서 무료 만료 회원만 보기"><span>⏸ 기간 만료</span><b id="sExp">-</b></div>
     <div class="stat"><span>해지</span><b id="sCancel">-</b></div>
     <div class="stat warn"><span>해지 승인 대기</span><b id="sWait">-</b></div>
@@ -137,7 +134,9 @@ dialog::backdrop{background:rgba(20,15,61,.5)}
       <select id="filter">
         <option value="">전체</option><option value="on">사용 중</option><option value="off">사용 안 함</option>
         <option value="expired">⏸ 기간 만료(발송 중지)</option><option value="cancel">해지</option><option value="err">조건 오류</option>
-        <option value="plan:무료">요금제: 무료</option><option value="plan:월간">요금제: 월간</option><option value="plan:연간">요금제: 연간</option>
+      </select>
+      <select id="planFilter" title="요금제별로 보기">
+        <option value="">요금제 전체</option><option value="무료">무료</option><option value="월간">월간</option><option value="연간">연간</option>
       </select>
       <button class="btn" id="smsAllBtn" hidden>💬 모두에게 문자</button>
       <button class="btn primary" id="addBtn">＋ 회원 추가</button>
@@ -420,7 +419,8 @@ async function loadMembers(){
 function renderMembers(){
   const q = $("#q").value.trim().toLowerCase().replace(/-/g, ""), f = $("#filter").value;
   $("#smsAllBtn").hidden = f !== "expired" || !MEMBERS.some(m => state(m)[0] === "expired");
-  const rows = MEMBERS.filter(m => (!f || (f.startsWith("plan:") ? !yes(m.cancelled) && m._plan === f.slice(5) : state(m)[0] === f)) &&
+  const pf = $("#planFilter").value;
+  const rows = MEMBERS.filter(m => (!f || state(m)[0] === f) && (!pf || m._plan === pf) &&
     (!q || ["name","bizno","person","phone","email","include","code"].some(k => String(m[k] || "").toLowerCase().replace(/-/g, "").includes(q))));
   $("#mBody").innerHTML = rows.length ? rows.map(m => `<tr data-code="${esc(m.code)}">` +
     SHOW.map(c => `<td class="${c[0] === "include" || c[0] === "exclude" ? "kw" : "nowrap"}">${cell(m, c[0])}</td>`).join("") +
@@ -450,9 +450,7 @@ function openMember(m){
 $("#mBody").onclick = e => { const tr = e.target.closest("tr[data-code]"); if (tr) openMember(MEMBERS.find(m => m.code === tr.dataset.code)); };
 $("#addBtn").onclick = () => openMember(null);
 $("#cancelBtn").onclick = () => $("#dlg").close();
-$("#q").oninput = renderMembers; $("#filter").onchange = renderMembers;
-document.querySelectorAll(".plans button").forEach(b => b.onclick = () => {
-  document.querySelector('.tab[data-tab="members"]').click(); $("#filter").value = "plan:" + b.dataset.plan; renderMembers(); });
+$("#q").oninput = renderMembers; $("#filter").onchange = renderMembers; $("#planFilter").onchange = renderMembers;
 $("#sExpBox").onclick = () => { document.querySelector('.tab[data-tab="members"]').click(); $("#filter").value = "expired"; renderMembers(); };
 $("#mForm").onsubmit = async e => {
   e.preventDefault();
@@ -779,10 +777,6 @@ function stats(){
   $("#sOn").textContent = MEMBERS.filter(m => state(m)[0] === "on").length;
   $("#sCancel").textContent = MEMBERS.filter(m => yes(m.cancelled)).length;
   $("#sExp").textContent = MEMBERS.filter(m => state(m)[0] === "expired").length;
-  const live = MEMBERS.filter(m => !yes(m.cancelled));
-  $("#sFree").textContent = live.filter(m => m._plan === "무료").length;
-  $("#sMonth").textContent = live.filter(m => m._plan === "월간").length;
-  $("#sYear").textContent = live.filter(m => m._plan === "연간").length;
   const w = CANCELS.filter(c => c.status === "대기").length;
   $("#sWait").textContent = w; $("#waitBadge").textContent = w; $("#waitBadge").hidden = !w;
   const rw = RENEWALS.filter(c => c.status === "대기").length;
