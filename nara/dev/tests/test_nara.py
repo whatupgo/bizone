@@ -1585,6 +1585,54 @@ class TestWeekly(Base):
         self.assertEqual(weekly.weekly_due(dt.date(2026, 12, 14)), "20261207")
 
 
+class TestDropRoot(unittest.TestCase):
+    """예약 실행(root → data 주인)이 웹서비스가 root 로 저장한 설정 파일을 읽을 수 있게 넘기는지 (2026-12-03 메일 미발송)"""
+
+    def test_root_files_given_to_data_owner_before_setuid(self):
+        import bizone
+        import stat as st_
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        for n in ("mail.json", "fcm.json", "automate.log"):
+            open(os.path.join(d, n), "w").close()
+        os.mkdir(os.path.join(d, "bids"))
+        uids = {"mail.json": 0, "fcm.json": 0, "automate.log": 1026, "bids": 0}
+        real_lstat = os.lstat
+        dirs = {"bids"}
+
+        def fake_lstat(p):
+            s = real_lstat(p)
+            n = os.path.basename(p)
+            mode = st_.S_IFDIR if n in dirs else st_.S_IFREG
+            return os.stat_result((mode | 0o600, s.st_ino, s.st_dev, 1, uids.get(n, 0), 0, 0, 0, 0, 0))
+
+        calls = []
+        dstat = os.stat_result((st_.S_IFDIR | 0o755, 0, 0, 1, 1026, 100, 0, 0, 0, 0))
+        pwmod = mock.MagicMock()
+        pwmod.getpwuid.return_value.pw_name = "wonnycom"
+        with mock.patch.object(bizone.os, "geteuid", create=True, return_value=0), \
+                mock.patch.object(bizone.os, "stat", return_value=dstat), \
+                mock.patch.object(bizone.os, "lstat", side_effect=fake_lstat), \
+                mock.patch.object(bizone.os, "chown", create=True, side_effect=lambda p, u, g: calls.append(("chown", os.path.basename(p), u, g))), \
+                mock.patch.object(bizone.os, "initgroups", create=True, side_effect=lambda *a: calls.append(("initgroups",))), \
+                mock.patch.object(bizone.os, "setgid", create=True, side_effect=lambda g: calls.append(("setgid", g))), \
+                mock.patch.object(bizone.os, "setuid", create=True, side_effect=lambda u: calls.append(("setuid", u))), \
+                mock.patch.dict(sys.modules, {"pwd": pwmod}):
+            bizone._drop_root(d)
+        chowned = sorted(c[1] for c in calls if c[0] == "chown")
+        self.assertEqual(chowned, ["fcm.json", "mail.json"])  # root 소유 파일만, 폴더·이미 넘긴 파일 제외
+        self.assertTrue(all(c[2:] == (1026, 100) for c in calls if c[0] == "chown"))
+        self.assertEqual(calls[-1], ("setuid", 1026))
+        self.assertLess(max(i for i, c in enumerate(calls) if c[0] == "chown"), calls.index(("setuid", 1026)))
+
+    def test_not_root_does_nothing(self):
+        import bizone
+        with mock.patch.object(bizone.os, "geteuid", create=True, return_value=1026), \
+                mock.patch.object(bizone, "_give_root_files") as g:
+            bizone._drop_root(tempfile.gettempdir())
+        g.assert_not_called()
+
+
 class TestParse(unittest.TestCase):
     def test_normal(self):
         raw = json.dumps({"response": {"header": {"resultCode": "00", "resultMsg": "OK"},

@@ -107,7 +107,9 @@ python dev\seed.py --reset   # dev/data 초기화
 - 웹: 관리자 **⚙ 자동화**(POST `api/automate`, 상태 기록 안 함 = 미리 돌려보기) / **📁 자동화 결과**
   (GET `api/automate/files`, `api/automate/file?c=회원코드&f=파일[&b=1]`, `c=&f=members.xlsx`). bizone 폴더는 blog wsgi.py 에서 **웹 차단**
 - 예약: `python3 nara/bizone.py [--no-state]` (`bizone.main`) — DSM 작업 스케줄러가 평일 20:00 실행, 상태 기록.
-  root 로 돌면 data 폴더 주인 권한으로 내려 실행(root 소유 파일 방지). 사용량은 사용자 `scheduler`,
+  root 로 돌면 data 폴더 주인 권한으로 내려 실행(root 소유 파일 방지). 내리기 전에 `_give_root_files` 가 data/ 맨 위의 root 소유 파일
+  (uWSGI 가 저장한 mail.json·fcm.json·telegram.json 등 600)을 data 주인에게 넘김 — 안 그러면 '메일 발송 미설정'·'앱 푸시 미설정'
+  (2026-12-03 20:00 실제 발생, 메일 미설정이면 텔레그램 알림). 사용량은 사용자 `scheduler`,
   결과는 `data/automate.log` 에 JSON 한 줄씩, 마지막 콘솔 출력은 `data/automate.out`. 실패 시 종료코드 1.
   작업 스케줄러 스크립트 원문은 `dev/LOCAL_NOTES.md`
 - 로컬: `python dev\bizone_export.py [--folder 경로]` (상태 기록 안 함, 사용량 카운트 안 됨, 실제 API 사용)

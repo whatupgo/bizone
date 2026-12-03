@@ -29,6 +29,7 @@ import datetime
 import json
 import os
 import re
+import stat
 import zipfile
 import xml.etree.ElementTree as ET
 from xml.sax.saxutils import escape
@@ -1085,12 +1086,34 @@ def file_path(code, name, backup=False, folder=None):
 
 
 # ======================================================================= 예약 실행 (DSM 작업 스케줄러)
+def _give_root_files(path, uid, gid):
+    """웹서비스(uWSGI, root)가 저장한 data/ 설정 파일(mail.json·fcm.json·telegram.json 등, 600)을 data 폴더 주인에게 넘김.
+    안 넘기면 권한을 내린 예약 실행이 못 읽어 '메일 발송 미설정'·'앱 푸시 미설정'이 됨 (2026-12-03 실제 발생).
+    root 인 동안(권한 내리기 전)만 부름. 맨 위 파일만, 실패는 무시"""
+    try:
+        names = os.listdir(path)
+    except OSError:
+        return []
+    done = []
+    for n in names:
+        p = os.path.join(path, n)
+        try:
+            st = os.lstat(p)
+            if stat.S_ISREG(st.st_mode) and st.st_uid == 0:
+                os.chown(p, uid, gid)
+                done.append(n)
+        except OSError:
+            pass
+    return done
+
+
 def _drop_root(path):
     """root(작업 스케줄러)로 실행되면 data 폴더 주인 권한으로 바꿔 실행 — root 소유 파일이 생겨 웹서비스가 못 쓰는 일 방지"""
     if not hasattr(os, "geteuid") or os.geteuid() != 0:
         return
     st = os.stat(path)
     if st.st_uid != 0:
+        _give_root_files(path, st.st_uid, st.st_gid)
         import pwd
         os.initgroups(pwd.getpwuid(st.st_uid).pw_name, st.st_gid)  # 보조 그룹까지 (웹서비스와 같은 읽기 권한)
         os.setgid(st.st_gid)
@@ -1139,6 +1162,9 @@ def main(argv=None):
             import daily_mail
             sent = daily_mail.send_daily(res)
             sent["errors"] = sent["errors"][:3]
+            if sent.get("error") == "메일 발송 미설정":  # 설정을 못 읽은 경우 포함 — 조용히 넘어가지 않게
+                import telegram
+                telegram.notify("[Bizone] 회원 메일을 보내지 못했어요 ⚠️\n메일 설정을 읽지 못했습니다(미설정).\n관리자 페이지 '✉️ 메일 발송' 설정을 확인하세요.")
             if sent["errors"]:
                 import telegram
                 telegram.notify("[Bizone] 회원 메일 발송 오류 ⚠️\n보냄 %d건 · 오류 %d건\n%s\n관리자 페이지 '✉️ 메일 발송' 설정을 확인하세요."
