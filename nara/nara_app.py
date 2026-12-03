@@ -547,6 +547,8 @@ def admin_api(r, a, me):
             row["_active"] = bool(m.get("active"))
             until = bizone.stop_date(row)
             row["_freeUntil"] = until.strftime("%Y-%m-%d") if until else ""   # 이날부터 발송 중지 (무료·유료 공통)
+            row["_lastDay"] = (until - datetime.timedelta(days=1)).strftime("%Y-%m-%d") if until else ""   # 마지막 이용일
+            row["_plan"] = "무료" if bizone.is_free(row.get("plan")) else str(row.get("plan", "")).strip()
             row["_expired"] = bool(m.get("active")) and bizone.free_expired(m)
         return "200 OK", {"ok": True, "members": rows, "cols": [[c[0], c[1]] for c in bizone.MEMBER_COLS]}
     if a == "reports" and r.method == "GET":       # 낙찰 결과 통계 리포트 목록 + 데이터 수집 현황
@@ -730,10 +732,11 @@ def admin_api(r, a, me):
         f = r.body.get("fields") if isinstance(r.body.get("fields"), dict) else {}
         vals = {k: _clean(f.get(k, ""), 600) for k in MEMBER_EDIT_KEYS}
         err = bizone.check_member(vals)
-        if vals.get("until") and not bizone.parse_date(vals["until"]):
-            err = "이용종료일은 2027-01-31 처럼 날짜로 넣어 주세요."
-        elif vals.get("until"):
-            vals["until"] = bizone.parse_date(vals["until"]).strftime("%Y-%m-%d")
+        for k, label in (("until", "이용종료일"), ("renewed", "갱신일자")):
+            if vals.get(k) and not bizone.parse_date(vals[k]):
+                err = err or "%s는 2027-01-31 처럼 날짜로 넣어 주세요." % label
+            elif vals.get(k):
+                vals[k] = bizone.parse_date(vals[k]).strftime("%Y-%m-%d")
         if err:
             return "400 Bad Request", {"ok": False, "error": err}
         with locked():
@@ -811,7 +814,7 @@ def admin_api(r, a, me):
                 if not m:
                     return "404 Not Found", {"ok": False, "error": "회원목록에서 이 사업자번호를 찾지 못했습니다. 회원 정보를 먼저 확인하세요."}
                 s, e = bizone.renew_period(m, c["plan"])
-                m.update(plan=c["plan"], until=e.strftime("%Y-%m-%d"), active="Y")
+                m.update(plan=c["plan"], until=e.strftime("%Y-%m-%d"), renewed=datetime.date.today().isoformat(), active="Y")
                 bizone.save_member_rows(members)
                 period = "%s ~ %s" % (s, e)
                 c["period"] = period

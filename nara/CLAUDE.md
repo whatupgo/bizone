@@ -195,7 +195,10 @@ python dev\seed.py --reset   # dev/data 초기화
 - 홈페이지 푸터 **연장신청**(또는 `https://bizone.dscloud.biz/#renew`, 만료 문자 기본 문구에 링크) → `POST api/renew {bizno, phone, plan 월간|연간}`
   (CORS·rate_ok 는 신청·해지와 같음, 회원 일치 필요, 해지 회원은 400, 같은 회원 대기 건은 요금제만 갱신) → `bizone/renewals.xlsx` 대기 + 텔레그램
 - 관리자 **🔄 연장 신청** 탭: `GET api/admin/renewals`(지금 요금제·중지일·승인 시 기간 `_newPeriod`), `renewals/approve|reject {no, memo}`
-  승인 = `renew_period`(유료 기간이 남았으면 그 다음 날부터) → members 요금제·이용종료일·사용 Y, renewals 이용기간·처리자·처리일시
+  승인 = `renew_period`(유료 기간이 남았으면 그 다음 날부터) → members 요금제·이용종료일·**갱신일자**(승인한 날)·사용 Y, renewals 이용기간·처리자·처리일시
+- members.xlsx **갱신일자**(`renewed`, 이용종료일 뒤, 2026-12-03) = 마지막 연장 승인일. 입력일자(가입일)는 그대로. 관리자 직접 수정 시 날짜 검증
+- 관리자 회원 목록: 요금제 배지(무료 회색·월간 파랑·연간 보라, `_plan`)·가입일·갱신일·이용 마지막 날(`_lastDay`, 무료는 '(체험)'),
+  통계 칸 '요금제(해지 제외)' 무료/월간/연간 수(누르면 필터), 필터 `plan:무료|월간|연간`
 - 결제 연동 없음: 입금 확인은 관리자가 수동. 금액 `bizone.PLAN_PRICE`(월간 9,900 / 연간 99,000), 기간 `PLAN_MONTHS`
 - 연간 리포트(`report.annual_members`)도 기간 만료 회원은 뺌
 

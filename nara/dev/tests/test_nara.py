@@ -420,7 +420,7 @@ class TestAutomate(Base):
         self.assertEqual([(m["code"], m["name"]) for m in ms], [("000001", "bizone"), ("000002", "가나다상사")])
         self.assertEqual((ms[0]["include"], ms[0]["exclude"]), (["정보화", "유지보수"], ["청소"]))
         rows = b.read_xlsx(os.path.join(self.dir, "members.xlsx"))
-        self.assertEqual(rows[0], ["회원코드", "입력일자", "사업명", "사업자번호", "이름", "연락처", "이메일", "요금제", "이용종료일", "포함", "제외",
+        self.assertEqual(rows[0], ["회원코드", "입력일자", "사업명", "사업자번호", "이름", "연락처", "이메일", "요금제", "이용종료일", "갱신일자", "포함", "제외",
                                    "구분", "금액", "사전규격", "사용", "해지여부", "해지일자", "메모"])
         self.assertEqual([r[0] for r in rows[1:]], ["000001", "000002"])      # 엑셀에 코드가 채워짐
         # 새 줄 추가(코드 비움) + 기존 업체 이름 같은 줄 → 기존 코드 재사용, 새 업체는 다음 번호
@@ -1001,7 +1001,11 @@ class TestRenew(SignupBase):
         m = self.rows()[0]
         self.assertEqual(m["plan"], "연간")
         self.assertEqual(m["until"], r["period"].split(" ~ ")[1])
-        self.assertFalse(a.get("/nara/api/admin/members")["json"]["members"][0]["_expired"])   # 다시 발송 대상
+        self.assertEqual(m["renewed"], nara_app.datetime.date.today().isoformat())             # 갱신일자 = 승인한 날
+        self.assertEqual(m["joined"][:10], "2026-01-05")                                       # 가입일은 그대로
+        am = a.get("/nara/api/admin/members")["json"]["members"][0]
+        self.assertFalse(am["_expired"])                                                       # 다시 발송 대상
+        self.assertEqual((am["_plan"], am["_lastDay"]), ("연간", m["until"]))
         self.assertEqual(a.post("/nara/api/admin/renewals/approve", {"no": "1"})["status"], 400)  # 두 번 승인 안 됨
         x = nara_app.bizone.renewal_rows()[0]
         self.assertEqual((x["status"], x["period"], x["handled_by"]), ("승인", r["period"], "admin"))
@@ -1010,6 +1014,9 @@ class TestRenew(SignupBase):
         self.assertEqual(a.post("/nara/api/admin/members/save", {"code": m["code"], "fields": dict(f, until="내일")})["status"], 400)
         self.assertTrue(a.post("/nara/api/admin/members/save", {"code": m["code"], "fields": dict(f, until="2027.3.1")})["json"]["ok"])
         self.assertEqual(self.rows()[0]["until"], "2027-03-01")
+        self.assertEqual(a.post("/nara/api/admin/members/save", {"code": m["code"], "fields": dict(f, renewed="어제")})["status"], 400)
+        self.assertTrue(a.post("/nara/api/admin/members/save", {"code": m["code"], "fields": dict(f, renewed="2026/12/3")})["json"]["ok"])
+        self.assertEqual(self.rows()[0]["renewed"], "2026-12-03")
 
     def test_cancelled_member_cannot_renew(self):
         self.sign({})
