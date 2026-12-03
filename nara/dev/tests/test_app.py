@@ -70,8 +70,9 @@ class AppBase(SignupBase):
         return c.req(method, "/nara/api/app/" + path, body if method == "POST" else None,
                      headers={"Authorization": "Bearer " + token})
 
-    def raw(self, day, bids=(), pres=(), end=None):
-        for sub, items in (("bids", bids), ("prespec", pres)):
+    def raw(self, day, bids=(), pres=(), end=None, awards=None):
+        sets = [("bids", bids), ("prespec", pres)] + ([("award", awards)] if awards is not None else [])
+        for sub, items in sets:
             os.makedirs(os.path.join(TMP, sub), exist_ok=True)
             with open(os.path.join(TMP, sub, day + ".json"), "w", encoding="utf-8") as f:
                 json.dump({"period": [day + "0000", end or day + "2000"], "items": list(items)}, f, ensure_ascii=False)
@@ -164,13 +165,27 @@ class TestAppLogin(AppBase):
         r = self.api("GET", "notices", tok)
         self.assertEqual(r["status"], 401)
         self.assertIn("이용기간이 끝나 2026-02-05부터", r["json"]["error"])
-        self.assertIn("#renew", r["json"]["error"])
+        self.assertEqual(r["json"]["renew"], app_api.RENEW_URL)               # 앱이 '연장신청' 버튼을 띄움
         self.assertEqual(jload("app_devices.json"), {})
-        self.assertEqual(self.code(ip="198.51.100.11")["status"], 403)     # 다시 로그인도 안 됨
+        r = self.code(ip="198.51.100.11")
+        self.assertEqual(r["status"], 403)                                  # 다시 로그인도 안 됨
+        self.assertEqual(r["json"]["renew"], app_api.RENEW_URL)
         rows = self.rows()
         rows[0].update(plan="월간", until="2099-12-31")                      # 연장 승인되면 다시 됨
         nara_app.bizone.save_member_rows(rows, self.dir)
         self.assertEqual(self.code(ip="198.51.100.12")["status"], 200)
+        tok = self.verify(self.mail.code(), ip="198.51.100.12")["json"]["token"]
+        m = self.api("GET", "me", tok)["json"]["member"]
+        self.assertEqual((m["plan"], m["lastDay"], m["joined"], m["renewUrl"]),
+                         ("월간", "2099-12-31", "2026-01-05", app_api.RENEW_URL))
+
+    def test_cancelled_has_no_renew(self):
+        rows = self.rows()
+        rows[0].update(cancelled="Y", active="N")
+        nara_app.bizone.save_member_rows(rows, self.dir)
+        r = self.code()
+        self.assertEqual(r["status"], 403)
+        self.assertNotIn("renew", r["json"])
 
     def test_bad_token_logout_and_device_limit(self):
         self.assertEqual(self.api("GET", "me", "x" * 43)["status"], 401)
@@ -243,6 +258,36 @@ class TestAppNotices(AppBase):
         nara_app.bizone.save_member_rows(rows, self.dir)
         ids = [x["id"] for x in self.api("GET", "notices", tok)["json"]["items"]]
         self.assertEqual(ids, ["b:R1-000", "b:R5-000"])
+
+    def test_results(self):
+        """개찰결과(낙찰정보)도 회원 조건으로 골라 줌 — 금액 조건은 낙찰금액, 푸시 건수에는 안 셈"""
+        tok = self.login()
+        d0 = datetime.date.today().strftime("%Y%m%d")
+
+        def aw(no, name, kind="용역", amt="88000000", at="2026-12-01 11:00:00"):
+            return {"_구분": kind, "bidNtceNo": no, "bidNtceOrd": "000", "bidClsfcNo": "1", "rbidNo": "0", "bidNtceNm": name,
+                    "dminsttNm": "가나시 정보과", "prtcptCnum": "12", "bidwinnrNm": "(주)다라", "sucsfbidAmt": amt,
+                    "sucsfbidRate": "87.912", "rlOpengDt": at, "bidwinnrCeoNm": "홍길동"}
+        self.raw(d0, bids=[self.bid("R1", "정보화 사업")],
+                 awards=[aw("A1", "정보화 유지관리", at="2026-12-01 10:00:00"), aw("A2", "유지보수 용역", at="2026-12-01 15:00:00"),
+                         aw("A3", "청소 용역"), aw("A4", "정보화 공사", kind="공사")])
+        items = self.api("GET", "notices", tok)["json"]["items"]
+        self.assertEqual([x["id"] for x in items], ["b:R1-000", "r:A2-000-1-0", "r:A1-000-1-0"])   # 공고 뒤, 최근 개찰 먼저
+        r = items[1]
+        self.assertEqual((r["kind"], r["amount"], r["rate"], r["winner"], r["bidders"], r["opening"], r["agency"], r["deadline"]),
+                         ("result", 88000000, 87.912, "(주)다라", 12, "2026-12-01 15:00", "가나시 정보과", ""))
+        self.assertNotIn("홍길동", json.dumps(items))                              # 필요한 칸만
+        d2 = (datetime.date.today() - datetime.timedelta(days=2)).strftime("%Y%m%d")
+        os.makedirs(os.path.join(TMP, "award"), exist_ok=True)                      # 개찰결과만 있는 날도 목록에
+        with open(os.path.join(TMP, "award", d2 + ".json"), "w", encoding="utf-8") as f:
+            json.dump({"period": [d2 + "0000", d2 + "2000"], "items": [aw("A9", "정보화 결과만")]}, f, ensure_ascii=False)
+        ids = [x["id"] for x in self.api("GET", "notices", tok)["json"]["items"]]
+        self.assertEqual(ids[-1], "r:A9-000-1-0")
+        rows = self.rows()
+        rows[0]["amount"] = "1억~10억"                                             # 낙찰금액 8,800만 → 빠짐
+        nara_app.bizone.save_member_rows(rows, self.dir)
+        items = self.api("GET", "notices", tok)["json"]["items"]
+        self.assertEqual([x["kind"] for x in items], ["bid"])
 
     def test_condition_error(self):
         tok = self.login()

@@ -4,7 +4,7 @@ Bizone 안드로이드 앱용 API — /nara/api/app/*  (nara_app._route 가 넘�
 
 로그인: 사업자번호 + 등록한 연락처 → members.xlsx 와 맞으면 등록 이메일로 6자리 인증번호(mail.py)
        → 인증번호 확인 → 기기 토큰 발급(서버엔 sha256 만). 이후 요청은 'Authorization: Bearer <토큰>'
-공고:   그날그날 수집한 원본(data/bids|prespec/YYYYMMDD.json)을 회원의 '현재' 조건으로 비교 (bizone.match)
+공고:   그날그날 수집한 원본(data/bids|prespec|award/YYYYMMDD.json)을 회원의 '현재' 조건으로 비교 (bizone.match)
        원본은 하루 수 MB 라 필요한 칸만 뽑은 사본을 data/app_index/ 에 만들어 두고 씀(원본이 바뀌면 다시 만듦)
 
 데이터 (모두 data/, 웹 공개 안 됨)
@@ -37,6 +37,8 @@ BID_KEYS = ("_구분", "bidNtceNo", "bidNtceOrd", "bidNtceNm", "ntceInsttNm", "d
             "bidNtceDt", "bidClseDt", "opengDt", "cntrctCnclsMthdNm", "bidNtceDtlUrl")
 PRE_KEYS = ("_구분", "bfSpecRgstNo", "prdctClsfcNoNm", "orderInsttNm", "rlDminsttNm", "asignBdgtAmt", "rcptDt",
             "opninRgstClseDt", "specDocFileUrl1")
+AWARD_KEYS = ("_구분", "bidNtceNo", "bidNtceOrd", "bidClsfcNo", "rbidNo", "bidNtceNm", "ntceInsttNm", "dminsttNm",
+              "prtcptCnum", "bidwinnrNm", "sucsfbidAmt", "sucsfbidRate", "rlOpengDt", "fnlSucsfDate")
 
 
 def _p(name):
@@ -64,9 +66,26 @@ def member_state(rec, today=None):
         return "서비스 이용이 잠시 중지된 회원입니다. 관리자에게 문의해 주세요."
     if why == "expired":
         stop = bizone.stop_date(rec)
-        return ("이용기간이 끝나 %s부터 서비스가 중지됐어요. 계속 이용하시려면 홈페이지 맨 아래 '연장신청'을 해 주세요. "
-                "https://bizone.dscloud.biz/#renew" % (stop.strftime("%Y-%m-%d") if stop else ""))
+        return ("이용기간이 끝나 %s부터 서비스가 중지됐어요. 계속 이용하시려면 연장신청을 해 주세요."
+                % (stop.strftime("%Y-%m-%d") if stop else ""))
     return ""
+
+
+RENEW_URL = "https://bizone.dscloud.biz/#renew"
+
+
+def _blocked(rec, msg, today=None):
+    """로그인·토큰 거절 응답 본문 — 이용기간이 끝난 회원이면 앱이 '연장신청' 버튼을 띄우도록 renew 주소를 붙임"""
+    out = {"ok": False, "error": msg}
+    if rec and bizone.member_block(rec, today) == "expired":
+        out["renew"] = RENEW_URL
+    return out
+
+
+def _last_day(rec):
+    """이용 마지막 날 'YYYY-MM-DD' (모르면 '')"""
+    stop = bizone.stop_date(rec)
+    return (stop - datetime.timedelta(days=1)).isoformat() if stop else ""
 
 
 def _review():
@@ -109,7 +128,7 @@ def request_code(na, r):
         return "404 Not Found", {"ok": False, "error": "일치하는 가입 정보가 없어요. 서비스 신청 때 입력한 사업자등록번호와 연락처를 확인해 주세요."}
     msg = member_state(rec)
     if msg:
-        return "403 Forbidden", {"ok": False, "error": msg}
+        return "403 Forbidden", _blocked(rec, msg)
     email = str(rec.get("email", "")).strip()
     if not mail.EMAIL_RE.match(email):
         return "409 Conflict", {"ok": False, "error": "등록된 이메일이 없어 인증번호를 보낼 수 없어요. 관리자에게 문의해 주세요."}
@@ -166,7 +185,7 @@ def verify_code(na, r):
         return "404 Not Found", {"ok": False, "error": "일치하는 가입 정보가 없어요."}
     msg = member_state(rec)
     if msg:
-        return "403 Forbidden", {"ok": False, "error": msg}
+        return "403 Forbidden", _blocked(rec, msg)
     token = secrets.token_urlsafe(32)
     now = na.now_str()
     with na.locked():
@@ -198,7 +217,7 @@ def device(na, r):
             devs = na.jread(_p("app_devices.json"), {})
             devs.pop(th, None)
             na.jwrite(_p("app_devices.json"), devs)
-        return None, None, ("401 Unauthorized", {"ok": False, "error": msg, "login": True})
+        return None, None, ("401 Unauthorized", dict(_blocked(rec, msg), login=True))
     if not str(dev.get("seen", "")).startswith(na.now_str()[:13]):   # 1시간에 한 번만 '마지막 사용' 기록
         with na.locked():
             devs = na.jread(_p("app_devices.json"), {})
@@ -212,14 +231,15 @@ def member_info(rec):
     m = bizone._member(rec, 0)
     return {"code": rec.get("code", ""), "name": rec.get("name", ""), "bizno": _digits(rec.get("bizno")),
             "phone": _digits(rec.get("phone")), "email": mail.mask_email(rec.get("email", "")),
-            "plan": rec.get("plan", "") or "무료", "include": m["include"], "all": m["all"], "exclude": m["exclude"],
+            "plan": rec.get("plan", "") or "무료", "joined": str(rec.get("joined", ""))[:10], "lastDay": _last_day(rec),
+            "renewUrl": RENEW_URL, "include": m["include"], "all": m["all"], "exclude": m["exclude"],
             "kinds": m["kinds"], "pre": m["pre"], "amount": rec.get("amount", ""), "conditionError": m.get("error", "")}
 
 
 # ======================================================================= 공고
 def _day_index(day):
-    """그날 원본에서 필요한 칸만 뽑은 사본 {received, bids, pres} — 원본 수정 시각이 바뀌면 다시 만듦"""
-    srcs = [os.path.join(bizone.data_dir(), sub, day + ".json") for sub in ("bids", "prespec")]
+    """그날 원본에서 필요한 칸만 뽑은 사본 {received, bids, pres, awards} — 원본 수정 시각이 바뀌면 다시 만듦"""
+    srcs = [os.path.join(bizone.data_dir(), sub, day + ".json") for sub in ("bids", "prespec", "award")]
     sig = [int(os.path.getmtime(p)) if os.path.isfile(p) else 0 for p in srcs]
     if not any(sig):
         return None
@@ -228,9 +248,9 @@ def _day_index(day):
     cached = bizone._jread(path, None)
     if cached and cached.get("sig") == sig:
         return cached
-    out = {"sig": sig, "received": "", "bids": [], "pres": []}
+    out = {"sig": sig, "received": "", "bids": [], "pres": [], "awards": []}
     ends = []
-    for p, key, keys in ((srcs[0], "bids", BID_KEYS), (srcs[1], "pres", PRE_KEYS)):
+    for p, key, keys in ((srcs[0], "bids", BID_KEYS), (srcs[1], "pres", PRE_KEYS), (srcs[2], "awards", AWARD_KEYS)):
         raw = bizone._jread(p, None)
         if not raw:
             continue
@@ -258,15 +278,12 @@ def _t(s):
 
 
 def _days(n, today=None):
-    folder = os.path.join(bizone.data_dir(), "bids")
-    try:
-        names = os.listdir(folder)
-    except OSError:
-        names = []
-    try:
-        names += os.listdir(os.path.join(bizone.data_dir(), "prespec"))
-    except OSError:
-        pass
+    names = []
+    for sub in ("bids", "prespec", "award"):
+        try:
+            names += os.listdir(os.path.join(bizone.data_dir(), sub))
+        except OSError:
+            pass
     since = ((today or datetime.date.today()) - datetime.timedelta(days=n - 1)).strftime("%Y%m%d")
     return sorted({x[:8] for x in names if re.fullmatch(r"\d{8}\.json", x) and x[:8] >= since}, reverse=True)
 
@@ -314,8 +331,38 @@ def notices(rec, days=DEFAULT_DAYS, today=None):
                             "keywords": [h for h in hits if h != "*"], "received": idx["received"],
                             "url": url if url.startswith("https://") else G2B})
         got.sort(key=lambda x: (x["deadline"] or "9999", x["id"]))
-        out += got
+        res = []
+        for it in idx.get("awards", []):                 # 개찰결과 — 금액 조건은 낙찰금액(bizone.AMOUNT_KEYS)
+            hits = bizone.match(m, it, "bidNtceNm")
+            if hits is None:
+                continue
+            nid = "r:%s-%s-%s-%s" % (it.get("bidNtceNo", ""), it.get("bidNtceOrd", ""), it.get("bidClsfcNo", ""), it.get("rbidNo", ""))
+            if nid in seen:
+                continue
+            seen.add(nid)
+            res.append({"id": nid, "kind": "result", "cat": it.get("_구분", ""), "title": str(it.get("bidNtceNm", "")).strip(),
+                        "agency": it.get("ntceInsttNm") or it.get("dminsttNm", ""), "demand": it.get("dminsttNm", ""),
+                        "no": "%s-%s" % (it.get("bidNtceNo", ""), it.get("bidNtceOrd", "")) if it.get("bidNtceOrd") else it.get("bidNtceNo", ""),
+                        "amount": bizone.item_amount(it) or None, "rate": _num(it.get("sucsfbidRate")),
+                        "winner": str(it.get("bidwinnrNm", "")).strip(), "bidders": _int(it.get("prtcptCnum")),
+                        "method": "", "deadline": "", "opening": _t(it.get("rlOpengDt")), "posted": _t(it.get("rlOpengDt")),
+                        "keywords": [h for h in hits if h != "*"], "received": idx["received"], "url": G2B})
+        res.sort(key=lambda x: (x["opening"], x["id"]), reverse=True)   # 최근 개찰 먼저
+        out += got + res
     return out, ""
+
+
+def _num(v):
+    try:
+        f = float(str(v).replace(",", "").replace("%", ""))
+    except (TypeError, ValueError):
+        return None
+    return round(f, 3) if f > 0 else None
+
+
+def _int(v):
+    f = _num(v)
+    return int(f) if f else None
 
 
 # ======================================================================= 라우터
@@ -404,7 +451,7 @@ def push_daily(na, today=None):
             continue
         if rec.get("code") not in cache:
             items, _ = notices(rec, 1, today)
-            cache[rec.get("code")] = [x for x in items if x["received"][:10] == today.isoformat()]
+            cache[rec.get("code")] = [x for x in items if x["received"][:10] == today.isoformat() and x["kind"] != "result"]
         items = cache[rec.get("code")]
         if not items:
             continue

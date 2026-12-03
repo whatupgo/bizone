@@ -218,7 +218,9 @@ python dev\seed.py --reset   # dev/data 초기화
   → 6자리 인증번호(sha256, 5분, 5번 틀리면 폐기)를 **등록 이메일로** 발송 → `POST app/verify {bizno, phone, code, device}` → 기기 토큰
   (`Authorization: Bearer`, 서버엔 sha256 만, 회원당 기기 5대 — 넘으면 오래된 것부터 정리). 해지되면 다음 요청에서 토큰 삭제(401)
 - 제한: 인증번호 요청 IP당 10분 10회·사업자번호당 1시간 5회, 확인 IP당 10분 20회. 메일 실패 503 + 텔레그램 알림
-- `GET app/me`, `GET app/notices?days=7`(최대 14, 수집일 최신 먼저·그날은 마감순, 회원 조건은 `bizone.match` 그대로 → 엑셀을 고치면 바로 반영),
+- `GET app/me`(요금제·`joined`·`lastDay`(이용 마지막 날, `stop_date`-1)·`renewUrl`·조건), `GET app/notices?days=7`(최대 14, 수집일 최신 먼저·그날은 마감순, 회원 조건은 `bizone.match` 그대로 → 엑셀을 고치면 바로 반영.
+  2026-12-03 **개찰결과**(`kind:"result"`, id `r:공고번호-차수-분류-재입찰`, data/award 원본, 금액 조건은 낙찰금액, `rate`·`winner`·`bidders`·`opening`)도 그날 공고 뒤에 최근 개찰 먼저 — 요금제 구분 없음, 푸시 건수엔 안 셈),
+  이용기간 끝난 회원의 거절 응답(code 403·토큰 401)엔 `renew`(연장신청 주소) → 앱이 '연장신청 하기' 버튼,
   `POST app/fcm {token, enabled}`(푸시용 FCM 토큰 저장 — 발송은 아직 없음), `POST app/logout`
 - 데이터: `data/app_codes.json`, `app_devices.json`, `app_rate.json`, `app_index/YYYYMMDD.json`(원본 bids/prespec 에서 필요한 칸만 뽑은 사본, 원본 mtime 바뀌면 다시 만듦)
 - **Play 심사용 계정**: `data/app_review.json` {bizno, phone, code} 가 있으면 그 번호는 메일 없이 고정 인증번호로 로그인
