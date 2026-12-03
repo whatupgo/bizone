@@ -77,6 +77,18 @@ td.kw{min-width:170px;max-width:280px;color:var(--ink2)}
 .copy{display:flex;gap:6px;align-items:center;margin-top:4px}
 .copy code{flex:1;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:6px 10px;font-size:12.5px;word-break:break-all}
 @media (max-width:900px){.kgrid{grid-template-columns:1fr}}
+.wgrid{display:grid;grid-template-columns:320px 1fr;gap:16px;align-items:start}
+.wlist{display:grid;gap:8px}
+.witem{background:#fff;border:1.5px solid var(--line);border-radius:14px;padding:12px 14px;cursor:pointer;text-align:left;width:100%}
+.witem:hover{border-color:var(--brand)}
+.witem.on{border-color:var(--brand);box-shadow:0 0 0 3px var(--soft)}
+.witem b{font-size:14.5px}.witem small{display:block;color:var(--muted);font-size:12.5px;margin-top:2px}
+.wview{background:#fff;border:1px solid var(--line);border-radius:16px;padding:18px 22px;min-height:300px}
+.wbtns{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px;padding-bottom:14px;border-bottom:1px solid var(--line)}
+.wprev{max-height:calc(100vh - 360px);overflow:auto;line-height:1.7}
+.wprev table{min-width:0}
+.wprev td,.wprev th{cursor:default}
+@media (max-width:900px){.wgrid{grid-template-columns:1fr}}
 .files a{display:inline-block;margin:2px 8px 2px 0;color:var(--brand);font-weight:700;text-decoration:none}
 .files a:hover{text-decoration:underline}
 .hint{color:var(--muted);font-size:12.5px;margin-top:10px}
@@ -122,6 +134,7 @@ dialog::backdrop{background:rgba(20,15,61,.5)}
     <button class="tab" role="tab" aria-selected="false" data-tab="renewals">🔄 연장 신청 <span class="badge" id="renewBadge" hidden>0</span></button>
     <button class="tab" role="tab" aria-selected="false" data-tab="cancels">🚪 해지 신청 <span class="badge" id="waitBadge" hidden>0</span></button>
     <button class="tab" role="tab" aria-selected="false" data-tab="reports">📊 낙찰 리포트</button>
+    <button class="tab" role="tab" aria-selected="false" data-tab="weekly">📝 주간 글 <span class="badge" id="weeklyBadge" hidden>0</span></button>
     <button class="tab" role="tab" aria-selected="false" data-tab="notify">🔔 텔레그램 알림 <span class="badge" id="notifyBadge" hidden>!</span></button>
     <button class="tab" role="tab" aria-selected="false" data-tab="mail">✉️ 메일 발송 <span class="badge" id="mailBadge" hidden>!</span></button>
     <button class="tab" role="tab" aria-selected="false" data-tab="sms">💬 문자 발송</button>
@@ -178,6 +191,27 @@ dialog::backdrop{background:rgba(20,15,61,.5)}
     <p class="hint">연간 회원은 매달 <b id="rDay">5</b>일 이후 저녁 자동 실행 때 지난달 리포트가 저절로 만들어집니다. '만들기'는 지금 바로 만들거나 다시 만들 때 씁니다(같은 달 파일은 덮어씀, 30초쯤 걸릴 수 있음).
       수집이 덜 된 날은 리포트 요약에 표시되고, 매일 저녁 자동으로 채워집니다.<br>
       리포트는 회원 조건(포함·제외·구분)에 맞는 낙찰 건으로 요약·낙찰률 분포·월별 추이·낙찰업체 TOP·수요기관 TOP·낙찰 목록을 담습니다. 회원에게는 내려받아 메일로 보내 주세요.</p>
+  </section>
+
+  <section id="pWeekly" hidden>
+    <div class="infobox" id="wInfo">불러오는 중…</div>
+    <div class="tools">
+      <label style="font-weight:700">주</label>
+      <select id="wWeek"></select>
+      <button class="btn" id="wRemake">이 주 다시 만들기</button>
+      <span class="sp" style="flex:1"></span>
+      <input type="date" id="wDate" title="이 날짜가 속한 주(월~일)" style="height:40px;border:1.5px solid var(--line);border-radius:10px;padding:0 10px;background:#fff">
+      <button class="btn" id="wMake">다른 주 만들기</button>
+      <a class="btn" id="wSite" href="#" target="_blank" rel="noopener">🌐 홈페이지 주간 공고</a>
+    </div>
+    <div class="wgrid">
+      <div class="wlist" id="wList"></div>
+      <div class="wview" id="wView"><div class="empty">왼쪽에서 업종을 고르세요.</div></div>
+    </div>
+    <p class="hint">매주 첫 평일 저녁 자동 실행 때 <b>지난주(월~일)</b> 공고로 업종별 글이 저절로 만들어지고 홈페이지 <b>/weekly/</b> 페이지도 바뀝니다(텔레그램 알림).
+      이미 모아 둔 공고 원본만 쓰므로 API 사용량은 늘지 않습니다.<br>
+      블로그 올리는 법: 글을 고르고 <b>제목 복사</b> → 네이버 블로그 제목에 붙여넣기 → <b>본문 복사</b> → 본문에 붙여넣기(표·링크 그대로) → <b>태그 복사</b> → 태그 칸에 붙여넣기 →
+      발행 후 <b>블로그에 올림</b>을 누르면 다음 차례 업종이 표시됩니다. 사진 한 장(대표 이미지)을 넣으면 검색 노출에 더 좋습니다.</p>
   </section>
 
   <section id="pNotify" hidden>
@@ -590,6 +624,108 @@ $("#rBody").onclick = async e => {
   } finally { btn.disabled = false; btn.textContent = "리포트 만들기"; }
 };
 
+/* ---------- 주간 글 ---------- */
+let WEEKLY = null, WCUR = null;
+async function loadWeekly(keep){
+  const r = await get("api/admin/weekly");
+  if (!r.ok) { $("#wInfo").textContent = r.error || "불러오지 못했습니다"; return; }
+  WEEKLY = r;
+  $("#wSite").href = r.siteUrl;
+  if (!$("#wDate").value) $("#wDate").value = r.defaultWeek.replace(/(\d{4})(\d{2})(\d{2})/, "$1-$2-$3");
+  const cur = keep && $("#wWeek").value;
+  $("#wWeek").innerHTML = r.weeks.map(w => `<option value="${esc(w.week)}">${esc(w.label)} (${esc(w.period)})</option>`).join("") || '<option value="">아직 없음</option>';
+  if (cur && r.weeks.some(w => w.week === cur)) $("#wWeek").value = cur;
+  else if (r.next) $("#wWeek").value = r.next.week;
+  const left = r.weeks.reduce((n, w) => n + w.posts.filter(p => !p.blogPosted && p.counts.bids).length, 0);
+  $("#weeklyBadge").hidden = !left; $("#weeklyBadge").textContent = left;
+  const nx = r.next && r.weeks.find(w => w.week === r.next.week);
+  const np = nx && nx.posts.find(p => p.slug === r.next.slug);
+  $("#wInfo").innerHTML = (r.weeks.length ? "" : `아직 만든 글이 없습니다. 오른쪽 위 날짜를 고르고 <b>다른 주 만들기</b>로 지난주 글을 만들어 보세요. `) +
+    (np ? `👉 <b>다음에 올릴 글:</b> ${esc(nx.label)} · <b>${esc(np.sector)}</b> (입찰공고 ${np.counts.bids}건) &nbsp; ` : (r.weeks.length ? "✅ 만든 글을 모두 블로그에 올렸습니다. " : "")) +
+    `<br>블로그에 아직 안 올린 글 <b>${left}</b>개 · 마지막 자동 생성: ${r.state && r.state.week ? esc(r.state.at) : "없음"}`;
+  renderWeekly();
+  if (!WCUR && r.next) openPost(r.next.week, r.next.slug);
+}
+function renderWeekly(){
+  const w = WEEKLY && WEEKLY.weeks.find(x => x.week === $("#wWeek").value);
+  if (!w) { $("#wList").innerHTML = '<div class="empty">글이 없습니다</div>'; return; }
+  const nx = WEEKLY.next || {};
+  $("#wList").innerHTML = w.posts.map(p => `<button class="witem${WCUR && WCUR.week === w.week && WCUR.slug === p.slug ? " on" : ""}" data-w="${esc(w.week)}" data-s="${esc(p.slug)}">
+    <b>${esc(p.sector)}</b> ${p.blogPosted ? '<span class="pill p-on">블로그 올림</span>' : (nx.week === w.week && nx.slug === p.slug ? '<span class="pill p-wait">다음 차례</span>' : "")}
+    <small>입찰공고 ${p.counts.bids}건 · 사전규격 ${p.counts.pre}건${p.blogPosted ? " · " + esc(p.blogPosted) : ""}</small></button>`).join("");
+}
+async function openPost(week, slug){
+  const r = await get(`api/admin/weekly/post?w=${encodeURIComponent(week)}&s=${encodeURIComponent(slug)}`);
+  if (!r.ok) { toast(r.error || "불러오지 못했습니다"); return; }
+  WCUR = {week, slug, ...r};
+  if ($("#wWeek").value !== week) $("#wWeek").value = week;
+  renderWeekly();
+  const p = r.post;
+  $("#wView").innerHTML = `<div class="wbtns">
+      <button class="btn sm" data-copy="title">제목 복사</button>
+      <button class="btn sm primary" data-copy="html">본문 복사 (서식 포함)</button>
+      <button class="btn sm" data-copy="text">본문 복사 (글자만)</button>
+      <button class="btn sm" data-copy="tags">태그 복사</button>
+      <a class="btn sm" href="${esc(p.url)}" target="_blank" rel="noopener">홈페이지에서 보기</a>
+      <span style="flex:1"></span>
+      ${p.blogPosted ? `<button class="btn sm" data-posted="0">올림 취소</button>` : `<button class="btn sm ok" data-posted="1">✔ 블로그에 올림</button>`}
+    </div>
+    <div class="hint" style="margin:0 0 10px">태그: ${esc(p.tags.map(t => "#" + t).join(" "))}${p.blogUrl ? ` · <a href="${esc(p.blogUrl)}" target="_blank" rel="noopener">올린 글 보기</a>` : ""}</div>
+    <div class="wprev" id="wPrev">${r.html}</div>`;
+}
+async function copyRich(html, text){
+  try {
+    await navigator.clipboard.write([new ClipboardItem({"text/html": new Blob([html], {type: "text/html"}), "text/plain": new Blob([text], {type: "text/plain"})})]);
+  } catch (e) {   // http 등 ClipboardItem 못 쓰면 미리보기 영역을 선택해 복사
+    const sel = getSelection(), range = document.createRange();
+    range.selectNodeContents($("#wPrev")); sel.removeAllRanges(); sel.addRange(range);
+    document.execCommand("copy"); sel.removeAllRanges();
+  }
+}
+async function copyText(t){
+  try { await navigator.clipboard.writeText(t); }
+  catch (e) { const ta = document.createElement("textarea"); ta.value = t; document.body.appendChild(ta); ta.select(); document.execCommand("copy"); ta.remove(); }
+}
+$("#wWeek").onchange = renderWeekly;
+$("#wList").onclick = e => { const b = e.target.closest(".witem"); if (b) openPost(b.dataset.w, b.dataset.s); };
+$("#wView").onclick = async e => {
+  if (!WCUR) return;
+  const c = e.target.dataset.copy, ps = e.target.dataset.posted;
+  if (c === "title") { await copyText(WCUR.post.title); toast("제목을 복사했습니다"); }
+  if (c === "html") { await copyRich(WCUR.html, WCUR.text); toast("본문을 복사했습니다 — 블로그 본문에 붙여넣으세요"); }
+  if (c === "text") { await copyText(WCUR.text); toast("글자만 복사했습니다"); }
+  if (c === "tags") { await copyText(WCUR.post.tags.join(",")); toast("태그를 복사했습니다"); }
+  if (ps) {
+    let url = "";
+    if (ps === "1") { url = prompt("올린 블로그 글 주소(선택, 비워도 됨)", "") ; if (url === null) return; }
+    const r = await post("api/admin/weekly/posted", {week: WCUR.week, slug: WCUR.slug, posted: ps === "1", url});
+    if (!r.ok) { alert(r.error || "저장하지 못했습니다"); return; }
+    toast(ps === "1" ? "블로그에 올림으로 표시했습니다" : "표시를 지웠습니다");
+    const was = {...WCUR}; WCUR = null;
+    await loadWeekly(true);
+    if (ps === "1" && WEEKLY.next) openPost(WEEKLY.next.week, WEEKLY.next.slug); else openPost(was.week, was.slug);
+  }
+};
+async function makeWeek(week, btn){
+  btn.disabled = true; const t = btn.textContent; btn.textContent = "만드는 중…";
+  try {
+    const r = await post("api/admin/weekly/make", {week});
+    if (!r.ok) { alert(r.error || "만들지 못했습니다"); return; }
+    toast(`${r.label} — 업종 ${r.posts}개 (원본 입찰공고 ${r.source.bids}건)` + (r.warning ? " ⚠ " + r.warning : ""));
+    if (r.empty) alert("그 주에 모아 둔 공고 원본이 없습니다. 자동 수집이 시작된 뒤의 주만 만들 수 있습니다(원본 90일 보관).");
+    $("#wWeek").value = r.week; WCUR = null;
+    await loadWeekly(true); $("#wWeek").value = r.week; renderWeekly();
+    const w = WEEKLY.weeks.find(x => x.week === r.week); if (w && w.posts.length) openPost(r.week, w.posts[0].slug);
+  } finally { btn.disabled = false; btn.textContent = t; }
+}
+$("#wRemake").onclick = e => { if ($("#wWeek").value) makeWeek($("#wWeek").value, e.target); };
+$("#wMake").onclick = e => {
+  const v = $("#wDate").value; if (!v) { alert("날짜를 고르세요 (그 날짜가 속한 월~일 주)"); return; }
+  const d = new Date(v + "T00:00:00"); d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+  const wk = d.getFullYear() + String(d.getMonth() + 1).padStart(2, "0") + String(d.getDate()).padStart(2, "0");
+  makeWeek(wk, e.target);
+};
+
 /* ---------- 텔레그램 알림 ---------- */
 async function loadTelegram(){
   const s = await get("api/admin/telegram");
@@ -785,13 +921,14 @@ function stats(){
 document.querySelectorAll(".tab").forEach(t => t.onclick = () => {
   document.querySelectorAll(".tab").forEach(x => x.setAttribute("aria-selected", x === t));
   $("#pMembers").hidden = t.dataset.tab !== "members"; $("#pCancels").hidden = t.dataset.tab !== "cancels";
-  $("#pReports").hidden = t.dataset.tab !== "reports"; $("#pNotify").hidden = t.dataset.tab !== "notify";
+  $("#pReports").hidden = t.dataset.tab !== "reports"; $("#pWeekly").hidden = t.dataset.tab !== "weekly"; $("#pNotify").hidden = t.dataset.tab !== "notify";
   $("#pMail").hidden = t.dataset.tab !== "mail"; $("#pSms").hidden = t.dataset.tab !== "sms";
   $("#pPush").hidden = t.dataset.tab !== "push"; $("#pRenewals").hidden = t.dataset.tab !== "renewals";
   if (t.dataset.tab === "renewals") loadRenewals();
   if (t.dataset.tab === "push") loadPush();
   if (t.dataset.tab === "sms") loadSms();
   if (t.dataset.tab === "reports") loadReports();
+  if (t.dataset.tab === "weekly") loadWeekly();
   if (t.dataset.tab === "notify") loadTelegram();
   if (t.dataset.tab === "mail") loadMail();
   history.replaceState(null, "", "#" + t.dataset.tab);

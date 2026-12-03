@@ -1153,11 +1153,18 @@ def main(argv=None):
             push["errors"] = push["errors"][:3]
         except Exception as e:
             push = {"error": "%s: %s" % (type(e).__name__, _mask(str(e)))}
+    wk = None
+    if res.get("ok") and not args.no_state:
+        try:  # 주간 업종별 공고 글: 주마다 한 번 지난주 글 + 홈페이지 페이지 (원본만 씀, 실패해도 자동화 결과에는 영향 없음)
+            import weekly
+            wk = weekly.scheduled()
+        except Exception as e:
+            wk = {"error": "%s: %s" % (type(e).__name__, _mask(str(e)))}
     line = {"at": started.strftime("%Y-%m-%d %H:%M:%S"), "sec": round((datetime.datetime.now() - started).total_seconds(), 1),
             "ok": res.get("ok"), "error": res.get("error", ""), "period": res.get("period"), "kinds": res.get("kinds"),
             "preKinds": res.get("preKinds"), "awardKinds": res.get("awardKinds"), "moved": res.get("moved"), "warnings": res.get("warnings"),
             "results": [{"code": r.get("code"), "bid": (r.get("bid") or {}).get("count"), "pre": (r.get("pre") or {}).get("count"),
-                         "award": (r.get("award") or {}).get("count"), "error": r.get("error")} for r in res.get("results", [])], "report": rep, "mail": sent, "push": push}
+                         "award": (r.get("award") or {}).get("count"), "error": r.get("error")} for r in res.get("results", [])], "report": rep, "mail": sent, "push": push, "weekly": wk}
     try:
         with open(os.path.join(data, "automate.log"), "a", encoding="utf-8") as f:
             f.write(json.dumps(line, ensure_ascii=False) + "\n")

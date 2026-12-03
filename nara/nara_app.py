@@ -35,6 +35,7 @@ import mail  # noqa: E402
 import sms  # noqa: E402
 import app_api  # noqa: E402
 import fcm  # noqa: E402
+import weekly  # noqa: E402
 
 
 def alert(text, link=None):
@@ -587,6 +588,25 @@ def admin_api(r, a, me):
                 s, e = bizone.renew_period(m, x["plan"])
                 x["_newPeriod"] = "%s ~ %s" % (s, e)
         return "200 OK", {"ok": True, "renewals": rows}
+    if a == "weekly" and r.method == "GET":        # 주간 업종별 공고 글 목록 (홍보용 블로그 초안·홈페이지 페이지)
+        weeks = weekly.list_weeks()
+        out = []
+        for w in weeks:
+            mon = datetime.datetime.strptime(w["week"], "%Y%m%d").date()
+            label, year = weekly.week_label(mon)
+            out.append({"week": w["week"], "label": "%d년 %s" % (year, label), "period": weekly.period_text(mon),
+                        "made": w.get("made", ""), "source": w.get("source", {}),
+                        "posts": [{k: p.get(k) for k in ("slug", "sector", "title", "counts", "blogPosted", "blogUrl", "url")}
+                                  for p in w.get("posts") or []]})
+        return "200 OK", {"ok": True, "weeks": out, "next": weekly.next_to_post(weeks),
+                          "defaultWeek": weekly.default_week().strftime("%Y%m%d"),
+                          "state": bizone._jread(weekly._state_path(), {}), "siteUrl": weekly.SITE_URL + "/weekly/"}
+    if a == "weekly/post" and r.method == "GET":   # 글 하나 — 블로그 붙여넣기용 HTML·텍스트
+        wk, slug = r.qs.get("w", ""), r.qs.get("s", "")
+        post = next((p for p in weekly.load_week_posts(wk).get("posts") or [] if p["slug"] == slug), None)             if re.fullmatch(r"\d{8}", wk) else None
+        if not post:
+            return "404 Not Found", {"ok": False, "error": "글이 없습니다."}
+        return "200 OK", {"ok": True, "post": post, "html": weekly.blog_html(post), "text": weekly.blog_text(post)}
     if r.method != "POST":
         return "404 Not Found", {"ok": False, "error": "없는 기능입니다."}
     if a == "telegram/token":
@@ -711,6 +731,20 @@ def admin_api(r, a, me):
         n = sum(1 for x in results if x["ok"])
         return ("200 OK" if n else "400 Bad Request"), {"ok": bool(n), "sent": n, "results": results,
                                                         "error": "" if n else results[0].get("error", "보내지 못했습니다")}
+    if a == "weekly/make":                         # 한 주 글 다시 만들기 (원본 data/ 만 씀, API 호출 없음)
+        wk = r.s("week")
+        if not re.fullmatch(r"20\d{6}", wk):
+            return "400 Bad Request", {"ok": False, "error": "주(YYYYMMDD)를 확인해 주세요."}
+        try:
+            res = weekly.generate(wk)
+        except ValueError as e:
+            return "400 Bad Request", {"ok": False, "error": str(e)}
+        return "200 OK", res
+    if a == "weekly/posted":                       # 블로그에 올렸다고 표시 (순서대로 올리기 관리)
+        p = weekly.mark_posted(r.s("week"), r.s("slug"), bool(r.body.get("posted")), r.s("url"))
+        if not p:
+            return "404 Not Found", {"ok": False, "error": "글이 없습니다."}
+        return "200 OK", {"ok": True, "blogPosted": p["blogPosted"]}
     if a == "reports/make":                        # 회원 한 명 리포트 만들기 (데이터가 모자라면 조금 보충)
         code, ym = r.s("code"), r.s("month")
         if not re.fullmatch(r"20\d{2}(0[1-9]|1[0-2])", ym):

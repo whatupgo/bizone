@@ -23,6 +23,7 @@ BLOG = os.path.dirname(NARA)
 
 TMP = tempfile.mkdtemp(prefix="nara-test-")
 os.environ["NARA_DATA"] = TMP
+os.environ["NARA_SITE"] = os.path.join(TMP, "_site")  # 주간 글 홈페이지 페이지 (실제 web/weekly 안 건드림)
 os.environ.pop("DATA_GO_KR_KEY", None)
 sys.path[:0] = [BLOG, NARA]
 
@@ -1454,6 +1455,101 @@ class TestReport(Base):
         for bad in ("c=000002&f=../members.xlsx", "c=000001&f=202611_000002_report.xlsx", "c=..&f=x"):
             self.assertEqual(a.get("/nara/api/admin/reports/file?" + bad)["status"], 404)
         self.assertEqual(u.get("/nara/api/admin/reports/file?c=000002&f=202611_000002_report.xlsx")["status"], 403)
+
+
+# ----------------------------------------------------------------------- 주간 업종별 공고 글
+class TestWeekly(Base):
+    def raw(self):
+        os.makedirs(os.path.join(TMP, "bids"), exist_ok=True)
+        os.makedirs(os.path.join(TMP, "prespec"), exist_ok=True)
+
+        def bid(no, name, dt, amt, ord_="000", kind="등록공고"):
+            return {"_구분": "용역", "bidNtceNo": no, "bidNtceOrd": ord_, "bidNtceNm": name, "bidNtceDt": dt, "ntceKindNm": kind,
+                    "dminsttNm": "테스트시청", "asignBdgtAmt": str(amt), "bidClseDt": "2026-12-10 10:00:00",
+                    "bidNtceDtlUrl": "https://www.g2b.go.kr/x?no=" + no}
+        bids = [bid("R1", "본관 청소 용역", "2026-11-30 09:00:00", 300000000),
+                bid("R1", "본관 청소 용역(정정)", "2026-12-01 09:00:00", 310000000, "001"),   # 같은 공고 → 최신 차수만
+                bid("R2", "<b>환경미화</b> 위탁", "2026-12-02 09:00:00", 50000000),
+                bid("R3", "청소년 수련관 운영", "2026-12-02 09:00:00", 90000000),            # 제외 단어
+                bid("R4", "청사 청소 용역", "2026-12-03 09:00:00", 70000000, kind="취소공고"),  # 취소공고 제외
+                bid("R5", "다음주 청소 용역", "2026-12-08 09:00:00", 80000000),              # 다른 주
+                bid("R6", "정보시스템 유지보수", "2026-12-04 09:00:00", 900000000)]
+        pres = [{"_구분": "용역", "bfSpecRgstNo": "P1", "prdctClsfcNoNm": "청사 미화 용역", "rcptDt": "2026-12-01 10:00:00",
+                 "rlDminsttNm": "테스트구청", "asignBdgtAmt": "120000000", "opninRgstClseDt": "2026-12-06 18:00:00"}]
+        with open(os.path.join(TMP, "bids", "20261201.json"), "w", encoding="utf-8") as f:
+            json.dump({"items": bids[:3]}, f, ensure_ascii=False)
+        with open(os.path.join(TMP, "bids", "20261208.json"), "w", encoding="utf-8") as f:
+            json.dump({"items": bids[3:]}, f, ensure_ascii=False)
+        with open(os.path.join(TMP, "prespec", "20261202.json"), "w", encoding="utf-8") as f:
+            json.dump({"items": pres}, f, ensure_ascii=False)
+
+    def test_generate_and_site(self):
+        import weekly
+        self.raw()
+        self.assertEqual(weekly.krw(1660000000), "16억 6,000만원")
+        self.assertEqual(weekly.krw(8000000), "800만원")
+        self.assertEqual(weekly.week_label(weekly.monday(__import__("datetime").date(2026, 12, 3))), ("12월 1주차", 2026))
+        r = weekly.generate("20261202")                          # 아무 날이나 → 그 주 월요일
+        self.assertTrue(r["ok"], r)
+        self.assertEqual((r["week"], r["label"], r["warning"]), ("20261130", "2026년 12월 1주차", ""))
+        posts = {p["slug"]: p for p in weekly.load_week_posts("20261130")["posts"]}
+        self.assertEqual(len(posts), len(weekly.SECTORS))
+        c = posts["clean"]
+        self.assertEqual([b["title"] for b in c["bids"]], ["본관 청소 용역(정정)", "<b>환경미화</b> 위탁"])
+        self.assertEqual(c["counts"], {"bids": 2, "pre": 1, "total": 360000000})
+        self.assertEqual(posts["it"]["counts"]["bids"], 1)
+        h = weekly.blog_html(c)
+        self.assertIn("&lt;b&gt;환경미화", h)                   # 공고명은 이스케이프
+        self.assertNotIn("<b>환경미화", h)
+        self.assertIn('href="https://www.g2b.go.kr/x?no=R1"', h)
+        self.assertIn("3억 1,000만원", h)
+        site = os.environ["NARA_SITE"]
+        names = sorted(os.listdir(site))
+        self.assertIn("index.html", names)
+        self.assertIn("20261130-clean.html", names)
+        with open(os.path.join(site, "20261130-clean.html"), encoding="utf-8") as f:
+            page = f.read()
+        self.assertIn('<link rel="canonical" href="https://bizone.dscloud.biz/weekly/20261130-clean.html">', page)
+        self.assertNotIn("<b>환경미화", page)
+        with open(os.path.join(site, "index.html"), encoding="utf-8") as f:
+            self.assertIn('href="20261130-clean.html"', f.read())
+        with self.assertRaises(ValueError):
+            weekly.generate("20990105")
+
+    def test_admin_api_and_posted(self):
+        self.raw()
+        a = self.admin()
+        u = self.user(a)
+        self.assertEqual(u.get("/nara/api/admin/weekly")["status"], 403)
+        r = a.get("/nara/api/admin/weekly")["json"]
+        self.assertEqual((r["ok"], r["weeks"], r["next"]), (True, [], None))
+        self.assertEqual(a.post("/nara/api/admin/weekly/make", {"week": "2026-11-30"})["status"], 400)
+        r = a.post("/nara/api/admin/weekly/make", {"week": "20261130"})["json"]
+        self.assertTrue(r["ok"], r)
+        r = a.get("/nara/api/admin/weekly")["json"]
+        self.assertEqual(r["weeks"][0]["label"], "2026년 12월 1주차")
+        self.assertEqual(r["next"], {"week": "20261130", "slug": "it"})       # 업종 순서대로, 공고 0건 업종은 건너뜀
+        p = a.get("/nara/api/admin/weekly/post?w=20261130&s=clean")["json"]
+        self.assertTrue(p["ok"])
+        self.assertIn("청소", p["text"])
+        self.assertEqual(a.get("/nara/api/admin/weekly/post?w=../x&s=clean")["status"], 404)
+        self.assertTrue(a.post("/nara/api/admin/weekly/posted", {"week": "20261130", "slug": "it", "posted": True, "url": "https://blog.naver.com/x/1"})["json"]["ok"])
+        self.assertEqual(a.get("/nara/api/admin/weekly")["json"]["next"], {"week": "20261130", "slug": "clean"})
+        a.post("/nara/api/admin/weekly/make", {"week": "20261130"})            # 다시 만들어도 게시 표시 유지
+        self.assertEqual(a.get("/nara/api/admin/weekly")["json"]["next"]["slug"], "clean")
+        self.assertEqual(a.post("/nara/api/admin/weekly/posted", {"week": "20261130", "slug": "nope", "posted": True})["status"], 404)
+
+    def test_scheduled_once_a_week(self):
+        import datetime as dt
+        import weekly
+        self.raw()
+        mon = dt.date(2026, 12, 7)
+        self.assertEqual(weekly.weekly_due(mon), "20261130")
+        r = weekly.scheduled(mon)
+        self.assertTrue(r["ok"])
+        self.assertIsNone(weekly.weekly_due(dt.date(2026, 12, 9)))            # 같은 주 다시는 안 만듦
+        self.assertIsNone(weekly.scheduled(dt.date(2026, 12, 11)))
+        self.assertEqual(weekly.weekly_due(dt.date(2026, 12, 14)), "20261207")
 
 
 class TestParse(unittest.TestCase):

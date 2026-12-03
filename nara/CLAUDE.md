@@ -250,6 +250,19 @@ python dev\seed.py --reset   # dev/data 초기화
 - 알림 채널 id `notices` (앱과 같게). 테스트는 실행 때 RSA 키를 만들어 씀(저장소에 개인키 없음)
 - 테스트 `dev/tests/test_app.py` (메일은 가짜)
 
+## 주간 업종별 공고 글 (`weekly.py`, 2026-12-03) — 홍보용 콘텐츠
+- 원본 `data/bids|prespec/YYYYMMDD.json` 만 씀(API 호출 없음). 한 주 = 월~일(입찰공고 공고일시·사전규격 접수일시), 취소공고 빼고 같은 공고는 최신 차수만
+- 업종 `weekly.SECTORS`(순서 = 블로그 올릴 순서, 포함/제외 단어 → `bizone.match`): 정보화·SW, 청소·미화, 경비·보안, 시설관리, 교육·연수, 연구·컨설팅, 홍보·디자인·영상, 행사·축제, 설계·감리·측량
+- 글 = 제목·소개(주마다 문구 돌림)·금액 TOP10 입찰공고·사전규격 TOP5·공고 많은 기관·업종별 입찰 팁·가입 안내·출처 고지.
+  저장 `data/weekly/<월요일>.json`(104주). 다시 만들어도 블로그 게시 표시(`blogPosted`·`blogUrl`) 유지
+- 홈페이지 정적 페이지: `weekly.SITE_DIR`(= web/weekly, `NARA_SITE` 로 변경 — 테스트·로컬 서버는 임시/dev 폴더) 에 `index.html` + `<주>-<업종>.html`
+  (canonical·OG, 홈페이지와 같은 색, 공고명은 나라장터 링크 nofollow). uWSGI(root)가 쓰면 `report._own` 으로 데이터 폴더 주인에게 넘김.
+  홈페이지 메뉴·푸터에 `/weekly/` 링크
+- 예약 실행 `bizone.main` → `weekly.scheduled()`: 지난주 글을 아직 안 만들었으면(`data/weekly_state.json`) 만들고 텔레그램 알림 — 주마다 한 번. 로그 automate.log 의 `weekly`
+- 관리자 **📝 주간 글** 탭: `GET api/admin/weekly`(주 목록·`next` 다음에 올릴 글), `GET weekly/post?w=&s=`(블로그용 인라인 스타일 HTML·텍스트),
+  `POST weekly/make {week}`, `POST weekly/posted {week, slug, posted, url}`. 본문 복사는 ClipboardItem(text/html) → 네이버 블로그에 표·링크 그대로 붙음
+  (네이버 블로그는 글쓰기 API 가 없어 게시는 사람이 함)
+
 ## 알려진 사항 / 개선 후보
 - `nara_app.py` 의 `NARA_DATA` 환경변수 지원은 로컬 개발용으로 추가됨(2026-11-30). NAS 동작은 동일
 - `index.html` 연결 실패 메시지에 PC판 문구("server.py가 실행 중인지") 남아 있음

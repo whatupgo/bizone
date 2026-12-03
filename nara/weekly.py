@@ -1,0 +1,500 @@
+"""주간 업종별 공고 정리 글 — 블로그 초안 + 홈페이지 공개 페이지 (홍보용 콘텐츠)
+
+- 데이터: bizone 자동화가 모아 둔 원본 data/bids|prespec/YYYYMMDD.json (추가 API 호출 없음)
+- 한 주 = 월~일 (입찰공고는 공고일시, 사전규격은 접수일시 기준). 업종(SECTORS)마다 글 하나
+- 결과: data/weekly/<월요일 YYYYMMDD>.json  (관리자 페이지 📝 주간 글 탭에서 미리보기·복사·블로그 게시 표시)
+        홈페이지 정적 페이지 <web>/weekly/index.html, <web>/weekly/<YYYYMMDD>-<업종>.html
+- 예약 실행(bizone.main)이 주마다 한 번 지난주 글을 만듦 (data/weekly_state.json)
+표준 라이브러리만, Python 3.9.
+"""
+import datetime
+import html
+import json
+import os
+import re
+
+import bizone
+
+SITE_URL = "https://bizone.dscloud.biz"
+SITE_DIR = os.environ.get("NARA_SITE") or os.path.join(
+    os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "weekly")
+TOP_BIDS = 10
+TOP_PRE = 5
+TOP_AGENCY = 5
+KEEP_WEEKS = 104  # data/weekly 보관 주 수 (2년)
+
+# 업종 — 순서 = 블로그에 올릴 순서. 포함/제외는 공고명(사전규격은 품명)에서 대소문자·띄어쓰기 무시하고 비교
+SECTORS = [
+    {"slug": "it", "name": "정보화·SW",
+     "include": ["정보화", "정보시스템", "소프트웨어", "SW", "ISP", "ISMP", "홈페이지", "누리집", "전산", "플랫폼",
+                 "시스템구축", "시스템고도화", "시스템유지", "데이터베이스", "DB구축", "클라우드", "인공지능", "AI", "빅데이터", "정보보호"],
+     "exclude": ["청소", "경비", "시설물", "조경"],
+     "tip": "정보화 사업은 사전규격 공개 단계에서 제안요청서(RFP) 초안을 볼 수 있습니다. 의견 등록 기간에 요구사항을 미리 검토해 두면 본 공고 뒤 제안서 준비 시간을 크게 줄일 수 있습니다.",
+     "tags": ["정보화사업", "SI입찰", "SW유지보수", "ISP", "정보시스템"]},
+    {"slug": "clean", "name": "청소·미화",
+     "include": ["청소", "미화", "환경미화", "방역", "소독", "위생관리", "저수조"],
+     "exclude": ["청소년", "청소차", "하수"],
+     "tip": "청소·미화 용역은 인건비 비중이 커서 최저임금·노임단가 반영 여부를 꼭 확인해야 합니다. 과업지시서의 인원·근무시간과 산출내역서를 비교해 보세요.",
+     "tags": ["청소용역", "미화용역", "건물청소", "방역소독"]},
+    {"slug": "security", "name": "경비·보안",
+     "include": ["경비", "경호", "보안요원", "보안근무", "안전요원", "안전관리요원", "주차관리", "당직"],
+     "exclude": ["경비행기", "정보보안", "경비지출"],
+     "tip": "경비 용역은 경비업 허가와 지역 제한 여부가 참가 자격을 가릅니다. 공고문의 지역제한·업종제한 항목부터 확인하세요.",
+     "tags": ["경비용역", "시설경비", "보안용역", "주차관리"]},
+    {"slug": "facility", "name": "시설관리",
+     "include": ["시설관리", "시설물관리", "시설물유지", "건물관리", "종합관리", "위탁관리", "승강기", "소방시설", "전기안전", "기계설비", "냉난방"],
+     "exclude": ["정보시스템", "전산"],
+     "tip": "시설관리 용역은 기술인력 자격(전기·기계·소방) 배치 기준이 핵심입니다. 과업지시서의 상주 인력 요건을 먼저 확인하세요.",
+     "tags": ["시설관리용역", "건물관리", "소방시설관리", "승강기유지보수"]},
+    {"slug": "edu", "name": "교육·연수",
+     "include": ["교육", "연수", "강의", "아카데미", "역량강화", "직무교육", "교육프로그램"],
+     "exclude": ["교육청", "교육지원청", "교육시설", "청사관리", "청소", "경비", "시설관리", "교육관건립"],
+     "tip": "교육·연수 용역은 협상에 의한 계약이 많아 강사진 구성과 커리큘럼이 평가를 좌우합니다. 비슷한 기관의 이전 과업을 참고하면 제안 방향을 잡기 쉽습니다.",
+     "tags": ["교육용역", "연수용역", "위탁교육", "교육운영"]},
+    {"slug": "research", "name": "연구·컨설팅",
+     "include": ["연구", "학술", "컨설팅", "타당성", "기본계획", "실태조사", "수요조사", "만족도조사", "성과평가", "진단"],
+     "exclude": ["청소", "경비", "시설관리", "건설사업관리", "연구시설", "연구동"],
+     "tip": "연구·컨설팅 용역은 사전규격 단계에서 과업 범위가 바뀌는 경우가 많습니다. 의견 등록으로 과업 범위나 기간이 현실적인지 짚어 두면 좋습니다.",
+     "tags": ["연구용역", "학술용역", "컨설팅용역", "타당성조사"]},
+    {"slug": "pr", "name": "홍보·디자인·영상",
+     "include": ["홍보", "디자인", "영상", "콘텐츠", "광고", "인쇄", "책자", "SNS", "유튜브", "브랜드"],
+     "exclude": ["의료영상", "영상판독", "영상장비", "영상진단", "청소", "경비", "시설관리", "홍보관건립", "홍보관공사"],
+     "tip": "홍보·영상 용역은 포트폴리오 평가 비중이 높습니다. 공고기관과 비슷한 성격의 기관 작업물을 앞에 두면 유리합니다.",
+     "tags": ["홍보용역", "영상제작", "디자인용역", "SNS홍보"]},
+    {"slug": "event", "name": "행사·축제",
+     "include": ["행사", "축제", "박람회", "기념식", "포럼", "세미나", "심포지엄", "전시", "페스티벌"],
+     "exclude": ["시설관리", "청소", "경비", "전시관건립", "전시관공사", "전시물제작설치"],
+     "tip": "행사 대행 용역은 일정이 촉박한 경우가 많아 공고부터 마감까지 기간이 짧습니다. 비슷한 행사를 해마다 여는 기관은 지난해 공고를 미리 살펴 두세요.",
+     "tags": ["행사대행", "축제용역", "행사기획", "박람회"]},
+    {"slug": "engineering", "name": "설계·감리·측량",
+     "include": ["설계", "감리", "측량", "지반조사", "안전진단", "정밀점검", "감정평가", "건설사업관리"],
+     "exclude": ["시스템설계", "교육과정설계"],
+     "tip": "엔지니어링 용역은 PQ(사업수행능력평가) 기준이 공고마다 다릅니다. 실적 인정 범위와 기술인 등급 요건을 먼저 비교해 보세요.",
+     "tags": ["설계용역", "감리용역", "측량용역", "엔지니어링"]},
+]
+SECTOR_BY = {s["slug"]: s for s in SECTORS}
+INTROS = [
+    "지난주({period}) 나라장터에 올라온 {name} 분야 공고를 정리했습니다. 입찰공고 {bids}건, 사전규격 {pres}건이 새로 나왔습니다.",
+    "{name} 분야 입찰을 준비하는 분들을 위해 {period} 나라장터 신규 공고를 모았습니다. 이번 주는 입찰공고 {bids}건, 사전규격 {pres}건입니다.",
+    "{period} 한 주 동안 나라장터에 등록된 {name} 관련 입찰공고는 {bids}건, 사전규격은 {pres}건이었습니다. 금액이 큰 순서로 정리했습니다.",
+]
+
+
+# ----------------------------------------------------------------------- 날짜·금액
+def monday(d):
+    return d - datetime.timedelta(days=d.weekday())
+
+
+def default_week(today=None):
+    """지난주 월요일 (오늘이 속한 주는 아직 안 끝남)"""
+    return monday(today or datetime.date.today()) - datetime.timedelta(days=7)
+
+
+def week_label(mon):
+    """ISO 방식 — 그 주 목요일이 속한 달의 몇째 주. 예) 12월 1주차"""
+    thu = mon + datetime.timedelta(days=3)
+    return "%d월 %d주차" % (thu.month, (thu.day - 1) // 7 + 1), thu.year
+
+
+def period_text(mon):
+    sun = mon + datetime.timedelta(days=6)
+    return "%d.%d~%d.%d" % (mon.month, mon.day, sun.month, sun.day)
+
+
+def krw(n):
+    """1660000000 → '16억 6,000만원', 8000000 → '800만원'"""
+    n = int(n or 0)
+    if n <= 0:
+        return "-"
+    eok, man = divmod(n // 10000, 10000)
+    if eok and man:
+        return "%s억 %s만원" % (format(eok, ","), format(man, ","))
+    if eok:
+        return "%s억원" % format(eok, ",")
+    if man:
+        return "%s만원" % format(man, ",")
+    return "%s원" % format(n, ",")
+
+
+def _date(s):
+    m = re.match(r"(\d{4})-?(\d{2})-?(\d{2})", str(s or ""))
+    if not m:
+        return None
+    try:
+        return datetime.date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
+    except ValueError:
+        return None
+
+
+def _short_dt(s):
+    m = re.match(r"\d{4}-?(\d{2})-?(\d{2})[ T]?(\d{2})?:?(\d{2})?", str(s or ""))
+    if not m:
+        return "-"
+    out = "%d/%d" % (int(m.group(1)), int(m.group(2)))
+    return out + (" %s:%s" % (m.group(3), m.group(4)) if m.group(3) else "")
+
+
+# ----------------------------------------------------------------------- 데이터
+def load_week(mon):
+    """그 주(월~일)에 공고·등록된 입찰공고·사전규격 (원본 파일은 수집한 날 기준이라 다음 주 화요일 파일까지 봄)"""
+    sun = mon + datetime.timedelta(days=6)
+    days = [(mon + datetime.timedelta(days=i)).strftime("%Y%m%d") for i in range(9)]
+    out = {}
+    for sub, date_key, id_key in (("bids", "bidNtceDt", "bidNtceNo"), ("prespec", "rcptDt", "bfSpecRgstNo")):
+        best = {}
+        for day in days:
+            d = bizone._jread(os.path.join(bizone.data_dir(), sub, day + ".json"), {})
+            for it in d.get("items") or []:
+                dt = _date(it.get(date_key))
+                if not dt or not (mon <= dt <= sun):
+                    continue
+                if "취소" in str(it.get("ntceKindNm") or ""):
+                    continue
+                key = (it.get("_구분"), it.get(id_key))
+                old = best.get(key)
+                if old is None or str(it.get("bidNtceOrd") or "") >= str(old.get("bidNtceOrd") or ""):
+                    best[key] = it
+        out[sub] = list(best.values())
+    return out["bids"], out["prespec"]
+
+
+def _pseudo(sector, kinds):
+    return {"kinds": kinds, "include": sector["include"], "exclude": sector["exclude"], "all": False, "amount": None}
+
+
+def build_post(mon, sector, bids, pres):
+    kinds = sorted({it.get("_구분") for it in bids + pres if it.get("_구분")}) or ["용역"]
+    m = _pseudo(sector, kinds)
+    b = [it for it in bids if bizone.match(m, it, "bidNtceNm")]
+    p = [it for it in pres if bizone.match(m, it, "prdctClsfcNoNm")]
+    b.sort(key=bizone.item_amount, reverse=True)
+    p.sort(key=bizone.item_amount, reverse=True)
+    agencies = {}
+    for it in b:
+        a = str(it.get("dminsttNm") or it.get("ntceInsttNm") or "").strip()
+        if a:
+            agencies[a] = agencies.get(a, 0) + 1
+    label, year = week_label(mon)
+    period = period_text(mon)
+    total = sum(bizone.item_amount(it) for it in b)
+    top_amt = bizone.item_amount(b[0]) if b else 0
+    title = "[%s] %d년 %s 나라장터 입찰공고 정리 — 신규 %d건%s" % (
+        sector["name"], year, label, len(b), (", 최대 " + krw(top_amt)) if top_amt else "")
+    intro = INTROS[(mon.toordinal() // 7) % len(INTROS)].format(period=period, name=sector["name"], bids=len(b), pres=len(p))
+    return {
+        "week": mon.strftime("%Y%m%d"), "slug": sector["slug"], "sector": sector["name"], "label": label, "year": year,
+        "period": period, "title": title, "intro": intro, "tip": sector["tip"],
+        "counts": {"bids": len(b), "pre": len(p), "total": total},
+        "bids": [{"title": str(it.get("bidNtceNm") or "").strip(), "agency": str(it.get("dminsttNm") or it.get("ntceInsttNm") or "").strip(),
+                  "amount": bizone.item_amount(it), "deadline": str(it.get("bidClseDt") or ""), "posted": str(it.get("bidNtceDt") or ""),
+                  "method": str(it.get("cntrctCnclsMthdNm") or ""), "kind": it.get("_구분", ""),
+                  "url": str(it.get("bidNtceDtlUrl") or it.get("bidNtceUrl") or "")} for it in b[:TOP_BIDS]],
+        "pre": [{"title": str(it.get("prdctClsfcNoNm") or "").strip(), "agency": str(it.get("rlDminsttNm") or it.get("orderInsttNm") or "").strip(),
+                 "amount": bizone.item_amount(it), "deadline": str(it.get("opninRgstClseDt") or ""), "kind": it.get("_구분", "")} for it in p[:TOP_PRE]],
+        "agencies": sorted(agencies.items(), key=lambda x: (-x[1], x[0]))[:TOP_AGENCY],
+        "tags": ["나라장터", "입찰공고", "조달정보", sector["name"].split("·")[0] + "입찰", "사전규격"] + sector["tags"],
+        "url": "%s/weekly/%s-%s.html" % (SITE_URL, mon.strftime("%Y%m%d"), sector["slug"]),
+    }
+
+
+# ----------------------------------------------------------------------- 블로그 본문 (네이버 블로그에 붙여넣기 — 인라인 스타일만)
+_E = html.escape
+_TH = 'style="border:1px solid #ddd;background:#f4f3ff;padding:8px;font-size:14px"'
+_TD = 'style="border:1px solid #ddd;padding:8px;font-size:14px"'
+
+
+def blog_html(post):
+    c = post["counts"]
+    h = ['<h2 style="font-size:22px">%s</h2>' % _E(post["title"]),
+         '<p style="font-size:16px;line-height:1.8">%s</p>' % _E(post["intro"]),
+         '<p style="font-size:16px;line-height:1.8">✅ 입찰공고 <b>%d건</b> · 사전규격 <b>%d건</b>%s</p>' % (
+             c["bids"], c["pre"], (" · 배정예산 합계 <b>%s</b>" % _E(krw(c["total"]))) if c["total"] else "")]
+    if post["bids"]:
+        h.append('<h3 style="font-size:19px;margin-top:28px">📌 금액 큰 입찰공고 TOP %d</h3>' % len(post["bids"]))
+        h.append('<table style="border-collapse:collapse;width:100%%"><tr>'
+                 '<th %s>순위</th><th %s>공고명</th><th %s>수요기관</th><th %s>금액</th><th %s>입찰마감</th></tr>' % ((_TH,) * 5))
+        for i, x in enumerate(post["bids"], 1):
+            t = _E(x["title"])
+            if x["url"].startswith("http"):
+                t = '<a href="%s">%s</a>' % (_E(x["url"]), t)
+            h.append('<tr><td %s>%d</td><td %s>%s</td><td %s>%s</td><td %s>%s</td><td %s>%s</td></tr>' % (
+                _TD, i, _TD, t, _TD, _E(x["agency"]), _TD, _E(krw(x["amount"])), _TD, _E(_short_dt(x["deadline"]))))
+        h.append("</table>")
+    else:
+        h.append('<p style="font-size:16px">이번 주에는 새 입찰공고가 없었습니다.</p>')
+    if post["pre"]:
+        h.append('<h3 style="font-size:19px;margin-top:28px">🔎 미리 보는 사전규격 TOP %d</h3>' % len(post["pre"]))
+        h.append('<p style="font-size:15px;color:#555">사전규격은 본 공고 전에 미리 공개되는 규격입니다. 미리 준비하면 경쟁에서 앞설 수 있습니다.</p>')
+        h.append('<table style="border-collapse:collapse;width:100%%"><tr><th %s>품명(사업명)</th><th %s>실수요기관</th><th %s>배정예산</th><th %s>의견마감</th></tr>' % ((_TH,) * 4))
+        for x in post["pre"]:
+            h.append('<tr><td %s>%s</td><td %s>%s</td><td %s>%s</td><td %s>%s</td></tr>' % (
+                _TD, _E(x["title"]), _TD, _E(x["agency"]), _TD, _E(krw(x["amount"])), _TD, _E(_short_dt(x["deadline"]))))
+        h.append("</table>")
+    if post["agencies"]:
+        h.append('<h3 style="font-size:19px;margin-top:28px">🏛 공고가 많았던 기관</h3><p style="font-size:16px;line-height:1.8">%s</p>'
+                 % " · ".join("%s %d건" % (_E(a), n) for a, n in post["agencies"]))
+    h.append('<h3 style="font-size:19px;margin-top:28px">💡 입찰 팁</h3><p style="font-size:16px;line-height:1.8">%s</p>' % _E(post["tip"]))
+    h.append('<p style="font-size:16px;line-height:1.8;margin-top:28px;padding:16px;background:#f4f3ff;border-radius:8px">'
+             '📮 <b>우리 회사 업종 공고만 매일 받아보세요.</b><br>Bizone은 키워드만 정하면 나라장터 입찰공고·사전규격·개찰결과를 골라 '
+             '메일과 앱으로 알려드립니다. 1개월 무료로 시작할 수 있습니다.<br>👉 <a href="%s/">%s</a></p>' % (SITE_URL, SITE_URL.replace("https://", "")))
+    h.append('<p style="font-size:13px;color:#888">※ 출처: 조달청 나라장터 공개 데이터(공공데이터포털 OpenAPI). 정확한 내용은 나라장터 원문 공고를 확인하세요. '
+             'Bizone은 조달청·나라장터와 무관한 민간 서비스입니다.</p>')
+    return "\n".join(h)
+
+
+def blog_text(post):
+    c = post["counts"]
+    out = [post["title"], "", post["intro"], "", "입찰공고 %d건 · 사전규격 %d건" % (c["bids"], c["pre"]), ""]
+    if post["bids"]:
+        out.append("[금액 큰 입찰공고 TOP %d]" % len(post["bids"]))
+        for i, x in enumerate(post["bids"], 1):
+            out.append("%d. %s — %s · %s · 마감 %s" % (i, x["title"], x["agency"], krw(x["amount"]), _short_dt(x["deadline"])))
+        out.append("")
+    if post["pre"]:
+        out.append("[사전규격 TOP %d]" % len(post["pre"]))
+        for x in post["pre"]:
+            out.append("- %s — %s · %s · 의견마감 %s" % (x["title"], x["agency"], krw(x["amount"]), _short_dt(x["deadline"])))
+        out.append("")
+    out += ["[입찰 팁] " + post["tip"], "", "우리 회사 업종 공고만 매일 받아보세요 → " + SITE_URL + "/",
+            "※ 출처: 조달청 나라장터 공개 데이터. Bizone은 조달청·나라장터와 무관한 민간 서비스입니다."]
+    return "\n".join(out)
+
+
+# ----------------------------------------------------------------------- 홈페이지 정적 페이지
+_CSS = """:root{--ink:#140F3D;--ink2:#2A2560;--muted:#6B6890;--line:#E6E4F2;--bg:#FAF9FF;--brand:#4B3BFF;--soft:#F1EFFF;--mint:#00A57A}
+*{box-sizing:border-box;margin:0;padding:0}body{font-family:"Pretendard Variable",Pretendard,"Malgun Gothic",system-ui,sans-serif;background:var(--bg);color:var(--ink);line-height:1.7;word-break:keep-all}
+a{color:var(--brand);text-decoration:none}a:hover{text-decoration:underline}
+.top{background:#fff;border-bottom:1px solid var(--line)}.top .w{display:flex;align-items:center;gap:16px;height:64px}
+.logo{display:flex;align-items:center;gap:8px;font-weight:800;font-size:20px;color:var(--ink)}.logo svg{width:30px;height:30px}
+.sp{flex:1}.cta{background:var(--brand);color:#fff!important;padding:9px 16px;border-radius:99px;font-weight:700;font-size:14px;text-decoration:none!important}
+.w{max-width:960px;margin:0 auto;padding:0 20px}main{padding:36px 0 60px}
+h1{font-size:28px;line-height:1.35;letter-spacing:-.5px;margin-bottom:12px}h2{font-size:20px;margin:36px 0 12px}
+.lead{color:var(--ink2);font-size:16.5px}.crumb{font-size:13.5px;color:var(--muted);margin-bottom:10px}
+.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:22px 0}
+.tile{background:#fff;border:1px solid var(--line);border-radius:16px;padding:16px 18px}.tile span{font-size:13px;color:var(--muted);font-weight:600}.tile b{display:block;font-size:22px}
+.tw{overflow-x:auto;background:#fff;border:1px solid var(--line);border-radius:16px}
+table{border-collapse:collapse;width:100%;min-width:640px;font-size:14.5px}th,td{padding:10px 12px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{background:#FAFAFE;color:var(--muted);font-size:13px;white-space:nowrap}td.n{white-space:nowrap}
+.box{background:var(--soft);border-radius:16px;padding:20px 22px;margin-top:28px}.box b{color:var(--ink)}
+.note{font-size:13px;color:var(--muted);margin-top:28px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px;margin-top:12px}
+.card{display:block;background:#fff;border:1px solid var(--line);border-radius:16px;padding:16px 18px;color:var(--ink)}.card:hover{border-color:var(--brand);text-decoration:none}
+.card b{display:block;font-size:16px}.card span{font-size:13.5px;color:var(--muted)}
+footer{border-top:1px solid var(--line);padding:24px 0;font-size:13px;color:var(--muted)}
+@media(max-width:640px){h1{font-size:23px}.tiles{grid-template-columns:1fr 1fr}}"""
+_LOGO = ('<svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="16" fill="#4B3BFF"/>'
+         '<path d="M22 14h14c7 0 11 4 11 9 0 4-2 6-5 7 4 1 7 4 7 9 0 7-5 11-13 11H22z" fill="#fff"/><circle cx="46" cy="18" r="6" fill="#00E0A4"/></svg>')
+
+
+def _page(title, desc, canonical, body):
+    return ('<!DOCTYPE html>\n<html lang="ko">\n<head>\n<meta charset="UTF-8">\n'
+            '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
+            '<title>%(t)s</title>\n<meta name="description" content="%(d)s">\n<link rel="canonical" href="%(c)s">\n'
+            '<meta property="og:type" content="article">\n<meta property="og:title" content="%(t)s">\n'
+            '<meta property="og:description" content="%(d)s">\n<meta property="og:url" content="%(c)s">\n'
+            '<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">\n'
+            '<style>%(css)s</style>\n</head>\n<body>\n'
+            '<div class="top"><div class="w"><a class="logo" href="/">%(logo)sBizone</a><span class="sp"></span>'
+            '<a href="/weekly/">주간 공고</a><a class="cta" href="/#signup">무료로 시작하기</a></div></div>\n'
+            '<main><div class="w">\n%(body)s\n</div></main>\n'
+            '<footer><div class="w">© Bizone · 조달청·나라장터와 무관한 민간 서비스입니다. 공고 정보 출처: 조달청 나라장터 공개 데이터(공공데이터포털).'
+            ' · <a href="/privacy.html">개인정보처리방침</a></div></footer>\n</body>\n</html>\n') % {
+        "t": _E(title), "d": _E(desc), "c": _E(canonical), "css": _CSS, "logo": _LOGO, "body": body}
+
+
+def page_html(post):
+    c = post["counts"]
+    b = ['<p class="crumb"><a href="/weekly/">주간 공고</a> › %d년 %s (%s)</p>' % (post["year"], _E(post["label"]), _E(post["period"])),
+         "<h1>%s</h1>" % _E(post["title"]), '<p class="lead">%s</p>' % _E(post["intro"]),
+         '<div class="tiles"><div class="tile"><span>입찰공고</span><b>%d건</b></div><div class="tile"><span>사전규격</span><b>%d건</b></div>'
+         '<div class="tile"><span>배정예산 합계</span><b>%s</b></div></div>' % (c["bids"], c["pre"], _E(krw(c["total"])))]
+    if post["bids"]:
+        b.append("<h2>금액 큰 입찰공고 TOP %d</h2>" % len(post["bids"]))
+        b.append('<div class="tw"><table><thead><tr><th>#</th><th>공고명</th><th>수요기관</th><th>금액</th><th>입찰마감</th></tr></thead><tbody>')
+        for i, x in enumerate(post["bids"], 1):
+            t = _E(x["title"])
+            if x["url"].startswith("http"):
+                t = '<a href="%s" rel="nofollow noopener" target="_blank">%s</a>' % (_E(x["url"]), t)
+            b.append('<tr><td class="n">%d</td><td>%s</td><td>%s</td><td class="n">%s</td><td class="n">%s</td></tr>'
+                     % (i, t, _E(x["agency"]), _E(krw(x["amount"])), _E(_short_dt(x["deadline"]))))
+        b.append("</tbody></table></div>")
+    if post["pre"]:
+        b.append("<h2>미리 보는 사전규격 TOP %d</h2>" % len(post["pre"]))
+        b.append('<div class="tw"><table><thead><tr><th>품명(사업명)</th><th>실수요기관</th><th>배정예산</th><th>의견마감</th></tr></thead><tbody>')
+        for x in post["pre"]:
+            b.append('<tr><td>%s</td><td>%s</td><td class="n">%s</td><td class="n">%s</td></tr>'
+                     % (_E(x["title"]), _E(x["agency"]), _E(krw(x["amount"])), _E(_short_dt(x["deadline"]))))
+        b.append("</tbody></table></div>")
+    if post["agencies"]:
+        b.append("<h2>공고가 많았던 기관</h2><p>%s</p>" % " · ".join("%s %d건" % (_E(a), n) for a, n in post["agencies"]))
+    b.append("<h2>입찰 팁</h2><p>%s</p>" % _E(post["tip"]))
+    b.append('<div class="box"><b>%s 공고를 매일 받아보세요.</b><br>키워드만 정하면 나라장터 입찰공고·사전규격·개찰결과를 골라 메일과 앱으로 알려드립니다. '
+             '<a href="/#signup"><b>1개월 무료로 시작하기 →</b></a></div>' % _E(post["sector"]))
+    b.append('<p class="note">정확한 내용은 나라장터 원문 공고를 확인하세요. 금액은 배정예산(없으면 추정가격) 기준입니다.</p>')
+    desc = "%s %s 나라장터 %s 분야 입찰공고 %d건·사전규격 %d건 정리. 금액 큰 공고 TOP %d와 마감일." % (
+        post["year"], post["label"], post["sector"], c["bids"], c["pre"], len(post["bids"]))
+    return _page(post["title"] + " | Bizone", desc, post["url"], "\n".join(b))
+
+
+def index_html(weeks):
+    b = ['<h1>주간 업종별 나라장터 공고 정리</h1>',
+         '<p class="lead">매주 월요일, 지난주 나라장터에 올라온 입찰공고와 사전규격을 업종별로 정리합니다.</p>']
+    for w in weeks:
+        posts = w.get("posts") or []
+        if not posts:
+            continue
+        mon = datetime.datetime.strptime(w["week"], "%Y%m%d").date()
+        label, year = week_label(mon)
+        b.append("<h2>%d년 %s <span style=\"font-size:14px;color:var(--muted);font-weight:500\">(%s)</span></h2><div class=\"grid\">"
+                 % (year, _E(label), _E(period_text(mon))))
+        for p in posts:
+            b.append('<a class="card" href="%s-%s.html"><b>%s</b><span>입찰공고 %d건 · 사전규격 %d건%s</span></a>' % (
+                w["week"], _E(p["slug"]), _E(p["sector"]), p["counts"]["bids"], p["counts"]["pre"],
+                (" · 최대 " + _E(krw(p["bids"][0]["amount"]))) if p["bids"] and p["bids"][0]["amount"] else ""))
+        b.append("</div>")
+    if len(b) == 2:
+        b.append("<p>아직 정리된 주가 없습니다.</p>")
+    b.append('<div class="box"><b>우리 회사 업종 공고만 골라 받고 싶다면?</b><br>Bizone에 키워드를 등록하면 매일 맞춤 공고를 보내 드립니다. '
+             '<a href="/#signup"><b>1개월 무료로 시작하기 →</b></a></div>')
+    return _page("주간 업종별 나라장터 입찰공고 정리 | Bizone",
+                 "정보화·청소·경비·시설관리·교육·연구·홍보·행사·설계 등 업종별로 매주 나라장터 입찰공고와 사전규격을 정리합니다.",
+                 SITE_URL + "/weekly/", "\n".join(b))
+
+
+# ----------------------------------------------------------------------- 저장·목록
+def _dir():
+    return os.path.join(bizone.data_dir(), "weekly")
+
+
+def _week_path(week):
+    return os.path.join(_dir(), week + ".json")
+
+
+def load_week_posts(week):
+    return bizone._jread(_week_path(week), {})
+
+
+def list_weeks():
+    try:
+        names = sorted((n[:8] for n in os.listdir(_dir()) if re.match(r"^\d{8}\.json$", n)), reverse=True)
+    except OSError:
+        return []
+    return [load_week_posts(n) for n in names]
+
+
+def _write(path, text):
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8", newline="\n") as f:
+        f.write(text)
+    os.replace(tmp, path)
+
+
+def write_site(weeks=None):
+    """홈페이지 정적 페이지 다시 쓰기 → (쓴 파일 수, 경고 또는 '')"""
+    weeks = list_weeks() if weeks is None else weeks
+    try:
+        os.makedirs(SITE_DIR, exist_ok=True)
+        import report
+        report._own(SITE_DIR, bizone.data_dir())
+        n = 0
+        keep = {"index.html"}
+        for w in weeks:
+            for p in w.get("posts") or []:
+                name = "%s-%s.html" % (w["week"], p["slug"])
+                keep.add(name)
+                _write(os.path.join(SITE_DIR, name), page_html(p))
+                n += 1
+        _write(os.path.join(SITE_DIR, "index.html"), index_html(weeks))
+        for name in os.listdir(SITE_DIR):  # 보관 기간 지난 주 페이지 정리
+            if re.match(r"^\d{8}-[a-z]+\.html$", name) and name not in keep:
+                os.remove(os.path.join(SITE_DIR, name))
+        for name in os.listdir(SITE_DIR):
+            report._own(os.path.join(SITE_DIR, name), bizone.data_dir())
+        return n + 1, ""
+    except OSError as e:
+        return 0, "홈페이지 폴더에 쓰지 못함: %s" % type(e).__name__
+
+
+def generate(week=None, today=None, site=True):
+    """한 주 업종별 글 만들기 (같은 주 다시 만들면 덮어씀, 블로그 게시 표시는 유지) → 결과 dict"""
+    mon = datetime.datetime.strptime(week, "%Y%m%d").date() if week else default_week(today)
+    mon = monday(mon)
+    if mon > default_week(today) + datetime.timedelta(days=7):
+        raise ValueError("아직 오지 않은 주입니다")
+    bids, pres = load_week(mon)
+    wk = mon.strftime("%Y%m%d")
+    old = {p["slug"]: p for p in load_week_posts(wk).get("posts") or []}
+    posts = []
+    for s in SECTORS:
+        p = build_post(mon, s, bids, pres)
+        prev = old.get(s["slug"]) or {}
+        p["blogPosted"] = prev.get("blogPosted", "")
+        p["blogUrl"] = prev.get("blogUrl", "")
+        posts.append(p)
+    os.makedirs(_dir(), exist_ok=True)
+    import report
+    report._own(_dir(), bizone.data_dir())
+    obj = {"week": wk, "made": datetime.datetime.now().strftime("%Y-%m-%d %H:%M"),
+           "source": {"bids": len(bids), "pre": len(pres)}, "posts": posts}
+    bizone._jwrite(_week_path(wk), obj)
+    report._own(_week_path(wk), bizone.data_dir())
+    for old_name in sorted(n for n in os.listdir(_dir()) if re.match(r"^\d{8}\.json$", n))[:-KEEP_WEEKS]:
+        os.remove(os.path.join(_dir(), old_name))
+    files, warn = write_site() if site else (0, "")
+    label, year = week_label(mon)
+    return {"ok": True, "week": wk, "label": "%d년 %s" % (year, label),
+            "source": obj["source"], "posts": len(posts), "files": files, "warning": warn,
+            "empty": not bids and not pres}
+
+
+def mark_posted(week, slug, posted, url=""):
+    path = _week_path(week)
+    d = bizone._jread(path, {})
+    for p in d.get("posts") or []:
+        if p["slug"] == slug:
+            p["blogPosted"] = datetime.datetime.now().strftime("%Y-%m-%d %H:%M") if posted else ""
+            p["blogUrl"] = str(url or "")[:300] if posted else ""
+            bizone._jwrite(path, d)
+            return p
+    return None
+
+
+def next_to_post(weeks=None):
+    """블로그에 아직 안 올린 글 중 다음 차례 (최근 주부터, 업종 순서대로)"""
+    for w in (list_weeks() if weeks is None else weeks):
+        for p in w.get("posts") or []:
+            if not p.get("blogPosted") and p["counts"]["bids"]:
+                return {"week": w["week"], "slug": p["slug"]}
+    return None
+
+
+# ----------------------------------------------------------------------- 예약 실행
+def _state_path():
+    return os.path.join(bizone.data_dir(), "weekly_state.json")
+
+
+def weekly_due(today=None):
+    """지난주 글을 아직 안 만들었으면 그 주(YYYYMMDD), 아니면 None — 월요일 휴무·실패여도 그 주 안에 한 번"""
+    wk = default_week(today).strftime("%Y%m%d")
+    return None if bizone._jread(_state_path(), {}).get("week") == wk else wk
+
+
+def scheduled(today=None):
+    wk = weekly_due(today)
+    if not wk:
+        return None
+    res = generate(wk, today)
+    bizone._jwrite(_state_path(), {"week": wk, "at": datetime.datetime.now().strftime("%Y-%m-%d %H:%M")})
+    try:
+        import telegram
+        n = sum(1 for p in load_week_posts(wk).get("posts") or [] if p["counts"]["bids"])
+        telegram.notify("[Bizone] 주간 공고 글 준비 📝\n%s · 업종 %d개 초안\n관리자 페이지 '📝 주간 글'에서 블로그용 본문을 복사해 올리세요.%s"
+                        % (res["label"], n, ("\n⚠️ " + res["warning"]) if res["warning"] else ""))
+    except Exception:
+        pass
+    return res
+
+
+if __name__ == "__main__":  # 로컬 시험: python weekly.py [YYYYMMDD]
+    import sys
+    print(json.dumps(generate(sys.argv[1] if len(sys.argv) > 1 else None), ensure_ascii=False, indent=1))
