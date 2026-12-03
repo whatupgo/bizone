@@ -432,6 +432,26 @@ def is_free(plan):
     return not p or "무료" in p or "free" in p
 
 
+# ---- 무료 요금제 제한 (홈페이지 요금제 안내: 관심 키워드 3개, 사전규격·개찰결과 추적 없음)
+FREE_KEYWORDS = 3
+
+
+def plan_limit(m):
+    """요금제에 맞춘 '보내는' 조건 — 무료는 포함 키워드 앞 3개만·사전규격·낙찰결과 없음.
+    엑셀의 회원 조건(m)은 그대로 두고 사본을 돌려줌 → 월간·연간으로 바꾸면 적어 둔 조건이 바로 다 적용됨.
+    사본에 results(낙찰결과 받음)·limited({'keywords': [빠진 단어], 'pre': True} 또는 None) 추가"""
+    if m.get("limited", 0) != 0:                  # 이미 적용한 사본
+        return m
+    if not is_free(m.get("plan")):
+        return dict(m, results=True, limited=None)
+    inc, lim = list(m.get("include") or []), {}
+    if len(inc) > FREE_KEYWORDS:
+        lim["keywords"] = inc[FREE_KEYWORDS:]
+    if m.get("pre"):
+        lim["pre"] = True
+    return dict(m, include=inc[:FREE_KEYWORDS], pre=False, results=False, limited=lim or None)
+
+
 def parse_date(v):
     """'2026-12-02 10:00', '2026.12.02', 엑셀 날짜 일련번호 → date. 못 읽으면 None"""
     s = re.sub(r"[./]", "-", str(v or "").strip())[:10]
@@ -909,7 +929,7 @@ def run(folder=None, now=None, scheduled=False, apis=None):
     expired = [m for m in members if m["active"] and free_expired(m, now.date())]
     if expired:
         warns.append("이용기간(무료 %d개월·유료 이용종료일)이 끝나 발송 중지: %s" % (FREE_MONTHS, ", ".join(m["name"] for m in expired)))
-    active = [m for m in members if m["active"] and m not in expired]
+    active = [plan_limit(m) for m in members if m["active"] and m not in expired]   # 무료 요금제 제한
     if not active:
         return {"ok": False, "error": "members.xlsx 에 사용 중인 업체가 없습니다.", "warnings": warns,
                 "expired": [_expired_info(m) for m in expired]}
@@ -989,7 +1009,7 @@ def run(folder=None, now=None, scheduled=False, apis=None):
             cond += " / 제외 " + ", ".join(m["exclude"])
         cond += " / " + "·".join(m["kinds"])
         cdir = os.path.join(folder, code)
-        mine = [s for s in sets if s[0] != "pre" or m["pre"]]
+        mine = [s for s in sets if (s[0] != "pre" or m["pre"]) and (s[0] != "award" or m.get("results", True))]
         mail_name = "%s_%s_mail.xlsx" % (day, code)
         keep = {"%s_%s%s.xlsx" % (day, code, s[5]) for s in mine} | {mail_name}
         got = {}

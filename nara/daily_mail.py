@@ -388,6 +388,12 @@ def build_mail(rec, m, got, today, stop=None):
         renew = ('<div style="margin:18px 0 0;padding:14px 16px;border-radius:12px;background:#FFF6E5;color:#7A5200;font-size:13px">'
                  '이용기간이 <b>%s</b>에 끝나요. 계속 받아보시려면 <a href="%s#renew" style="color:#4B3BFF;font-weight:700">연장신청</a>을 해 주세요.'
                  '</div>' % (_e((stop - datetime.timedelta(days=1)).strftime("%Y-%m-%d")), HOME))
+    if m.get("results") is False:                  # 무료 요금제 안내 (bizone.plan_limit)
+        cut = (m.get("limited") or {}).get("keywords") or []
+        renew += ('<div style="margin:12px 0 0;padding:14px 16px;border-radius:12px;background:#F1EFFF;color:#2A2560;font-size:13px">'
+                  '무료 체험은 관심 키워드 %d개와 입찰공고만 보내 드려요%s. 사전규격·낙찰결과까지 받으시려면 '
+                  '<a href="%s#renew" style="color:#4B3BFF;font-weight:700">월간·연간으로 연장</a>해 주세요.</div>'
+                  % (bizone.FREE_KEYWORDS, _e(" (적용 안 된 키워드: %s)" % ", ".join(cut)) if cut else "", HOME))
     tiles = "".join(
         '<td style="padding:4px"><div style="background:#F1EFFF;border-radius:12px;padding:14px 6px;text-align:center">'
         '<div style="font-size:12px;color:#6B6890">%s</div><div style="font-size:26px;font-weight:800;color:%s;margin-top:2px">%s</div>'
@@ -466,6 +472,8 @@ def member_items(m, day, pre=True):
     for key, sub, name_key in (("bid", "bids", "bidNtceNm"), ("pre", "prespec", "prdctClsfcNoNm"), ("award", "award", "bidNtceNm")):
         if key == "pre" and not (pre and m.get("pre")):
             continue
+        if key == "award" and m.get("results") is False:          # 무료 요금제는 낙찰결과 없음 (bizone.plan_limit)
+            continue
         raw = bizone._jread(os.path.join(bizone.data_dir(), sub, day + ".json"), None)
         if raw is None:
             if key == "bid":
@@ -484,6 +492,7 @@ def send_one(rec, m, today, path, to=None):
     """회원 한 명에게 (또는 to 로 시험) 메일. 오류는 mail.MailError"""
     import mail
     day = today.strftime("%Y%m%d")
+    m = bizone.plan_limit(m)
     got = member_items(m, day)
     subject, text, body = build_mail(rec, m, got, today, bizone.stop_date(rec))
     data = _read_back(path)

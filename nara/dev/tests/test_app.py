@@ -224,8 +224,14 @@ class TestAppNotices(AppBase):
                 "opengDt": "2026-12-10 11:00:00", "cntrctCnclsMthdNm": "일반경쟁", "bidNtceDtlUrl": "https://www.g2b.go.kr/link/x?bidPbancNo=" + no,
                 "big": "x" * 500}
 
+    def paid(self):
+        rows = self.rows()
+        rows[0]["plan"] = "월간"
+        nara_app.bizone.save_member_rows(rows, self.dir)
+
     def test_notices(self):
         tok = self.login()
+        self.paid()
         today = datetime.date.today()
         d0, d1, old = (today.strftime("%Y%m%d"), (today - datetime.timedelta(days=1)).strftime("%Y%m%d"),
                        (today - datetime.timedelta(days=20)).strftime("%Y%m%d"))
@@ -262,6 +268,7 @@ class TestAppNotices(AppBase):
     def test_results(self):
         """개찰결과(낙찰정보)도 회원 조건으로 골라 줌 — 금액 조건은 낙찰금액, 푸시 건수에는 안 셈"""
         tok = self.login()
+        self.paid()
         d0 = datetime.date.today().strftime("%Y%m%d")
 
         def aw(no, name, kind="용역", amt="88000000", at="2026-12-01 11:00:00"):
@@ -288,6 +295,25 @@ class TestAppNotices(AppBase):
         nara_app.bizone.save_member_rows(rows, self.dir)
         items = self.api("GET", "notices", tok)["json"]["items"]
         self.assertEqual([x["kind"] for x in items], ["bid"])
+
+    def test_free_plan_limits(self):
+        """무료 요금제: 앱도 키워드 3개·입찰공고만, me 에 limits"""
+        tok = self.login()
+        rows = self.rows()
+        rows[0].update(include="정보화, 유지보수, 홈페이지, 클라우드")
+        nara_app.bizone.save_member_rows(rows, self.dir)
+        d0 = datetime.date.today().strftime("%Y%m%d")
+        self.raw(d0, bids=[self.bid("R1", "정보화 사업"), self.bid("R2", "클라우드 전환")],
+                 pres=[{"_구분": "용역", "bfSpecRgstNo": "P1", "prdctClsfcNoNm": "정보화 ISP", "opninRgstClseDt": "2026-12-04 00:00:00"}],
+                 awards=[{"_구분": "용역", "bidNtceNo": "A1", "bidNtceNm": "정보화 유지관리", "sucsfbidAmt": "1000"}])
+        ids = [x["id"] for x in self.api("GET", "notices", tok)["json"]["items"]]
+        self.assertEqual(ids, ["b:R1-000"])                                  # 4번째 키워드·사전규격·개찰결과 빠짐
+        m = self.api("GET", "me", tok)["json"]["member"]
+        self.assertEqual((m["plan"], m["include"], m["pre"]), ("무료", ["정보화", "유지보수", "홈페이지"], False))
+        self.assertEqual(m["limits"], {"free": True, "keywords": 3, "cut": ["클라우드"], "pre": True, "results": False})
+        self.paid()
+        self.assertEqual(len(self.api("GET", "notices", tok)["json"]["items"]), 4)
+        self.assertEqual(self.api("GET", "me", tok)["json"]["member"]["limits"]["free"], False)
 
     def test_condition_error(self):
         tok = self.login()

@@ -189,6 +189,13 @@ python dev\seed.py --reset   # dev/data 초기화
 - **스위치 기본 꺼짐**: `data/mail.json` 의 `daily_on`(관리자 탭 '매일 회원 메일 켜기/끄기', `POST api/admin/mail/daily {on}`) 이 true 일 때만 회원에게 발송
 - 관리자 **✉️ 메일 발송** 탭 '회원 메일 미리 받기' → `POST api/admin/mail/daily-test {code, to}` (오늘 _mail 파일이 있어야 함, 회원에겐 안 감)
 
+## 무료 요금제 제한 (2026-12-03)
+- `bizone.plan_limit(m)`: 무료(`is_free`)면 포함 키워드 앞 `FREE_KEYWORDS`(3)개만·사전규격 끔·낙찰(개찰)결과 없음(`results=False`),
+  `limited` = {keywords: 빠진 단어, pre: 사전규격 신청했었음}. 유료는 `results=True`. 멱등(이미 적용된 m 은 그대로). **엑셀 원래 조건은 안 바꿈**
+- 적용 위치: `run()`(회원 파일·_mail 시트), `daily_mail.send_one`·`member_items`(무료면 본문에 안내 박스),
+  `app_api.notices`(개찰결과 빼고 키워드 3개)·`member_info`(`limits {free, keywords, cut, pre, results}`) → 앱 설정·피드 안내
+- 홈페이지 신청 폼·FAQ·요금제에도 같은 문구(키워드 앞 3개, 사전규격은 월간·연간부터)
+
 ## 이용기간·연장신청 (2026-12-02)
 - members.xlsx **이용종료일**(`until`, 요금제 뒤) = 월간·연간의 마지막 이용일. `bizone.stop_date(m)`: 무료 → 입력일자+1개월, 유료 → 이용종료일+1일
   (비어 있으면 None = 계속 발송). `free_expired(m)` 은 이름과 달리 무료·유료 공통 만료 판정 → `run()` 에서 빼고 `notify_expired`(코드|중지일 기준 1회)

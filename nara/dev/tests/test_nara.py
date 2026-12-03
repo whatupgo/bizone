@@ -359,6 +359,8 @@ class TestAutomate(Base):
         core.save_apis([PK, self.PRE])
 
     def members(self, recs):
+        # 요금제를 안 적은 회원은 월간으로 (무료 요금제 제한은 test_free_plan_limits 에서 따로 시험)
+        recs = [r if "plan" in r or "joined" in r else dict(r, plan="월간") for r in recs]
         nara_app.bizone.write_members(os.path.join(self.dir, "members.xlsx"), recs)
 
     def fake_by_op(self, by_op):
@@ -734,6 +736,42 @@ class TestAutomate(Base):
         os.remove(os.path.join(TMP, "mail_daily.json"))
         with mock.patch.object(nara_app.mail, "configured", lambda: True), mock.patch.object(nara_app.mail, "send", fake_send):
             self.assertEqual(dm.send_daily(r, today=dt.date(2026, 12, 3))["sent"], 0)
+
+    def test_free_plan_limits(self):
+        """무료 요금제: 포함 키워드 앞 3개만·사전규격·낙찰결과 없음 (엑셀 조건은 그대로 → 월간으로 바꾸면 다 적용)"""
+        import datetime as dt
+        import zipfile
+        import daily_mail as dm
+        b = nara_app.bizone
+        self.use_pre()
+        self.members([{"name": "무료사", "email": "f@example.com", "joined": "2026-12-01 10:00:00",
+                       "include": "우주선, 로켓, 위성, 유지보수", "pre": "Y"}])
+        with mock.patch.object(nara_app, "_orig_call_api", self.fake_by_op(self.bids())):
+            nara_app._CTX.user = "t"
+            r = b.run(now=dt.datetime(2026, 12, 3, 20, 0), scheduled=True, apis=core.load_apis())
+        res = r["results"][0]
+        self.assertEqual(res["bid"]["count"], 0)                      # 4번째 단어 '유지보수'는 적용 안 됨
+        self.assertNotIn("pre", res)                                   # 사전규격 파일 없음
+        self.assertEqual(b.member_rows(self.dir)[0]["include"], "우주선, 로켓, 위성, 유지보수")   # 엑셀은 그대로
+        m = b.plan_limit(b.load_members(self.dir)[0][0])
+        self.assertEqual((m["include"], m["pre"], m["results"], m["limited"]),
+                         (["우주선", "로켓", "위성"], False, False, {"keywords": ["유지보수"], "pre": True}))
+        self.assertIs(b.plan_limit(m), m)                              # 두 번 적용해도 같음
+        with zipfile.ZipFile(os.path.join(self.dir, "000001", "20261203_000001_mail.xlsx")) as z:
+            self.assertNotIn("xl/worksheets/sheet3.xml", z.namelist())  # 요약·입찰공고만
+        html = dm.build_mail({"name": "무료사"}, m, {"bid": []}, dt.date(2026, 12, 3))[2]
+        self.assertIn("무료 체험은 관심 키워드 3개와 입찰공고만", html)
+        self.assertIn("유지보수", html)
+        # 월간으로 바꾸면 적어 둔 조건이 다 적용
+        rows = b.member_rows(self.dir)
+        rows[0]["plan"] = "월간"
+        b.write_members(os.path.join(self.dir, "members.xlsx"), rows)
+        with mock.patch.object(nara_app, "_orig_call_api", self.fake_by_op(self.bids())):
+            r = b.run(now=dt.datetime(2026, 12, 3, 20, 5), apis=core.load_apis())
+        res = r["results"][0]
+        self.assertEqual((res["bid"]["count"], res["pre"]["count"]), (2, 0))   # '유지보수'(띄어쓰기 무시) 2건 / 사전규격 파일 생김
+        self.assertNotIn("무료 체험", dm.build_mail({"name": "무료사"}, b.plan_limit(b.load_members(self.dir)[0][0]),
+                                                 {"bid": []}, dt.date(2026, 12, 3))[2])
 
     def admin_usage(self):
         with open(nara_app.USAGE, encoding="utf-8") as f:

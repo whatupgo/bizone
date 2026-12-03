@@ -228,12 +228,17 @@ def device(na, r):
 
 
 def member_info(rec):
-    m = bizone._member(rec, 0)
+    """앱 설정 '이용 정보' — include·pre 는 요금제 제한을 적용한 '실제로 받는' 조건,
+    limits = 무료 요금제 안내 {keywords: 한도, cut: [적용 안 된 단어], pre: 사전규격 신청했지만 빠짐, results: 낙찰결과 받음}"""
+    m = bizone.plan_limit(bizone._member(rec, 0))
+    lim = m.get("limited") or {}
     return {"code": rec.get("code", ""), "name": rec.get("name", ""), "bizno": _digits(rec.get("bizno")),
             "phone": _digits(rec.get("phone")), "email": mail.mask_email(rec.get("email", "")),
             "plan": rec.get("plan", "") or "무료", "joined": str(rec.get("joined", ""))[:10], "lastDay": _last_day(rec),
             "renewUrl": RENEW_URL, "include": m["include"], "all": m["all"], "exclude": m["exclude"],
-            "kinds": m["kinds"], "pre": m["pre"], "amount": rec.get("amount", ""), "conditionError": m.get("error", "")}
+            "kinds": m["kinds"], "pre": m["pre"], "amount": rec.get("amount", ""), "conditionError": m.get("error", ""),
+            "limits": {"free": not m["results"], "keywords": bizone.FREE_KEYWORDS if not m["results"] else None,
+                       "cut": lim.get("keywords", []), "pre": bool(lim.get("pre")), "results": m["results"]}}
 
 
 # ======================================================================= 공고
@@ -289,8 +294,8 @@ def _days(n, today=None):
 
 
 def notices(rec, days=DEFAULT_DAYS, today=None):
-    """회원 조건에 맞는 최근 days 일 공고 (최신 수집일 먼저, 같은 날은 마감 빠른 순)"""
-    m = bizone._member(rec, 0)
+    """회원 조건에 맞는 최근 days 일 공고 (최신 수집일 먼저, 같은 날은 마감 빠른 순) — 무료 요금제 제한(plan_limit) 적용"""
+    m = bizone.plan_limit(bizone._member(rec, 0))
     if m.get("error"):
         return [], m["error"]
     out, seen = [], set()
@@ -332,7 +337,7 @@ def notices(rec, days=DEFAULT_DAYS, today=None):
                             "url": url if url.startswith("https://") else G2B})
         got.sort(key=lambda x: (x["deadline"] or "9999", x["id"]))
         res = []
-        for it in idx.get("awards", []):                 # 개찰결과 — 금액 조건은 낙찰금액(bizone.AMOUNT_KEYS)
+        for it in (idx.get("awards", []) if m["results"] else []):   # 개찰결과 — 금액 조건은 낙찰금액(bizone.AMOUNT_KEYS)
             hits = bizone.match(m, it, "bidNtceNm")
             if hits is None:
                 continue
