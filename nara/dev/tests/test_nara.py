@@ -1691,6 +1691,53 @@ class TestRunSummary(unittest.TestCase):
         self.assertIn("수집 실패", tg.notify.call_args[0][0])
 
 
+class TestHourly(unittest.TestCase):
+    """매시간 수집(--hourly): 수집 + 새 공고 푸시만, 메일·리포트·주간 글 없음, 문제 있을 때만 텔레그램(하루 한 번)"""
+
+    def go(self, run_res, push_res=None):
+        import bizone
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        tg, dm, rp, wk, aa = (mock.MagicMock() for _ in range(5))
+        aa.push_new.return_value = dict(push_res or {"devices": 1, "sent": 1, "new": 2, "errors": []})
+        mods = {"telegram": tg, "daily_mail": dm, "report": rp, "weekly": wk, "app_api": aa}
+        outs = []
+        with mock.patch.dict(sys.modules, mods), mock.patch.dict(os.environ, {"NARA_DATA": d}), \
+                mock.patch.object(bizone.core, "load_apis", return_value={bizone.PK: {}}), \
+                mock.patch.object(nara_app.bizone, "run", return_value=run_res) as run, \
+                mock.patch.object(bizone, "_drop_root"), \
+                mock.patch.object(sys, "stdout", io.StringIO()):
+            for _ in range(2):
+                outs.append(bizone.main(["--hourly"]))
+        with open(os.path.join(d, "automate.log"), encoding="utf-8") as f:
+            lines = [json.loads(x) for x in f]
+        return outs, lines, tg, dm, rp, wk, aa, run
+
+    def test_ok_no_mail_no_telegram(self):
+        outs, lines, tg, dm, rp, wk, aa, run = self.go({"ok": True, "results": [{"code": "000001"}]})
+        self.assertEqual(outs, [0, 0])
+        self.assertEqual(run.call_args.kwargs.get("scheduled"), True)
+        self.assertEqual(aa.push_new.call_count, 2)
+        dm.send_daily.assert_not_called()
+        rp.daily.assert_not_called()
+        wk.scheduled.assert_not_called()
+        tg.notify.assert_not_called()
+        self.assertEqual([x["mode"] for x in lines], ["hourly", "hourly"])
+        self.assertEqual(lines[0]["push"]["sent"], 1)
+
+    def test_failure_alerts_once_a_day(self):
+        outs, lines, tg, dm, rp, wk, aa, run = self.go({"ok": False, "error": "API 오류"})
+        self.assertEqual(outs, [1, 1])
+        aa.push_new.assert_not_called()
+        tg.notify.assert_called_once()
+        self.assertIn("매시간 수집", tg.notify.call_args[0][0])
+        self.assertIn("수집 실패: API 오류", tg.notify.call_args[0][0])
+
+    def test_push_not_configured_is_quiet(self):
+        outs, lines, tg, *_ = self.go({"ok": True, "results": []}, {"errors": [], "error": "앱 푸시 미설정"})
+        tg.notify.assert_not_called()
+
+
 class TestParse(unittest.TestCase):
     def test_normal(self):
         raw = json.dumps({"response": {"header": {"resultCode": "00", "resultMsg": "OK"},

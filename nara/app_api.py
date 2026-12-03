@@ -245,7 +245,8 @@ def member_info(rec):
 def _day_index(day):
     """그날 원본에서 필요한 칸만 뽑은 사본 {received, bids, pres, awards} — 원본 수정 시각이 바뀌면 다시 만듦"""
     srcs = [os.path.join(bizone.data_dir(), sub, day + ".json") for sub in ("bids", "prespec", "award")]
-    sig = [int(os.path.getmtime(p)) if os.path.isfile(p) else 0 for p in srcs]
+    # 수정 시각 + 크기 (매시간 수집으로 같은 날 원본이 계속 바뀜 — 같은 초에 바뀌어도 크기로 알아챔)
+    sig = [[int(os.path.getmtime(p)), os.path.getsize(p)] if os.path.isfile(p) else 0 for p in srcs]
     if not any(sig):
         return None
     idx_dir = _p("app_index")
@@ -510,6 +511,54 @@ def push_daily(na, today=None):
     _drop_tokens(na, gone)
     with na.locked():
         na.jwrite(_p("app_push.json"), state)
+    fcm._note(last_daily={k: res[k] for k in ("day", "devices", "sent", "gone", "skipped")})
+    return res
+
+
+PUSH_NEW_FILE = "app_push_new.json"   # data/ — 기기별 그날 이미 알린 공고 id {토큰 해시: {"day": YYYYMMDD, "ids": [...]}}
+
+
+def push_new(na, today=None):
+    """매시간·저녁 수집 뒤: 오늘 수집분 중 이 기기에 아직 안 알린 맞춤 공고만 '새 맞춤 공고 N건'.
+    같은 공고는 하루 한 번만 (새 공고가 없으면 안 보냄). 결과 요약 dict"""
+    import fcm
+    today = today or datetime.date.today()
+    day = today.strftime("%Y%m%d")
+    res = {"day": day, "devices": 0, "sent": 0, "new": 0, "gone": 0, "errors": [], "skipped": 0}
+    if not fcm.configured():
+        res["error"] = "앱 푸시 미설정"
+        return res
+    state = {k: v for k, v in na.jread(_p(PUSH_NEW_FILE), {}).items() if isinstance(v, dict) and v.get("day") == day}
+    gone, cache = [], {}
+    for th, dev, rec in _push_targets(na, today=today):
+        res["devices"] += 1
+        if rec.get("code") not in cache:
+            items, _ = notices(rec, 1, today)
+            cache[rec.get("code")] = [x for x in items if x["received"][:10] == today.isoformat() and x["kind"] != "result"]
+        done = set(state.get(th, {}).get("ids", []))
+        items = [x for x in cache[rec.get("code")] if x["id"] not in done]
+        if not items:
+            res["skipped"] += 1
+            continue
+        title = "새 맞춤 공고 %d건" % len(items)
+        body = items[0]["title"] + (" 외 %d건" % (len(items) - 1) if len(items) > 1 else "")
+        try:
+            r = fcm.send(dev["fcm"], title, body, {"type": "new", "day": day, "count": len(items)})
+        except fcm.FcmError as e:
+            res["errors"].append(str(e)[:120])
+            if len(res["errors"]) >= 3:                  # 설정 문제면 계속 해도 다 실패 → 멈춤
+                break
+            continue
+        if r == "gone":
+            gone.append(th)
+            res["gone"] += 1
+        else:
+            res["sent"] += 1
+            res["new"] += len(items)
+            state[th] = {"day": day, "ids": sorted(done | {x["id"] for x in items})}
+    _drop_tokens(na, gone)
+    with na.locked():
+        na.jwrite(_p(PUSH_NEW_FILE), state)
     fcm._note(last_daily={k: res[k] for k in ("day", "devices", "sent", "gone", "skipped")})
     return res
 

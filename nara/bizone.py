@@ -1151,10 +1151,83 @@ def run_summary(line, test=False):
     if push.get("error"):
         out.append("앱 푸시: 못 보냄 — %s" % push["error"])
     elif push:
-        out.append("앱 푸시: 보냄 %d (기기 %d)" % (push.get("sent", 0), push.get("devices", 0)))
+        out.append("앱 푸시: 보냄 %d (기기 %d%s)" % (push.get("sent", 0), push.get("devices", 0),
+                                                ", 새 공고 %d건" % push["new"] if push.get("new") else ""))
     for e in (push.get("errors") or [])[:3]:
         out.append("  푸시 오류: %s" % e)
     return "\n".join(out)
+
+
+def _run_lock(data, wait=True):
+    """예약 수집이 겹치지 않게 data/automate.lock 잠금. 잡은 파일(닫지 말 것) 또는 None(다른 실행 중, wait=False 일 때)"""
+    try:
+        import fcntl
+    except ImportError:  # Windows (로컬 개발) — 잠금 없이
+        return True
+    f = open(os.path.join(data, "automate.lock"), "a")
+    try:
+        fcntl.flock(f, fcntl.LOCK_EX | (0 if wait else fcntl.LOCK_NB))
+    except OSError:
+        f.close()
+        return None
+    return f
+
+
+def _log_line(res, started, **extra):
+    """automate.log 한 줄"""
+    line = {"at": started.strftime("%Y-%m-%d %H:%M:%S"), "sec": round((datetime.datetime.now() - started).total_seconds(), 1),
+            "ok": res.get("ok"), "error": res.get("error", ""), "period": res.get("period"), "kinds": res.get("kinds"),
+            "preKinds": res.get("preKinds"), "awardKinds": res.get("awardKinds"), "moved": res.get("moved"), "warnings": res.get("warnings"),
+            "results": [{"code": r.get("code"), "bid": (r.get("bid") or {}).get("count"), "pre": (r.get("pre") or {}).get("count"),
+                         "award": (r.get("award") or {}).get("count"), "error": r.get("error")} for r in res.get("results", [])]}
+    line.update(extra)
+    return line
+
+
+def _append_log(data, line):
+    try:
+        with open(os.path.join(data, "automate.log"), "a", encoding="utf-8") as f:
+            f.write(json.dumps(line, ensure_ascii=False) + "\n")
+    except OSError:
+        pass
+
+
+HOURLY_ALERT = "hourly_alert.json"  # data/ — 매시간 수집 문제를 텔레그램으로 알린 날 (하루 한 번만)
+
+
+def _main_hourly(nara_app, data, started, no_state=False):
+    """매시간 수집: 저녁 실행과 같은 run()(같은 날은 전날 저녁부터 누적으로 다시 받음 → 오늘 파일이 계속 채워짐)
+    + 아직 안 알린 맞춤 공고 앱 푸시. 메일·낙찰 리포트·주간 글·결과 요약은 저녁 실행에서. 문제 있을 때만 텔레그램(하루 한 번)"""
+    try:
+        apis = core.load_apis()
+        res = (nara_app.bizone.run(scheduled=not no_state, apis=apis) if PK in apis
+               else {"ok": False, "error": "API %s not registered" % PK})
+    except Exception as e:
+        res = {"ok": False, "error": "%s: %s" % (type(e).__name__, _mask(str(e)))}
+    push = None
+    if res.get("ok") and not no_state:
+        try:
+            import app_api
+            push = app_api.push_new(nara_app)
+            push["errors"] = push["errors"][:3]
+        except Exception as e:
+            push = {"error": "%s: %s" % (type(e).__name__, _mask(str(e)))}
+    line = _log_line(res, started, mode="hourly", push=push)
+    _append_log(data, line)
+    bad = (not res.get("ok")) or any(r.get("error") for r in line["results"]) or (push or {}).get("errors") \
+        or ((push or {}).get("error") and (push or {}).get("error") != "앱 푸시 미설정")
+    if bad and not no_state:
+        try:
+            path = os.path.join(data, HOURLY_ALERT)
+            day = started.strftime("%Y%m%d")
+            if _jread(path, {}).get("day") != day:
+                import telegram
+                telegram.notify(run_summary(line).replace("자동 실행", "매시간 수집", 1) + "\n(오늘은 이 알림을 다시 보내지 않아요)")
+                _jwrite(path, {"day": day})
+        except Exception:
+            pass
+    print(json.dumps(line))
+    return 0 if res.get("ok") else 1
 
 
 def main(argv=None):
@@ -1163,6 +1236,7 @@ def main(argv=None):
     import argparse
     ap = argparse.ArgumentParser()
     ap.add_argument("--no-state", action="store_true", help="마지막 실행 시각을 기록하지 않음 (시험용)")
+    ap.add_argument("--hourly", action="store_true", help="매시간 수집: 수집 + 새 공고 앱 푸시만 (메일·리포트·주간 글은 저녁 실행에서)")
     args = ap.parse_args(argv)
     here = os.path.dirname(os.path.abspath(__file__))
     data = os.environ.get("NARA_DATA") or os.path.join(here, "data")
@@ -1170,6 +1244,12 @@ def main(argv=None):
     _drop_root(data)
     nara_app._CTX.user = "scheduler"
     started = datetime.datetime.now()
+    lock = _run_lock(data, wait=not args.hourly)
+    if lock is None:  # 다른 수집이 도는 중 (매시간 실행은 기다리지 않고 건너뜀)
+        print(json.dumps({"at": started.strftime("%Y-%m-%d %H:%M:%S"), "mode": "hourly", "skipped": "busy"}))
+        return 0
+    if args.hourly:
+        return _main_hourly(nara_app, data, started, args.no_state)
     try:
         apis = core.load_apis()
         if PK not in apis:
@@ -1203,9 +1283,9 @@ def main(argv=None):
             sent = {"error": "%s: %s" % (type(e).__name__, _mask(str(e)))}
     push = None
     if res.get("ok") and not args.no_state:
-        try:  # 안드로이드 앱 푸시: 오늘 수집분 중 맞춤 공고가 있는 회원 기기로 (실패해도 자동화 결과에는 영향 없음)
+        try:  # 안드로이드 앱 푸시: 오늘 수집분 중 아직 안 알린 맞춤 공고 (매시간 실행과 같은 기록, 실패해도 자동화 결과에는 영향 없음)
             import app_api
-            push = app_api.push_daily(nara_app)
+            push = app_api.push_new(nara_app)
             push["errors"] = push["errors"][:3]
         except Exception as e:
             push = {"error": "%s: %s" % (type(e).__name__, _mask(str(e)))}
@@ -1216,16 +1296,8 @@ def main(argv=None):
             wk = weekly.scheduled()
         except Exception as e:
             wk = {"error": "%s: %s" % (type(e).__name__, _mask(str(e)))}
-    line = {"at": started.strftime("%Y-%m-%d %H:%M:%S"), "sec": round((datetime.datetime.now() - started).total_seconds(), 1),
-            "ok": res.get("ok"), "error": res.get("error", ""), "period": res.get("period"), "kinds": res.get("kinds"),
-            "preKinds": res.get("preKinds"), "awardKinds": res.get("awardKinds"), "moved": res.get("moved"), "warnings": res.get("warnings"),
-            "results": [{"code": r.get("code"), "bid": (r.get("bid") or {}).get("count"), "pre": (r.get("pre") or {}).get("count"),
-                         "award": (r.get("award") or {}).get("count"), "error": r.get("error")} for r in res.get("results", [])], "report": rep, "mail": sent, "push": push, "weekly": wk}
-    try:
-        with open(os.path.join(data, "automate.log"), "a", encoding="utf-8") as f:
-            f.write(json.dumps(line, ensure_ascii=False) + "\n")
-    except OSError:
-        pass
+    line = _log_line(res, started, report=rep, mail=sent, push=push, weekly=wk)
+    _append_log(data, line)
     try:  # 실행 결과를 관리자 텔레그램으로 (PC 없이도 매일 확인 — 2026-12-03 메일이 조용히 안 나간 일 이후)
         import telegram
         telegram.notify(run_summary(line, test=args.no_state))

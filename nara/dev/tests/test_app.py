@@ -575,6 +575,32 @@ class TestPush(AppBase):
         self.assertEqual(nara_app.app_api.push_daily(nara_app, tomorrow)["gone"], 1)
         self.assertEqual(list(jload("app_devices.json").values())[0]["fcm"], "")
 
+    def test_push_new_only_once_per_notice(self):
+        """매시간 수집: 아직 안 알린 맞춤 공고만, 새 공고가 없으면 안 보냄"""
+        fcm.set_config(json.dumps(service_account()))
+        tok = self.login()
+        self.api("POST", "fcm", tok, {"token": "fcm_" + "a" * 40, "enabled": True})
+        today = datetime.date.today()
+        day = today.strftime("%Y%m%d")
+        self.bids(day)
+        r = nara_app.app_api.push_new(nara_app, today)
+        self.assertEqual((r["devices"], r["sent"], r["new"]), (1, 1, 2), r)
+        self.assertEqual((self.pushed[0]["title"], self.pushed[0]["body"]), ("새 맞춤 공고 2건", "정보화 사업 하나 외 1건"))
+        r = nara_app.app_api.push_new(nara_app, today)                             # 한 시간 뒤: 새 공고 없음
+        self.assertEqual((r["sent"], r["skipped"]), (0, 1))
+        # 다음 수집에서 같은 날 원본에 새 공고가 더해짐 (누적)
+        self.raw(day, bids=[{"_구분": "용역", "bidNtceNo": "R%d" % i, "bidNtceOrd": "000", "bidNtceNm": n,
+                             "bidClseDt": "2026-12-2%d 10:00:00" % i}
+                            for i, n in enumerate(["정보화 사업 하나", "정보화 사업 둘", "청소 용역", "정보화 사업 셋"])])
+        r = nara_app.app_api.push_new(nara_app, today)
+        self.assertEqual((r["sent"], r["new"]), (1, 1), r)
+        self.assertEqual((self.pushed[-1]["title"], self.pushed[-1]["body"]), ("새 맞춤 공고 1건", "정보화 사업 셋"))
+        # 다음 날은 기록이 새로 시작
+        tomorrow = today + datetime.timedelta(days=1)
+        self.bids(tomorrow.strftime("%Y%m%d"))
+        self.assertEqual(nara_app.app_api.push_new(nara_app, tomorrow)["new"], 2)
+        self.assertEqual(list(jload("app_push_new.json").values())[0]["day"], tomorrow.strftime("%Y%m%d"))
+
     def test_no_match_no_push(self):
         fcm.set_config(json.dumps(service_account()))
         tok = self.login()

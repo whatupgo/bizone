@@ -111,7 +111,13 @@ python dev\seed.py --reset   # dev/data 초기화
   (uWSGI 가 저장한 mail.json·fcm.json·telegram.json 등 600)을 data 주인에게 넘김 — 안 그러면 '메일 발송 미설정'·'앱 푸시 미설정'
   (2026-12-03 20:00 실제 발생).
   실행이 끝나면 `run_summary(line)` 문구를 관리자 텔레그램으로 보냄(수집 건수·회원 오류·메일 보냄/못 보냄·앱 푸시, 문제 있으면 ⚠️ 확인 필요,
-  `--no-state` 는 '시험 자동 실행'). 메일 오류 알림은 이 요약 하나로 합침 사용량은 사용자 `scheduler`,
+  `--no-state` 는 '시험 자동 실행'). 메일 오류 알림은 이 요약 하나로 합침
+- **매시간 수집** `python3 nara/bizone.py --hourly` (2026-12-04, DSM 작업 스케줄러 평일 08:00~19:00 매시간, 사용자 root, 출력 data/automate_hourly.out):
+  같은 `run(scheduled=True)` — 같은 날 재실행은 그날 시작 시각(전날 저녁 끝)부터 다시 받으므로 오늘 원본·회원 파일이 **누적**으로 계속 채워짐.
+  호출은 회당 API별 1~3페이지(하루 API별 ~40건, 한도 1,000). 그다음 `app_api.push_new` 만(아직 안 알린 맞춤 공고 → '새 맞춤 공고 N건',
+  기기별 그날 알린 id `data/app_push_new.json`). 메일·낙찰 리포트 보충·주간 글·결과 요약은 저녁 실행만. 저녁 실행도 푸시는 `push_new`(예전 `push_daily` 는 안 씀).
+  로그 automate.log 에 `mode:"hourly"`. 문제(수집 실패·회원 오류·푸시 오류)일 때만 텔레그램, 하루 한 번(`data/hourly_alert.json`).
+  겹침 방지 `data/automate.lock`(fcntl): 저녁 실행은 기다리고 매시간 실행은 건너뜀. app_index 사본은 원본 수정 시각+크기로 다시 만듦 사용량은 사용자 `scheduler`,
   결과는 `data/automate.log` 에 JSON 한 줄씩, 마지막 콘솔 출력은 `data/automate.out`. 실패 시 종료코드 1.
   작업 스케줄러 스크립트 원문은 `dev/LOCAL_NOTES.md`
 - 로컬: `python dev\bizone_export.py [--folder 경로]` (상태 기록 안 함, 사용량 카운트 안 됨, 실제 API 사용)
