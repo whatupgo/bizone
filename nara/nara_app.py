@@ -645,6 +645,22 @@ def admin_api(r, a, me):
         except mail.MailError as e:
             return "400 Bad Request", {"ok": False, "error": str(e)}
         return "200 OK", {"ok": True, "to": to}
+    if a == "mail/daily-test":                     # 회원의 오늘 메일(본문+합친 엑셀)을 관리자 주소로 미리 받기
+        import daily_mail
+        code, to = r.s("code"), r.s("to") or mail.load().get("from_addr", "")
+        rec = next((x for x in bizone.member_rows() if x.get("code") == code), None) if bizone.CODE_RE.match(code) else None
+        m = next((x for x in bizone.load_members(assign=False)[0] if x.get("code") == code), None) if rec else None
+        if not m:
+            return "404 Not Found", {"ok": False, "error": "회원코드를 찾을 수 없습니다."}
+        today = datetime.date.today()
+        path = os.path.join(bizone.FOLDER, code, "%s_%s_mail.xlsx" % (today.strftime("%Y%m%d"), code))
+        if not os.path.isfile(bizone._fs(path)):
+            return "404 Not Found", {"ok": False, "error": "오늘 이 회원의 메일용 엑셀이 없습니다. 저녁 8시 예약 수집 뒤나 '⚙ 자동화'를 돌린 뒤에 해 보세요."}
+        try:
+            subject = daily_mail.send_one(rec, m, today, path, to=to)
+        except mail.MailError as e:
+            return "400 Bad Request", {"ok": False, "error": str(e)}
+        return "200 OK", {"ok": True, "to": to, "subject": subject}
     if a == "sms/save":
         with locked():
             err = sms.set_config(r.body if isinstance(r.body, dict) else {})

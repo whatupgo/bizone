@@ -510,7 +510,7 @@ class TestAutomate(Base):
         self.assertIn("차세대 정보화 시스템 구축", prow[2])
         self.assertIn("spec?id=1", prels)
         self.assertEqual(sorted(os.listdir(os.path.join(self.dir, "000001"))),
-                         ["20261201_000001.xlsx", "20261201_000001_pre.xlsx", "backup"])
+                         ["20261201_000001.xlsx", "20261201_000001_mail.xlsx", "20261201_000001_pre.xlsx", "backup"])
         self.assertEqual(sorted(os.listdir(os.path.join(self.dir, "_all"))), ["20261201_all.xlsx", "20261201_pre_all.xlsx"])
         self.assertTrue(os.path.isfile(os.path.join(TMP, "prespec", "20261201.json")))
         self.assertEqual(r["moved"], 2)
@@ -560,7 +560,7 @@ class TestAutomate(Base):
         self.assertIn("가나(주)", rows[2])
         # 폴더마다 오늘 파일만, 전날 파일 3종은 backup
         self.assertEqual(sorted(os.listdir(os.path.join(self.dir, "000001"))),
-                         ["20261201_000001.xlsx", "20261201_000001_award.xlsx", "20261201_000001_pre.xlsx", "backup"])
+                         ["20261201_000001.xlsx", "20261201_000001_award.xlsx", "20261201_000001_mail.xlsx", "20261201_000001_pre.xlsx", "backup"])
         self.assertEqual(sorted(os.listdir(os.path.join(self.dir, "000001", "backup"))),
                          ["20261130_000001.xlsx", "20261130_000001_award.xlsx", "20261130_000001_pre.xlsx"])
         self.assertEqual(sorted(os.listdir(os.path.join(self.dir, "_all"))),
@@ -666,6 +666,66 @@ class TestAutomate(Base):
         self.members([])
         with mock.patch("builtins.print"):
             self.assertEqual(nara_app.bizone.main([]), 1)  # 회원 없음 → 실패 코드
+
+    def test_member_mail_book_and_send(self):
+        """회원 메일: 입찰공고·사전규격·낙찰을 한 엑셀(요약 시트 포함)로 → HTML 본문 + 첨부, 0건·이메일 없음은 안 보냄, 하루 1번"""
+        import datetime as dt
+        import re
+        import zipfile
+        import daily_mail as dm
+        b = nara_app.bizone
+        self.use_pre()
+        self.members([{"name": "bizone", "person": "홍길동", "email": "hong@example.com", "include": "정보화, 유지보수 -청소"},
+                      {"name": "메일없음", "include": "유지보수"},
+                      {"name": "안맞음", "email": "x@example.com", "include": "우주선"}])
+        with mock.patch.object(nara_app, "_orig_call_api", self.fake_by_op(self.bids())):
+            nara_app._CTX.user = "t"
+            r = b.run(now=dt.datetime(2026, 12, 3, 20, 0), scheduled=True, apis=core.load_apis())
+        self.assertTrue(r["ok"], r)
+        path = os.path.join(self.dir, "000001", "20261203_000001_mail.xlsx")
+        self.assertEqual(r["results"][0]["mail"], {"file": "20261203_000001_mail.xlsx"})
+        with zipfile.ZipFile(path) as z:
+            wb = z.read("xl/workbook.xml").decode("utf-8")
+            s1, s2, s3 = (z.read("xl/worksheets/sheet%d.xml" % i).decode("utf-8") for i in (1, 2, 3))
+            rel2 = z.read("xl/worksheets/_rels/sheet2.xml.rels").decode("utf-8")
+            z.read("xl/styles.xml")
+        self.assertEqual(re.findall(r'<sheet name="([^"]+)"', wb), ["요약", "입찰공고", "사전규격"])   # 낙찰 API 미등록 → 시트 없음
+        self.assertIn("Bizone 맞춤 조달정보", s1)
+        self.assertIn("bizone (000001)", s1)
+        self.assertIn("&lt;정보화&gt; 전략계획(ISP) 수립", s2)
+        self.assertIn("D-4", s2)                                         # 12-07 마감 → 3일 넘음
+        self.assertIn("https://www.g2b.go.kr/x?a=1&amp;b=2", rel2)
+        self.assertIn("차세대 정보화 시스템 구축", s3)
+
+        sent = []
+
+        def fake_send(to, subject, text, html=None, attachments=None):
+            sent.append({"to": to, "subject": subject, "text": text, "html": html, "att": attachments})
+        with mock.patch.object(nara_app.mail, "configured", lambda: True), mock.patch.object(nara_app.mail, "send", fake_send):
+            out = dm.send_daily(r, today=dt.date(2026, 12, 3))
+            again = dm.send_daily(r, today=dt.date(2026, 12, 3))
+        self.assertEqual((out["sent"], out["noEmail"], out["noItems"], out["errors"]), (1, 1, 1, []))
+        self.assertEqual((again["sent"], again["skipped"]), (0, 1))     # 같은 날 두 번 안 보냄
+        (m,) = sent
+        self.assertEqual(m["to"], "hong@example.com")
+        self.assertIn("12월 3일(목) 맞춤 조달정보 — 입찰공고 2건 · 사전규격 1건", m["subject"])
+        self.assertIn("bizone 홍길동님", m["html"])
+        self.assertIn("&lt;정보화&gt; 전략계획(ISP) 수립", m["html"])
+        self.assertIn("조달청·나라장터와 무관", m["html"])
+        (name, data, ctype), = m["att"]
+        self.assertEqual(name, "Bizone_맞춤조달정보_20261203.xlsx")
+        self.assertTrue(data.startswith(b"PK") and "spreadsheetml" in ctype)
+        # 실제 MIME: 텍스트+HTML 대체 본문 + 한글 이름 첨부
+        msg = nara_app.mail.build_message("t", "<b>h</b>", [(name, data, ctype)]).as_string()
+        self.assertIn("multipart/alternative", msg)
+        self.assertIn("filename*=utf-8''Bizone_", msg)
+        # 해지된 회원은 보내지 않음
+        rows = b.member_rows(self.dir)
+        rows[0]["cancelled"] = "Y"
+        b.write_members(os.path.join(self.dir, "members.xlsx"), rows)
+        os.remove(os.path.join(TMP, "mail_daily.json"))
+        with mock.patch.object(nara_app.mail, "configured", lambda: True), mock.patch.object(nara_app.mail, "send", fake_send):
+            self.assertEqual(dm.send_daily(r, today=dt.date(2026, 12, 3))["sent"], 0)
 
     def admin_usage(self):
         with open(nara_app.USAGE, encoding="utf-8") as f:

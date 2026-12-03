@@ -242,10 +242,17 @@ dialog::backdrop{background:rgba(20,15,61,.5)}
           <input id="eTo" placeholder="받아 볼 메일 주소" spellcheck="false">
           <button class="btn" type="submit" id="eTestBtn">시험 메일 보내기</button>
         </form>
+        <form id="eDailyForm" class="kform" autocomplete="off">
+          <label>회원 메일 미리 받아 보기 <span class="hint">(그 회원의 오늘 메일·첨부 엑셀을 위 받는 주소로 — 회원에겐 안 감)</span></label>
+          <input id="eDailyCode" placeholder="회원코드 6자리 (예: 000001)" inputmode="numeric" maxlength="6">
+          <button class="btn" type="submit" id="eDailyBtn">회원 메일 미리 받기</button>
+        </form>
       </div>
       <div class="kcard guide">
         <h3>무엇에 쓰나요</h3>
-        <p>안드로이드 앱 로그인 때 회원이 등록한 이메일로 <b>6자리 인증번호</b>를 보냅니다. 설정이 없으면 앱에 로그인할 수 없습니다.</p>
+        <p>① <b>매일 회원 메일</b>: 평일 저녁 8시 예약 수집이 끝나면, 오늘 맞춤 공고가 있는 회원의 등록 이메일로
+          요약 본문과 <b>엑셀 1개</b>(요약·입찰공고·사전규격·낙찰결과 시트)를 보냅니다. 맞춤 공고가 0건이거나 해지·중지·이용기간이 끝난 회원은 보내지 않고, 같은 날 두 번 보내지 않습니다.</p>
+        <p>② 안드로이드 앱 로그인 때 회원이 등록한 이메일로 <b>6자리 인증번호</b>를 보냅니다. 설정이 없으면 앱에 로그인할 수 없습니다.</p>
         <h3>Gmail 로 보내기</h3>
         <ol>
           <li>보낼 구글 계정에서 <b>2단계 인증</b>을 켭니다 (구글 계정 → 보안)</li>
@@ -637,6 +644,14 @@ $("#eTestForm").onsubmit = async e => {
     const r = await post("api/admin/mail/test", {to: $("#eTo").value.trim()});
     if (!r.ok) alert(r.error); else toast(`${r.to} 로 시험 메일을 보냈어요`);
   } finally { $("#eTestBtn").textContent = "시험 메일 보내기"; loadMail(); }
+};
+$("#eDailyForm").onsubmit = async e => {
+  e.preventDefault();
+  $("#eDailyBtn").disabled = true; $("#eDailyBtn").textContent = "보내는 중…";
+  try {
+    const r = await post("api/admin/mail/daily-test", {code: $("#eDailyCode").value.trim(), to: $("#eTo").value.trim()});
+    if (!r.ok) alert(r.error); else toast(`${r.to} 로 보냈어요 — ${r.subject}`);
+  } finally { $("#eDailyBtn").disabled = false; $("#eDailyBtn").textContent = "회원 메일 미리 받기"; loadMail(); }
 };
 
 /* ---------- 문자 발송 ---------- */

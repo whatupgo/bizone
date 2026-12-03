@@ -988,7 +988,9 @@ def run(folder=None, now=None, scheduled=False, apis=None):
         cond += " / " + "·".join(m["kinds"])
         cdir = os.path.join(folder, code)
         mine = [s for s in sets if s[0] != "pre" or m["pre"]]
-        keep = {"%s_%s%s.xlsx" % (day, code, s[5]) for s in mine}
+        mail_name = "%s_%s_mail.xlsx" % (day, code)
+        keep = {"%s_%s%s.xlsx" % (day, code, s[5]) for s in mine} | {mail_name}
+        got = {}
         try:
             os.makedirs(_fs(cdir), exist_ok=True)
             out["moved"] += move_old(cdir, keep)   # 새로 저장하기 전에 지난 파일을 backup 으로 → 오늘 파일만 남음
@@ -1006,6 +1008,11 @@ def run(folder=None, now=None, scheduled=False, apis=None):
                     "name": label, "cols": _xcols(cols), "rows": _rows(rows, cols), "link_text": link,
                     "title": "[%s] %s %s · %s %s · %s · %d건" % (code, m["name"], label, basis, period, cond, len(rows))}])
                 r[kind_key] = {"file": fname, "count": len(rows), "perKeyword": per}
+                got[kind_key] = rows
+            # 회원 메일 첨부용: 입찰공고·사전규격·낙찰결과를 한 파일에 꾸며서 (요약 시트 포함)
+            import daily_mail
+            daily_mail.write_member_book(os.path.join(cdir, mail_name), m, got, now.date(), period, cond)
+            r["mail"] = {"file": mail_name}
         except OSError as e:
             r["error"] = "파일 저장 실패 (NAS 폴더 쓰기 권한 확인): %s" % e.strerror
     if scheduled:
@@ -1104,6 +1111,18 @@ def main(argv=None):
             rep = {"error": "낙찰정보서비스(%s)가 API 목록에 없음" % report.AWARD_PK}
     except Exception as e:
         rep = {"error": "%s: %s" % (type(e).__name__, _mask(str(e)))}
+    sent = None
+    if res.get("ok") and not args.no_state:
+        try:  # 회원 메일: 오늘 맞춤 공고가 있는 회원에게 본문 + 합친 엑셀 첨부 (실패해도 자동화 결과에는 영향 없음)
+            import daily_mail
+            sent = daily_mail.send_daily(res)
+            sent["errors"] = sent["errors"][:3]
+            if sent["errors"]:
+                import telegram
+                telegram.notify("[Bizone] 회원 메일 발송 오류 ⚠️\n보냄 %d건 · 오류 %d건\n%s\n관리자 페이지 '✉️ 메일 발송' 설정을 확인하세요."
+                                % (sent["sent"], len(sent["errors"]), "\n".join(sent["errors"])))
+        except Exception as e:
+            sent = {"error": "%s: %s" % (type(e).__name__, _mask(str(e)))}
     push = None
     if res.get("ok") and not args.no_state:
         try:  # 안드로이드 앱 푸시: 오늘 수집분 중 맞춤 공고가 있는 회원 기기로 (실패해도 자동화 결과에는 영향 없음)
@@ -1116,7 +1135,7 @@ def main(argv=None):
             "ok": res.get("ok"), "error": res.get("error", ""), "period": res.get("period"), "kinds": res.get("kinds"),
             "preKinds": res.get("preKinds"), "awardKinds": res.get("awardKinds"), "moved": res.get("moved"), "warnings": res.get("warnings"),
             "results": [{"code": r.get("code"), "bid": (r.get("bid") or {}).get("count"), "pre": (r.get("pre") or {}).get("count"),
-                         "award": (r.get("award") or {}).get("count"), "error": r.get("error")} for r in res.get("results", [])], "report": rep, "push": push}
+                         "award": (r.get("award") or {}).get("count"), "error": r.get("error")} for r in res.get("results", [])], "report": rep, "mail": sent, "push": push}
     try:
         with open(os.path.join(data, "automate.log"), "a", encoding="utf-8") as f:
             f.write(json.dumps(line, ensure_ascii=False) + "\n")

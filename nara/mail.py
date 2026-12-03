@@ -16,7 +16,10 @@ import smtplib
 import socket
 import ssl
 import time
+from email import encoders
 from email.header import Header
+from email.mime.base import MIMEBase
+from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from email.utils import formataddr, formatdate, make_msgid
 
@@ -105,14 +108,36 @@ def _hide(msg, d):
     return msg[:200]
 
 
-def send(to, subject, text):
-    """메일 한 통 (본문은 일반 텍스트). 실패 시 MailError — 비밀번호는 가림"""
+def build_message(text, html=None, attachments=None):
+    """본문(텍스트, 선택 HTML) + 첨부 [(파일이름, 바이트, MIME 형식)] → MIME 메시지 (머리글은 send 가 채움)"""
+    body = MIMEText(text, "plain", "utf-8")
+    if html:
+        alt = MIMEMultipart("alternative")
+        alt.attach(body)
+        alt.attach(MIMEText(html, "html", "utf-8"))
+        body = alt
+    if not attachments:
+        return body
+    msg = MIMEMultipart("mixed")
+    msg.attach(body)
+    for name, data, ctype in attachments:
+        main, _, sub = (ctype or "application/octet-stream").partition("/")
+        part = MIMEBase(main, sub)
+        part.set_payload(data)
+        encoders.encode_base64(part)
+        part.add_header("Content-Disposition", "attachment", filename=("utf-8", "", name))   # 한글 파일 이름(RFC 2231)
+        msg.attach(part)
+    return msg
+
+
+def send(to, subject, text, html=None, attachments=None):
+    """메일 한 통 (텍스트 본문, 선택: HTML 본문·첨부). 실패 시 MailError — 비밀번호는 가림"""
     d = load()
     if not configured():
         raise MailError("메일 발송이 아직 설정되지 않았습니다.")
     if not EMAIL_RE.match(str(to or "")):
         raise MailError("받는 사람 메일 주소가 올바르지 않습니다.")
-    msg = MIMEText(text, "plain", "utf-8")
+    msg = build_message(text, html, attachments)
     msg["Subject"] = str(Header(subject, "utf-8"))
     msg["From"] = formataddr((str(Header(d.get("from_name") or "Bizone", "utf-8")), d["from_addr"]))
     msg["To"] = to

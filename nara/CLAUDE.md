@@ -176,7 +176,17 @@ python dev\seed.py --reset   # dev/data 초기화
 - SMTP(smtplib)만. 설정은 관리자 페이지 **✉️ 메일 발송** 탭 → `data/mail.json`(600) {host, port, security ssl|starttls|none, user, password, from_addr, from_name}
 - 비밀번호는 `status()`·오류 문구에 안 나감. 저장 때 비밀번호를 비우면 같은 아이디일 때 기존 값 유지
 - API `api/admin/mail`(GET), `mail/save`, `mail/test {to}`(비우면 보내는 사람 주소로)
-- 지금 용도: 안드로이드 앱 로그인 인증번호
+- 용도: 안드로이드 앱 로그인 인증번호 + **매일 회원 메일**(아래). `send(to, subject, text, html=None, attachments=[(이름, 바이트, MIME)])`, 한글 첨부 이름은 RFC 2231
+
+## 매일 회원 메일 (`daily_mail.py`, 2026-12-03)
+- `bizone.run()` 이 회원 폴더에 **합친 엑셀** `YYYYMMDD_<코드>_mail.xlsx` 도 만듦 (`write_member_book`, 꾸민 양식 `write_pretty`:
+  시트 요약(조건·건수 타일·일치 단어별 건수) · 입찰공고(D-day, 마감 3일 이내 빨강, 공고명=나라장터 링크) · 사전규격(품명=규격서 링크) · 낙찰결과,
+  틀 고정·필터·줄무늬·탭 색·가로 인쇄 한 장 너비). 기존 3개 파일은 그대로(관리자용), 지난 날짜 _mail 도 backup 으로
+- OOXML 워크시트 요소 순서 주의(hyperlinks 는 pageMargins 앞) — 어기면 엑셀이 못 엶. 2026-12-03 엑셀 COM 으로 열어 PDF 내보내기까지 확인
+- 예약 실행 `bizone.main` → `daily_mail.send_daily(res)`: 사용 중(`member_block` 빈 값) + 이메일 있음 + 오늘 맞춤 공고 1건 이상 회원에게
+  HTML 본문(건수 타일·마감 빠른 입찰 7건·새 사전규격 5건·이용기간 7일 안 끝나면 연장 안내) + 첨부 `Bizone_맞춤조달정보_YYYYMMDD.xlsx`.
+  본문 목록은 `member_items`(data/ 원본 + 회원 조건). 하루 1번(`data/mail_daily.json`), 오류 3번이면 중단 + 텔레그램 알림. 로그 automate.log 의 `mail`
+- 관리자 **✉️ 메일 발송** 탭 '회원 메일 미리 받기' → `POST api/admin/mail/daily-test {code, to}` (오늘 _mail 파일이 있어야 함, 회원에겐 안 감)
 
 ## 이용기간·연장신청 (2026-12-02)
 - members.xlsx **이용종료일**(`until`, 요금제 뒤) = 월간·연간의 마지막 이용일. `bizone.stop_date(m)`: 무료 → 입력일자+1개월, 유료 → 이용종료일+1일
