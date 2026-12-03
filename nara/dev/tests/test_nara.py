@@ -1543,6 +1543,9 @@ class TestWeekly(Base):
         import datetime as dt
         import weekly
         self.raw()
+        r = weekly.scheduled(dt.date(2026, 11, 30))                         # 원본 없는 주 → 글 안 만듦
+        self.assertTrue(r["skipped"])
+        self.assertEqual(weekly.list_weeks(), [])
         mon = dt.date(2026, 12, 7)
         self.assertEqual(weekly.weekly_due(mon), "20261130")
         r = weekly.scheduled(mon)

@@ -483,8 +483,11 @@ def scheduled(today=None):
     wk = weekly_due(today)
     if not wk:
         return None
-    res = generate(wk, today)
+    bids, pres = load_week(datetime.datetime.strptime(wk, "%Y%m%d").date())
     bizone._jwrite(_state_path(), {"week": wk, "at": datetime.datetime.now().strftime("%Y-%m-%d %H:%M")})
+    if not bids and not pres:  # 원본이 없는 주(수집 시작 전 등)는 빈 글을 만들지 않음
+        return {"ok": True, "week": wk, "empty": True, "skipped": True}
+    res = generate(wk, today)
     try:
         import telegram
         n = sum(1 for p in load_week_posts(wk).get("posts") or [] if p["counts"]["bids"])
