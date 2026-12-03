@@ -18,6 +18,7 @@ import bizone
 
 BRAND, INK, MUTED, LINE, SOFT, ZEBRA, HOT = "4B3BFF", "140F3D", "6B6890", "E6E4F2", "F1EFFF", "FAF9FF", "FF5A5F"
 HOME = "https://bizone.dscloud.biz/"
+LOGO = HOME + "mail-logo.png"   # 홈페이지에 올린 로고(360x88, 원본 bizone-home/mail-logo-src.html) — 누르면 홈페이지
 STATE_FILE = "mail_daily.json"
 URGENT_DAYS = 3
 WEEK = "월화수목금토일"
@@ -416,6 +417,10 @@ def build_mail(rec, m, got, today, stop=None):
         '<table role="presentation" width="100%%" cellspacing="0" cellpadding="0" style="background:#FAF9FF"><tr><td align="center" style="padding:24px 12px">'
         '<table role="presentation" width="100%%" cellspacing="0" cellpadding="0" style="max-width:640px;background:#FFFFFF;border-radius:16px;'
         'border:1px solid #E6E4F2;overflow:hidden">'
+        '<tr><td style="padding:18px 28px 16px;background:#FFFFFF">'
+        '<a href="%s" target="_blank" style="text-decoration:none;color:#140F3D;font-size:22px;font-weight:800">'
+        '<img src="%s" width="180" height="44" alt="Bizone" style="display:block;border:0;outline:none;width:180px;height:44px"></a>'
+        '</td></tr>'
         '<tr><td style="background:#4B3BFF;background:linear-gradient(135deg,#4B3BFF,#7B6CFF);padding:24px 28px;color:#FFFFFF">'
         '<div style="font-size:13px;opacity:.85">Bizone 조달정보 알림</div>'
         '<div style="font-size:22px;font-weight:800;margin-top:4px">%s 맞춤 조달정보</div></td></tr>'
@@ -432,7 +437,7 @@ def build_mail(rec, m, got, today, stop=None):
         '이 메일은 Bizone 서비스 신청 회원에게 매일 저녁 발송됩니다.<br>'
         'Bizone 조달정보 알림은 조달청·나라장터와 무관한 민간 서비스이며, 공고 내용은 반드시 나라장터 원문으로 확인하세요.'
         '</td></tr></table></td></tr></table></body></html>'
-        % (_e(subject), _e(when), _e(hello), tiles, renew, sec, _e(cond), HOME))
+        % (_e(subject), HOME, LOGO, _e(when), _e(hello), tiles, renew, sec, _e(cond), HOME))
     lines = ["%s, %s 맞춤 조달정보입니다." % (hello, when), "", " · ".join(parts), ""]
     for it in bids[:7]:
         lines.append("[%s] %s — %s" % (dday(it.get("bidClseDt"), today)[0] or "-", str(it.get("bidNtceNm", "")).strip(),

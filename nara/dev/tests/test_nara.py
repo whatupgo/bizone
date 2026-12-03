@@ -719,6 +719,7 @@ class TestAutomate(Base):
         self.assertIn("bizone 홍길동님", m["html"])
         self.assertIn("&lt;정보화&gt; 전략계획(ISP) 수립", m["html"])
         self.assertIn("조달청·나라장터와 무관", m["html"])
+        self.assertRegex(m["html"], r'<a href="https://bizone\.dscloud\.biz/"[^>]*><img src="https://bizone\.dscloud\.biz/mail-logo\.png"')
         (name, data, ctype), = m["att"]
         self.assertEqual(name, "Bizone_맞춤조달정보_20261203.xlsx")
         self.assertTrue(data.startswith(b"PK") and "spreadsheetml" in ctype)
