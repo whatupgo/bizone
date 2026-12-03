@@ -86,7 +86,7 @@ def set_config(body):
         return "보내는 사람 메일 주소를 확인하세요."
     d = {"host": host, "port": port, "security": sec, "user": user, "from_addr": from_addr, "from_name": from_name,
          "password": pw if pw else (old.get("password", "") if user == old.get("user") else "")}
-    for k in ("last_sent", "last_error"):
+    for k in ("last_sent", "last_error", "daily_on"):
         if old.get(k):
             d[k] = old[k]
     save(d)
@@ -98,7 +98,7 @@ def status():
     return {"configured": configured(), "host": d.get("host", ""), "port": d.get("port", ""),
             "security": d.get("security", "ssl"), "user": d.get("user", ""), "hasPassword": bool(d.get("password")),
             "fromAddr": d.get("from_addr", ""), "fromName": d.get("from_name", ""),
-            "lastSent": d.get("last_sent", ""), "lastError": d.get("last_error", "")}
+            "lastSent": d.get("last_sent", ""), "lastError": d.get("last_error", ""), "dailyOn": bool(d.get("daily_on"))}
 
 
 def _hide(msg, d):
@@ -174,6 +174,13 @@ def send(to, subject, text, html=None, attachments=None):
     d.pop("last_error", None)
     save(d)
     return True
+
+
+def set_daily(on):
+    """매일 회원 메일 켜기/끄기 (기본 꺼짐 — 관리자가 미리 받아 보고 켬)"""
+    d = load()
+    d["daily_on"] = bool(on)
+    save(d)
 
 
 def mask_email(e):

@@ -186,6 +186,7 @@ python dev\seed.py --reset   # dev/data 초기화
 - 예약 실행 `bizone.main` → `daily_mail.send_daily(res)`: 사용 중(`member_block` 빈 값) + 이메일 있음 + 오늘 맞춤 공고 1건 이상 회원에게
   HTML 본문(건수 타일·마감 빠른 입찰 7건·새 사전규격 5건·이용기간 7일 안 끝나면 연장 안내) + 첨부 `Bizone_맞춤조달정보_YYYYMMDD.xlsx`.
   본문 목록은 `member_items`(data/ 원본 + 회원 조건). 하루 1번(`data/mail_daily.json`), 오류 3번이면 중단 + 텔레그램 알림. 로그 automate.log 의 `mail`
+- **스위치 기본 꺼짐**: `data/mail.json` 의 `daily_on`(관리자 탭 '매일 회원 메일 켜기/끄기', `POST api/admin/mail/daily {on}`) 이 true 일 때만 회원에게 발송
 - 관리자 **✉️ 메일 발송** 탭 '회원 메일 미리 받기' → `POST api/admin/mail/daily-test {code, to}` (오늘 _mail 파일이 있어야 함, 회원에겐 안 감)
 
 ## 이용기간·연장신청 (2026-12-02)

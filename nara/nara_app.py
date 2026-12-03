@@ -645,6 +645,12 @@ def admin_api(r, a, me):
         except mail.MailError as e:
             return "400 Bad Request", {"ok": False, "error": str(e)}
         return "200 OK", {"ok": True, "to": to}
+    if a == "mail/daily":                          # 매일 회원 메일 켜기/끄기
+        if not mail.configured():
+            return "400 Bad Request", {"ok": False, "error": "먼저 SMTP 설정을 저장하세요."}
+        with locked():
+            mail.set_daily(r.body.get("on") is True if isinstance(r.body, dict) else False)
+        return "200 OK", dict(mail.status(), ok=True)
     if a == "mail/daily-test":                     # 회원의 오늘 메일(본문+합친 엑셀)을 관리자 주소로 미리 받기
         import daily_mail
         code, to = r.s("code"), r.s("to") or mail.load().get("from_addr", "")

@@ -702,6 +702,13 @@ class TestAutomate(Base):
         def fake_send(to, subject, text, html=None, attachments=None):
             sent.append({"to": to, "subject": subject, "text": text, "html": html, "att": attachments})
         with mock.patch.object(nara_app.mail, "configured", lambda: True), mock.patch.object(nara_app.mail, "send", fake_send):
+            off = dm.send_daily(r, today=dt.date(2026, 12, 3))             # 기본 꺼짐 → 아무에게도 안 감
+        self.assertEqual((off["sent"], sent), (0, []))
+        self.assertIn("꺼짐", off["error"])
+        on = mock.patch.object(nara_app.mail, "load", lambda: {"daily_on": True})
+        on.start()
+        self.addCleanup(on.stop)
+        with mock.patch.object(nara_app.mail, "configured", lambda: True), mock.patch.object(nara_app.mail, "send", fake_send):
             out = dm.send_daily(r, today=dt.date(2026, 12, 3))
             again = dm.send_daily(r, today=dt.date(2026, 12, 3))
         self.assertEqual((out["sent"], out["noEmail"], out["noItems"], out["errors"]), (1, 1, 1, []))

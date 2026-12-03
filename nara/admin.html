@@ -247,6 +247,11 @@ dialog::backdrop{background:rgba(20,15,61,.5)}
           <input id="eDailyCode" placeholder="회원코드 6자리 (예: 000001)" inputmode="numeric" maxlength="6">
           <button class="btn" type="submit" id="eDailyBtn">회원 메일 미리 받기</button>
         </form>
+        <div class="kform">
+          <label>매일 회원 메일 <span class="hint">(켜면 평일 저녁 8시 수집 뒤 회원들에게 실제로 발송)</span></label>
+          <div id="eDailyState" class="hint">불러오는 중…</div>
+          <button class="btn" type="button" id="eDailyToggle" disabled>켜기</button>
+        </div>
       </div>
       <div class="kcard guide">
         <h3>무엇에 쓰나요</h3>
@@ -627,6 +632,11 @@ async function loadMail(){
   }
   $("#ePwNow").textContent = s.hasPassword ? "(저장됨)" : "(아직 없음)";
   $("#eTestBtn").disabled = !s.configured;
+  $("#eDailyState").innerHTML = s.dailyOn ? '<b style="color:var(--mint)">● 켜짐</b> — 오늘 맞춤 공고가 있는 회원에게 저녁 수집 뒤 발송'
+    : '<b style="color:var(--muted)">○ 꺼짐</b> — 회원에게 보내지 않음 (미리 받아 보고 켜세요)';
+  $("#eDailyToggle").textContent = s.dailyOn ? "끄기" : "켜기";
+  $("#eDailyToggle").disabled = !s.configured;
+  $("#eDailyToggle").dataset.on = s.dailyOn ? "1" : "";
   $("#mailBadge").hidden = !(s.lastError || !s.configured);
 }
 $("#eForm").onsubmit = async e => {
@@ -644,6 +654,13 @@ $("#eTestForm").onsubmit = async e => {
     const r = await post("api/admin/mail/test", {to: $("#eTo").value.trim()});
     if (!r.ok) alert(r.error); else toast(`${r.to} 로 시험 메일을 보냈어요`);
   } finally { $("#eTestBtn").textContent = "시험 메일 보내기"; loadMail(); }
+};
+$("#eDailyToggle").onclick = async () => {
+  const on = !$("#eDailyToggle").dataset.on;
+  if (on && !confirm("매일 회원 메일을 켤까요?\n오늘 저녁 수집부터 맞춤 공고가 있는 회원들에게 실제로 메일이 나갑니다.")) return;
+  const r = await post("api/admin/mail/daily", {on});
+  if (!r.ok) alert(r.error); else toast(on ? "회원 메일을 켰어요" : "회원 메일을 껐어요");
+  loadMail();
 };
 $("#eDailyForm").onsubmit = async e => {
   e.preventDefault();

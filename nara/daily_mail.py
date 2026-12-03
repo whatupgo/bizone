@@ -498,6 +498,9 @@ def send_daily(res, folder=None, today=None):
     if not mail.configured():
         out["error"] = "메일 발송 미설정"
         return out
+    if not mail.load().get("daily_on"):
+        out["error"] = "회원 메일 꺼짐 (관리자 페이지 ✉️ 메일 발송에서 켜기)"
+        return out
     state_path = os.path.join(bizone.data_dir(), STATE_FILE)
     state = bizone._jread(state_path, {})
     state = {k: v for k, v in state.items() if v >= (today - datetime.timedelta(days=7)).strftime("%Y%m%d")}
