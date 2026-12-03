@@ -357,6 +357,38 @@ def notices(rec, days=DEFAULT_DAYS, today=None):
     return out, ""
 
 
+TOP_N, TOP_DAYS = 10, 3
+
+
+def public_top(n=TOP_N, days=TOP_DAYS, now=None):
+    """홈페이지 '실시간 예시' — 최근 수집분 중 마감이 안 지난 입찰공고·사전규격을 금액 큰 순으로 n건.
+    공개 공고 정보만(회원 정보 없음). 로그인 없이 GET api/public/top"""
+    now_s = (now or datetime.datetime.now()).strftime("%Y-%m-%d %H:%M")
+    items, seen, updated = [], set(), ""
+    for day in _days(days, (now or datetime.datetime.now()).date()):
+        idx = _day_index(day)
+        if not idx:
+            continue
+        updated = max(updated, idx.get("received", ""))
+        for kind, key, title_k, agency_k, dl_k, id_f in (
+                ("bid", "bids", "bidNtceNm", "ntceInsttNm", "bidClseDt",
+                 lambda it: "b:%s-%s" % (it.get("bidNtceNo", ""), it.get("bidNtceOrd", "000"))),
+                ("pre", "pres", "prdctClsfcNoNm", "orderInsttNm", "opninRgstClseDt",
+                 lambda it: "p:%s" % it.get("bfSpecRgstNo", ""))):
+            for it in idx.get(key, []):
+                nid = id_f(it)
+                amount = bizone.item_amount(it) or 0
+                deadline = _t(it.get(dl_k))
+                title = " ".join(str(it.get(title_k, "")).split())
+                if nid in seen or amount <= 0 or not title or not re.match(r"\d{4}-\d\d-\d\d \d\d:\d\d$", deadline) or deadline <= now_s:
+                    continue
+                seen.add(nid)
+                items.append({"kind": kind, "cat": it.get("_구분", ""), "title": title[:120],
+                              "agency": str(it.get(agency_k, "")).strip()[:60], "amount": int(amount), "deadline": deadline})
+    items.sort(key=lambda x: (-x["amount"], x["deadline"]))
+    return {"ok": True, "items": items[:n], "updated": updated}
+
+
 def _num(v):
     try:
         f = float(str(v).replace(",", "").replace("%", ""))

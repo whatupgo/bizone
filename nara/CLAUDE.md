@@ -189,6 +189,12 @@ python dev\seed.py --reset   # dev/data 초기화
 - **스위치 기본 꺼짐**: `data/mail.json` 의 `daily_on`(관리자 탭 '매일 회원 메일 켜기/끄기', `POST api/admin/mail/daily {on}`) 이 true 일 때만 회원에게 발송
 - 관리자 **✉️ 메일 발송** 탭 '회원 메일 미리 받기' → `POST api/admin/mail/daily-test {code, to}` (오늘 _mail 파일이 있어야 함, 회원에겐 안 감)
 
+## 홈페이지 '실시간 예시' TOP10 (2026-12-03)
+- `GET api/public/top` (로그인 없이, GET 만, `SIGNUP_ORIGINS` 출처에만 CORS 헤더) → `app_api.public_top()`:
+  최근 3일(`TOP_DAYS`) 수집분(app_index 사본)에서 마감 안 지난 입찰공고·사전규격을 금액 큰 순 10건
+  {kind, cat, title, agency, amount, deadline} — 공개 공고 칸만, 회원 정보 없음. 오류여도 200 + 빈 목록
+- 홈페이지 티커가 받아 '금액 TOP 10' + 순위·금액·D-day(3일 이내 빨강). 3건 미만·실패면 예시 문구 유지(예시도 D-day 표시)
+
 ## 무료 요금제 제한 (2026-12-03)
 - `bizone.plan_limit(m)`: 무료(`is_free`)면 포함 키워드 앞 `FREE_KEYWORDS`(3)개만·사전규격 끔·낙찰(개찰)결과 없음(`results=False`),
   `limited` = {keywords: 빠진 단어, pre: 사전규격 신청했었음}. 유료는 `results=True`. 멱등(이미 적용된 m 은 그대로). **엑셀 원래 조건은 안 바꿈**

@@ -933,6 +933,18 @@ def _route(r, sr):
         status, obj = add_signup(r) if a == "signup" else add_cancel(r) if a == "cancel" else add_renew(r)
         return reply(sr, obj, status, cors)
 
+    # ---------- Bizone 홈페이지 '실시간 예시' — 금액 큰 공고 TOP10 (공개 공고 정보만, 로그인 없이 GET)
+    if a == "public/top":
+        cors = [("Vary", "Origin")]
+        if r.env.get("HTTP_ORIGIN", "") in SIGNUP_ORIGINS:
+            cors += [("Access-Control-Allow-Origin", r.env["HTTP_ORIGIN"]), ("Access-Control-Allow-Methods", "GET")]
+        if r.method != "GET":
+            return reply(sr, {"ok": False, "error": "잘못된 요청입니다."}, "405 Method Not Allowed", cors)
+        try:
+            return reply(sr, app_api.public_top(), "200 OK", cors)
+        except Exception:                          # 데이터 문제로 홈페이지가 깨지지 않게 — 빈 목록이면 예시 문구 유지
+            return reply(sr, {"ok": False, "items": []}, "200 OK", cors)
+
     if r.method == "POST" and r.env.get("HTTP_X_REQUESTED_WITH") != "nara":
         return fail(sr, "잘못된 요청입니다.", "403 Forbidden")
 

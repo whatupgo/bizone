@@ -265,6 +265,36 @@ class TestAppNotices(AppBase):
         ids = [x["id"] for x in self.api("GET", "notices", tok)["json"]["items"]]
         self.assertEqual(ids, ["b:R1-000", "b:R5-000"])
 
+    def test_public_top(self):
+        """홈페이지 '실시간 예시' — 로그인 없이, 마감 안 지난 공고를 금액 큰 순 10건, 허용 출처만 CORS"""
+        now = datetime.datetime.now()
+        fut = lambda d: (now + datetime.timedelta(days=d)).strftime("%Y-%m-%d %H:%M:%S")
+        today = now.date()
+        d0, d1, old = (today.strftime("%Y%m%d"), (today - datetime.timedelta(days=1)).strftime("%Y%m%d"),
+                       (today - datetime.timedelta(days=5)).strftime("%Y%m%d"))
+        bids = [self.bid("T%02d" % i, "공고 %d" % i, amt=str((i + 1) * 10000000), close=fut(i + 1)) for i in range(12)]
+        bids.append(self.bid("PAST", "마감 지난 큰 공고", amt="9000000000", close=fut(-1)))
+        bids.append(self.bid("ZERO", "금액 없는 공고", amt="", close=fut(3)))
+        self.raw(d0, bids=bids, pres=[{"_구분": "물품", "bfSpecRgstNo": "PBIG", "prdctClsfcNoNm": "사전규격 큰 것", "orderInsttNm": "다라청",
+                                        "asignBdgtAmt": "5000000000", "opninRgstClseDt": fut(2)}])
+        self.raw(d1, bids=[self.bid("T11", "공고 11", amt="120000000", close=fut(12))], end=d1 + "2001")   # 같은 공고 중복 없음
+        self.raw(old, bids=[self.bid("OLD", "오래된 큰 공고", amt="8000000000", close=fut(30))])          # 최근 3일 밖
+        r = Client().get("/nara/api/public/top", headers={"Origin": "https://bizone.dscloud.biz"})
+        self.assertEqual(r["status"], 200, r["json"])
+        items = r["json"]["items"]
+        self.assertEqual(len(items), 10)
+        self.assertEqual(items[0], {"kind": "pre", "cat": "물품", "title": "사전규격 큰 것", "agency": "다라청",
+                                    "amount": 5000000000, "deadline": fut(2)[:16]})
+        self.assertEqual([x["title"] for x in items[1:4]], ["공고 11", "공고 10", "공고 9"])
+        self.assertNotIn("마감 지난 큰 공고", json.dumps(items, ensure_ascii=False))
+        self.assertNotIn("오래된", json.dumps(items, ensure_ascii=False))
+        self.assertNotIn("big", json.dumps(items))
+        self.assertIn(("Access-Control-Allow-Origin", "https://bizone.dscloud.biz"), r["headers"])
+        r = Client().get("/nara/api/public/top", headers={"Origin": "https://evil.example"})
+        self.assertEqual(r["status"], 200)
+        self.assertNotIn("Access-Control-Allow-Origin", dict(r["headers"]))
+        self.assertEqual(Client().post("/nara/api/public/top", {})["status"], 405)
+
     def test_results(self):
         """개찰결과(낙찰정보)도 회원 조건으로 골라 줌 — 금액 조건은 낙찰금액, 푸시 건수에는 안 셈"""
         tok = self.login()
