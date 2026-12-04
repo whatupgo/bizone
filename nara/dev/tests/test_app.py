@@ -345,6 +345,38 @@ class TestAppNotices(AppBase):
         self.assertEqual(len(self.api("GET", "notices", tok)["json"]["items"]), 4)
         self.assertEqual(self.api("GET", "me", tok)["json"]["member"]["limits"]["free"], False)
 
+    def test_update_conditions(self):
+        tok = self.login()
+        before = dict(self.rows()[0])
+        r = self.api("POST", "conditions", tok, {"include": "AI, 데이터,, AI ", "exclude": "청소",
+                                                 "kinds": ["물품", "용역"], "pre": False})
+        self.assertEqual(r["status"], 200, r["json"])
+        m = r["json"]["member"]
+        self.assertEqual((m["include"], m["exclude"], m["pre"]), (["AI", "데이터"], ["청소"], False))
+        row = self.rows()[0]
+        self.assertEqual((row["include"], row["exclude"], row["kinds"], row["pre"]), ("AI, 데이터", "청소", "용역, 물품", "N"))
+        for k in ("name", "person", "phone", "email", "code", "joined"):     # 다른 칸은 그대로
+            self.assertEqual(row.get(k), before.get(k), k)
+        self.assertEqual(len(self.rows()), 1)
+        r = self.api("POST", "conditions", tok, {"include": "*", "kinds": ["공사"], "pre": True})   # 전부 받기
+        self.assertEqual((r["status"], r["json"]["member"]["all"]), (200, True))
+        me = self.api("GET", "me", tok)["json"]["member"]
+        self.assertEqual((me["all"], me["kinds"]), (True, ["공사"]))
+
+    def test_update_conditions_validation_and_auth(self):
+        tok = self.login()
+        bad = [({"include": " , ", "kinds": ["용역"]}, "키워드"), ({"include": "AI", "kinds": []}, "공고 구분"),
+               ({"include": "AI", "kinds": ["해킹"]}, "공고 구분")]
+        for body, word in bad:
+            r = self.api("POST", "conditions", tok, body)
+            self.assertEqual(r["status"], 400)
+            self.assertIn(word, r["json"]["error"])
+        self.assertEqual(self.rows()[0]["include"], "정보화, 유지보수")
+        self.assertEqual(self.api("POST", "conditions", "x" * 30, {"include": "AI", "kinds": ["용역"]})["status"], 401)
+        for _ in range(nara_app.app_api.COND_RATE[0]):      # 잘못된 요청(400)은 횟수에 안 셈
+            self.assertEqual(self.api("POST", "conditions", tok, {"include": "AI", "kinds": ["용역"]})["status"], 200)
+        self.assertEqual(self.api("POST", "conditions", tok, {"include": "AI", "kinds": ["용역"]})["status"], 429)
+
     def test_condition_error(self):
         tok = self.login()
         rows = self.rows()

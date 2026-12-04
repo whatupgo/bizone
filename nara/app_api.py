@@ -403,6 +403,43 @@ def _int(v):
     return int(f) if f else None
 
 
+# ======================================================================= 관심 조건 변경 (앱 설정)
+COND_RATE = (10, 3600)                          # 회원당 1시간 10회
+
+
+def update_conditions(na, r, rec):
+    """앱에서 관심 조건(포함·제외 단어, 공고 구분, 사전규격) 바꾸기 → members.xlsx 그 회원 줄만 고침.
+    홈페이지 신청과 같은 검사(na._word_list·SIGNUP_KINDS). 포함 '*' = 전부 받기. 이름·연락처·이메일은 못 바꿈"""
+    b = r.body if isinstance(r.body, dict) else {}
+    include, exclude = na._word_list(b.get("include")), na._word_list(b.get("exclude"))
+    raw = b.get("kinds")
+    picked = [str(k).strip() for k in (raw if isinstance(raw, list) else re.split(r"[,，]", str(raw or "")))][:10]
+    picked = [k for k in picked if k]
+    if not include:
+        return "400 Bad Request", {"ok": False, "error": "관심 키워드를 하나 이상 입력해 주세요."}
+    if not picked or any(k not in na.SIGNUP_KINDS for k in picked):
+        return "400 Bad Request", {"ok": False, "error": "공고 구분(용역·물품·공사)을 하나 이상 골라 주세요."}
+    kinds = ", ".join(k for k in na.SIGNUP_KINDS if k in picked)
+    pre = "Y" if b.get("pre") is True else "N"
+    bizno = _digits(rec.get("bizno"))
+    with na.locked():
+        if not _rate_ok(na, [("cond:" + bizno, COND_RATE)]):
+            return na.TOO_MANY
+        cur = find_member(bizno)
+        if not cur:
+            return "404 Not Found", {"ok": False, "error": "가입 정보를 찾을 수 없어요.", "login": True}
+        bizone.add_member({"bizno": cur.get("bizno", ""), "include": include, "exclude": exclude,
+                           "kinds": kinds, "pre": pre})
+        new = find_member(bizno)
+    try:
+        na.alert("[Bizone] 앱에서 조건 변경 ✏️\n%s · %s\n구분: %s · 사전규격 %s\n포함: %s%s\n회원번호 %s"
+                 % (new.get("name", ""), new.get("person", ""), kinds, pre, include,
+                    ("\n제외: " + exclude) if exclude else "", new.get("code", "")))
+    except Exception:
+        pass
+    return "200 OK", {"ok": True, "member": member_info(new)}
+
+
 # ======================================================================= 라우터
 def route(na, r, a):
     """(HTTP 상태, 응답 dict). a = 'app/' 뒤 경로"""
@@ -434,6 +471,8 @@ def route(na, r, a):
                 devs[th]["push"] = bool(r.body.get("enabled", True)) if isinstance(r.body, dict) else True
                 na.jwrite(_p("app_devices.json"), devs)
         return "200 OK", {"ok": True}
+    if a == "conditions" and r.method == "POST":
+        return update_conditions(na, r, rec)
     if a == "logout" and r.method == "POST":
         with na.locked():
             devs = na.jread(_p("app_devices.json"), {})
