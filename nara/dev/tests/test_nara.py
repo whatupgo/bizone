@@ -11,6 +11,7 @@ import html
 import io
 import json
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -1514,8 +1515,22 @@ class TestWeekly(Base):
             page = f.read()
         self.assertIn('<link rel="canonical" href="https://bizone.dscloud.biz/weekly/20261130-clean.html">', page)
         self.assertNotIn("<b>환경미화", page)
+        # 검색엔진용: 대표 이미지·기사 구조화 데이터(JSON 으로 읽힘)
+        self.assertIn('<meta property="og:image" content="https://bizone.dscloud.biz/og-image.png">', page)
+        self.assertIn('<meta property="og:type" content="article">', page)
+        ld = json.loads(re.search(r'<script type="application/ld\+json">(.*?)</script>', page).group(1))
+        self.assertEqual(ld["@type"], "NewsArticle")
+        self.assertEqual(ld["datePublished"], "2026-12-07")
+        self.assertEqual(ld["mainEntityOfPage"], "https://bizone.dscloud.biz/weekly/20261130-clean.html")
         with open(os.path.join(site, "index.html"), encoding="utf-8") as f:
             self.assertIn('href="20261130-clean.html"', f.read())
+        with open(os.path.join(site, "sitemap.xml"), encoding="utf-8") as f:
+            sm = f.read()
+        self.assertIn("<loc>https://bizone.dscloud.biz/weekly/</loc>", sm)
+        self.assertIn("<loc>https://bizone.dscloud.biz/weekly/20261130-clean.html</loc>", sm)
+        self.assertNotIn("20261130-clean.html.", sm)
+        import xml.etree.ElementTree as ET
+        self.assertGreater(len(ET.fromstring(sm)), 1)                # 올바른 XML
         with self.assertRaises(ValueError):
             weekly.generate("20990105")
 

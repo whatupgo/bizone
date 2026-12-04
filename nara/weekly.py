@@ -359,12 +359,29 @@ _LOGO = ('<svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="6
          '<path d="M22 14h14c7 0 11 4 11 9 0 4-2 6-5 7 4 1 7 4 7 9 0 7-5 11-13 11H22z" fill="#fff"/><circle cx="46" cy="18" r="6" fill="#00E0A4"/></svg>')
 
 
-def _page(title, desc, canonical, body, cls="news"):
+def _ld(obj):
+    """JSON-LD 스크립트 태그 (</script> 끼어들기 방지)"""
+    return '<script type="application/ld+json">%s</script>\n' % json.dumps(obj, ensure_ascii=False).replace("</", "<\\/")
+
+
+_PUBLISHER = {"@type": "Organization", "name": "Bizone", "url": SITE_URL + "/",
+              "logo": {"@type": "ImageObject", "url": SITE_URL + "/icon-512.png"}}
+
+
+def _page(title, desc, canonical, body, cls="news", og_type="website", ld=""):
     return ('<!DOCTYPE html>\n<html lang="ko">\n<head>\n<meta charset="UTF-8">\n'
             '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
             '<title>%(t)s</title>\n<meta name="description" content="%(d)s">\n<link rel="canonical" href="%(c)s">\n'
-            '<meta property="og:type" content="article">\n<meta property="og:title" content="%(t)s">\n'
+            '<meta name="robots" content="index,follow,max-image-preview:large">\n'
+            '<meta property="og:type" content="%(ot)s">\n<meta property="og:site_name" content="Bizone">\n'
+            '<meta property="og:locale" content="ko_KR">\n<meta property="og:title" content="%(t)s">\n'
             '<meta property="og:description" content="%(d)s">\n<meta property="og:url" content="%(c)s">\n'
+            '<meta property="og:image" content="%(site)s/og-image.png">\n'
+            '<meta property="og:image:width" content="1200">\n<meta property="og:image:height" content="630">\n'
+            '<meta name="twitter:card" content="summary_large_image">\n<meta name="twitter:title" content="%(t)s">\n'
+            '<meta name="twitter:description" content="%(d)s">\n<meta name="twitter:image" content="%(site)s/og-image.png">\n'
+            '<link rel="icon" href="/favicon.ico" sizes="any">\n<link rel="icon" href="/favicon.svg" type="image/svg+xml">\n'
+            '<link rel="apple-touch-icon" href="/apple-touch-icon.png">\n%(ld)s'
             '<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">\n'
             '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@600;800;900&display=swap">\n'
             '<style>%(css)s</style>\n</head>\n<body class="%(cls)s">\n'
@@ -373,7 +390,8 @@ def _page(title, desc, canonical, body, cls="news"):
             '<main><div class="w">\n%(body)s\n</div></main>\n'
             '<footer><div class="w">© Bizone · 조달청·나라장터와 무관한 민간 서비스입니다. 공고 정보 출처: 조달청 나라장터 공개 데이터(공공데이터포털).'
             ' · <a href="/privacy.html">개인정보처리방침</a></div></footer>\n</body>\n</html>\n') % {
-        "t": _E(title), "d": _E(desc), "c": _E(canonical), "css": _CSS, "logo": _LOGO, "body": body, "cls": cls}
+        "t": _E(title), "d": _E(desc), "c": _E(canonical), "css": _CSS, "logo": _LOGO, "body": body, "cls": cls,
+        "ot": og_type, "site": SITE_URL, "ld": ld}
 
 
 def page_html(post):
@@ -384,7 +402,17 @@ def page_html(post):
     body += '\n<article class="paper">\n%s\n</article>' % blog_html(post, web=True)
     desc = "%s %s 나라장터 %s 분야 입찰공고 %d건·사전규격 %d건 정리. 금액 큰 공고 TOP %d와 마감일." % (
         post["year"], post["label"], post["sector"], c["bids"], c["pre"], len(post["bids"]))
-    return _page(post["title"] + " | Bizone", desc, post["url"], body)
+    mon = datetime.datetime.strptime(post["week"], "%Y%m%d").date()
+    pub = (mon + datetime.timedelta(days=7)).isoformat()   # 그 주가 끝난 다음 월요일 발행
+    h, _ = headline(post)
+    ld = _ld({"@context": "https://schema.org", "@type": "NewsArticle", "headline": post["title"][:110],
+              "alternativeHeadline": h, "description": desc, "datePublished": pub, "dateModified": pub,
+              "inLanguage": "ko-KR", "articleSection": post["sector"], "url": post["url"],
+              "mainEntityOfPage": post["url"], "image": [SITE_URL + "/og-image.png"],
+              "author": {"@type": "Organization", "name": "Bizone 데이터룸", "url": SITE_URL + "/"},
+              "publisher": _PUBLISHER,
+              "isPartOf": {"@type": "Periodical", "name": "조달 위클리", "url": SITE_URL + "/weekly/"}})
+    return _page(post["title"] + " | Bizone", desc, post["url"], body, og_type="article", ld=ld)
 
 
 def index_html(weeks):
@@ -413,7 +441,24 @@ def index_html(weeks):
     b.append("</div>")
     return _page("조달 위클리 — 주간 업종별 나라장터 입찰공고 정리 | Bizone",
                  "정보화·청소·경비·시설관리·교육·연구·홍보·행사·설계 등 업종별로 매주 나라장터 입찰공고와 사전규격을 정리합니다.",
-                 SITE_URL + "/weekly/", "\n".join(b))
+                 SITE_URL + "/weekly/", "\n".join(b),
+                 ld=_ld({"@context": "https://schema.org", "@type": "CollectionPage", "name": "조달 위클리",
+                         "url": SITE_URL + "/weekly/", "inLanguage": "ko-KR", "publisher": _PUBLISHER}))
+
+
+def sitemap_xml(weeks):
+    """/weekly/sitemap.xml — 목록 + 글 페이지 (홈페이지 /sitemap.xml 색인이 가리킴)"""
+    def url(loc, mod):
+        return "  <url><loc>%s</loc>%s</url>" % (_E(loc), "<lastmod>%s</lastmod>" % mod if mod else "")
+    rows, newest = [], ""
+    for w in weeks:
+        mod = (w.get("made") or "")[:10]
+        newest = max(newest, mod)
+        for p in w.get("posts") or []:
+            rows.append(url("%s/weekly/%s-%s.html" % (SITE_URL, w["week"], p["slug"]), mod))
+    rows.insert(0, url(SITE_URL + "/weekly/", newest))
+    return ('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+            + "\n".join(rows) + "\n</urlset>\n")
 
 
 # ----------------------------------------------------------------------- 저장·목록
@@ -460,6 +505,7 @@ def write_site(weeks=None):
                 _write(os.path.join(SITE_DIR, name), page_html(p))
                 n += 1
         _write(os.path.join(SITE_DIR, "index.html"), index_html(weeks))
+        _write(os.path.join(SITE_DIR, "sitemap.xml"), sitemap_xml(weeks))
         for name in os.listdir(SITE_DIR):  # 보관 기간 지난 주 페이지 정리
             if re.match(r"^\d{8}-[a-z]+\.html$", name) and name not in keep:
                 os.remove(os.path.join(SITE_DIR, name))
