@@ -265,6 +265,26 @@ class TestAppNotices(AppBase):
         ids = [x["id"] for x in self.api("GET", "notices", tok)["json"]["items"]]
         self.assertEqual(ids, ["b:R1-000", "b:R5-000"])
 
+    def test_received_per_notice(self):
+        """매시간 수집이 그날 원본을 통째로 다시 써도, 공고마다 처음 들어온 수집 시각을 유지 (마지막 수집 시각으로 바뀌지 않음)"""
+        import app_api
+        day = "20261201"
+        a = self.bid("A1", "공고 A")
+        b = dict(self.bid("B1", "공고 B"), bidNtceDt="2026-12-01 13:20:00")
+        # 사본이 처음 만들어질 때(이전 기록 없음) = 게시 시각으로 짐작 (이번 수집 시각보다 늦으면 수집 시각)
+        self.raw(day, bids=[a], end=day + "1100")
+        idx = app_api._day_index(day)
+        self.assertEqual(idx["received"], "2026-12-01 11:00")
+        self.assertEqual(idx["bids"][0]["_got"], "2026-12-01 10:58")
+        # 다음 수집: A 는 그대로, 새로 생긴 B 는 이번 수집 시각
+        self.raw(day, bids=[a, b], end=day + "1400")
+        idx = app_api._day_index(day)
+        got = {x["bidNtceNo"]: x["_got"] for x in idx["bids"]}
+        self.assertEqual(got, {"A1": "2026-12-01 10:58", "B1": "2026-12-01 14:00"})
+        self.raw(day, bids=[a, b, dict(self.bid("C1", "공고 C"), bidNtceDt="2026-12-01 14:30:00")], end=day + "1500")
+        got = {x["bidNtceNo"]: x["_got"] for x in app_api._day_index(day)["bids"]}
+        self.assertEqual(got, {"A1": "2026-12-01 10:58", "B1": "2026-12-01 14:00", "C1": "2026-12-01 15:00"})
+
     def test_public_top(self):
         """홈페이지 '실시간 예시' — 로그인 없이, 마감 안 지난 공고를 금액 큰 순 10건, 허용 출처만 CORS"""
         now = datetime.datetime.now()

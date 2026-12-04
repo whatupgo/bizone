@@ -267,6 +267,7 @@ def _day_index(day):
     if ends:                                         # 받은 시각 = 수집 기간 끝 (예약 실행 시각)
         e = max(ends)
         out["received"] = "%s-%s-%s %s:%s" % (e[:4], e[4:6], e[6:8], e[8:10], e[10:12])
+    _stamp_got(out, cached)
     os.makedirs(idx_dir, exist_ok=True)
     bizone._jwrite(path, out)
     for old in sorted(n for n in os.listdir(idx_dir) if n.endswith(".json"))[:-(MAX_DAYS + 2)]:
@@ -275,6 +276,30 @@ def _day_index(day):
         except OSError:
             pass
     return out
+
+
+_GOT_KEYS = {"bids": (("bidNtceNo", "bidNtceOrd"), "bidNtceDt"), "pres": (("bfSpecRgstNo",), "rcptDt"),
+             "awards": (("bidNtceNo", "bidNtceOrd", "bidClsfcNo", "rbidNo"), "")}
+
+
+def _stamp_got(out, cached):
+    """공고마다 처음 들어온 시각 `_got` — 매시간 수집이 그날 원본을 통째로 다시 써서 received(마지막 수집 시각)만으론
+    앱에 전부 같은 시각으로 보였음(2026-12-04). 이전 사본의 `_got` 을 이어받고, 새로 생긴 공고는 이번 수집 시각.
+    이전 사본에 `_got` 이 없으면(처음 만들 때·배포 직후) 공고 게시 시각으로 짐작 (그날 안·이번 수집 시각보다 늦지 않게)"""
+    rec = out["received"]
+    for key, (fields, posted_k) in _GOT_KEYS.items():
+        old_items = (cached or {}).get(key) or []
+        prev = {tuple(str(x.get(f, "")) for f in fields): x["_got"] for x in old_items if x.get("_got")}
+        stamped = bool(prev) or any(x.get("_got") for k in _GOT_KEYS for x in (cached or {}).get(k) or [])
+        for it in out[key]:
+            got = prev.get(tuple(str(it.get(f, "")) for f in fields))
+            if not got:
+                got = rec
+                ps = _t(it.get(posted_k)) if posted_k else ""
+                if not stamped and rec and re.match(r"\d{4}-\d\d-\d\d \d\d:\d\d$", ps) and ps[:10] == rec[:10] and ps < rec:
+                    got = ps
+            if got:
+                it["_got"] = got
 
 
 def _t(s):
@@ -318,7 +343,7 @@ def notices(rec, days=DEFAULT_DAYS, today=None):
                         "no": "%s-%s" % (it.get("bidNtceNo", ""), it.get("bidNtceOrd", "")) if it.get("bidNtceOrd") else it.get("bidNtceNo", ""),
                         "amount": bizone.item_amount(it) or None, "method": it.get("cntrctCnclsMthdNm", ""),
                         "deadline": _t(it.get("bidClseDt")), "opening": _t(it.get("opengDt")), "posted": _t(it.get("bidNtceDt")),
-                        "keywords": [h for h in hits if h != "*"], "received": idx["received"],
+                        "keywords": [h for h in hits if h != "*"], "received": it.get("_got") or idx["received"],
                         "url": it.get("bidNtceDtlUrl") if str(it.get("bidNtceDtlUrl", "")).startswith("https://") else G2B})
         if m["pre"]:
             for it in idx["pres"]:
@@ -334,7 +359,7 @@ def notices(rec, days=DEFAULT_DAYS, today=None):
                             "agency": it.get("orderInsttNm", ""), "demand": it.get("rlDminsttNm", ""),
                             "no": it.get("bfSpecRgstNo", ""), "amount": bizone.item_amount(it) or None, "method": "",
                             "deadline": _t(it.get("opninRgstClseDt")), "opening": "", "posted": _t(it.get("rcptDt")),
-                            "keywords": [h for h in hits if h != "*"], "received": idx["received"],
+                            "keywords": [h for h in hits if h != "*"], "received": it.get("_got") or idx["received"],
                             "url": url if url.startswith("https://") else G2B})
         got.sort(key=lambda x: (x["deadline"] or "9999", x["id"]))
         res = []
@@ -352,7 +377,7 @@ def notices(rec, days=DEFAULT_DAYS, today=None):
                         "amount": bizone.item_amount(it) or None, "rate": _num(it.get("sucsfbidRate")),
                         "winner": str(it.get("bidwinnrNm", "")).strip(), "bidders": _int(it.get("prtcptCnum")),
                         "method": "", "deadline": "", "opening": _t(it.get("rlOpengDt")), "posted": _t(it.get("rlOpengDt")),
-                        "keywords": [h for h in hits if h != "*"], "received": idx["received"], "url": G2B})
+                        "keywords": [h for h in hits if h != "*"], "received": it.get("_got") or idx["received"], "url": G2B})
         res.sort(key=lambda x: (x["opening"], x["id"]), reverse=True)   # 최근 개찰 먼저
         out += got + res
     return out, ""
@@ -566,6 +591,7 @@ def push_new(na, today=None):
     today = today or datetime.date.today()
     day = today.strftime("%Y%m%d")
     res = {"day": day, "devices": 0, "sent": 0, "new": 0, "gone": 0, "errors": [], "skipped": 0}
+    _day_index(day)                     # 매 수집 뒤 사본을 갱신해야 공고별 처음 들어온 시각(_got)이 그 수집 시각으로 남음
     if not fcm.configured():
         res["error"] = "앱 푸시 미설정"
         return res

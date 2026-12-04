@@ -245,6 +245,10 @@ python dev\seed.py --reset   # dev/data 초기화
 - 자동 발송은 없음(관리자가 눌러서 보냄). 전환 권유 문자는 광고성일 수 있어 (광고)·수신거부 표기 안내를 화면에 둠
 
 ## 안드로이드 앱 API (`app_api.py`, 2026-12-02) — 앱 코드는 `D:\projects\bizone-app`
+- **공고별 받은 시각 `_got`**(2026-12-04): 매시간 수집이 그날 원본을 통째로 다시 써서 앱 카드 시각이 모두 마지막 수집 시각으로 바뀌던 문제 →
+  `_day_index` 가 다시 만들 때 이전 사본의 `_got` 을 이어받고 새 공고만 이번 수집 시각(`_stamp_got`). 이전 사본에 `_got` 이 없으면 게시 시각으로 짐작.
+  `push_new` 첫 줄에서 `_day_index(today)` 를 불러 매 수집마다 사본 갱신(FCM 미설정이어도). 항목의 `received` = `_got`
+
 - `/nara/api/app/*`, `_route` 에서 POST CSRF 확인 바로 뒤에 분기(로그인 쿠키 안 씀). 앱은 POST 에 `X-Requested-With: nara` 를 붙임
 - 로그인: `POST app/code {bizno, phone}` → members.xlsx 에서 사업자번호+연락처 일치·해지 아님·사용 Y·이메일 있음 확인
   → 6자리 인증번호(sha256, 5분, 5번 틀리면 폐기)를 **등록 이메일로** 발송 → `POST app/verify {bizno, phone, code, device}` → 기기 토큰
