@@ -23,6 +23,9 @@ from contextlib import contextmanager
 from urllib.parse import parse_qsl, quote
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+import datadir  # noqa: E402,F401  웹 밖 데이터 폴더(bizone-data) 우선 — DATA 계산보다 먼저
 DATA = os.environ.get("NARA_DATA") or os.path.join(HERE, "data")  # 로컬 개발: dev/serve.py 가 dev/data 로 지정
 os.environ["NARA_DATA"] = DATA                # core.py 가 같은 폴더를 쓰도록 (import 전에 지정)
 if HERE not in sys.path:

@@ -34,6 +34,7 @@ import zipfile
 import xml.etree.ElementTree as ET
 from xml.sax.saxutils import escape
 
+import datadir  # noqa: F401  웹 밖 데이터 폴더(bizone-data) 우선 — 다른 import·FOLDER 계산보다 먼저
 import core
 
 FOLDER = os.environ.get("NARA_PRESETS") or os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "bizone")
