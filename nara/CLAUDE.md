@@ -276,6 +276,8 @@ python dev\seed.py --reset   # dev/data 초기화
 - 홈페이지 정적 페이지: `weekly.SITE_DIR`(= web/home/weekly, `NARA_SITE` 로 변경 — 테스트·로컬 서버는 임시/dev 폴더) 에 `index.html` + `<주>-<업종>.html`
   (canonical·OG, 홈페이지와 같은 색, 공고명은 나라장터 링크 nofollow). uWSGI(root)가 쓰면 `report._own` 으로 데이터 폴더 주인에게 넘김.
   홈페이지 메뉴·푸터에 `/weekly/` 링크
+- 검색엔진(2026-12-04): 페이지마다 og:image(홈페이지 `/og-image.png`)·twitter·아이콘, 글은 NewsArticle·목록은 CollectionPage JSON-LD.
+  `write_site` 가 `SITE_DIR/sitemap.xml` 도 씀 → 홈페이지 `/sitemap.xml`(색인)이 `/sitemap-pages.xml`(고정)과 `/weekly/sitemap.xml` 을 가리킴
 - 예약 실행 `bizone.main` → `weekly.scheduled()`: 지난주 글을 아직 안 만들었으면(`data/weekly_state.json`) 만들고 텔레그램 알림 — 주마다 한 번. 로그 automate.log 의 `weekly`
 - 관리자 **📝 주간 글** 탭: `GET api/admin/weekly`(주 목록·`next` 다음에 올릴 글), `GET weekly/post?w=&s=`(블로그용 인라인 스타일 HTML·텍스트),
   `POST weekly/make {week}`, `POST weekly/posted {week, slug, posted, url}`. 본문 복사는 ClipboardItem(text/html) → 네이버 블로그에 표·링크 그대로 붙음
