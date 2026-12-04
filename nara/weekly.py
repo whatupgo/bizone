@@ -130,10 +130,21 @@ def _date(s):
         return None
 
 
-def _short_dt(s):
-    m = re.match(r"\d{4}-?(\d{2})-?(\d{2})[ T]?(\d{2})?:?(\d{2})?", str(s or ""))
+LONG_DAYS = 90       # 그 주 월요일보다 마감이 이만큼 넘게 멀면(조달청 단가계약 등) '상시접수(~연.월.일)' — 연도 없는 '10/1' 오해 방지
+
+
+def _short_dt(s, week=None):
+    m = re.match(r"(\d{4})-?(\d{2})-?(\d{2})[ T]?(\d{2})?:?(\d{2})?", str(s or ""))
     if not m:
         return "-"
+    y, mo, d = int(m.group(1)), int(m.group(2)), int(m.group(3))
+    try:
+        far = week and (datetime.date(y, mo, d) - datetime.datetime.strptime(str(week), "%Y%m%d").date()).days > LONG_DAYS
+    except ValueError:
+        far = False
+    if far:
+        return "상시접수(~%d.%02d.%02d)" % (y, mo, d)
+    m = re.match(r"\d{4}-?(\d{2})-?(\d{2})[ T]?(\d{2})?:?(\d{2})?", str(s or ""))
     out = "%d/%d" % (int(m.group(1)), int(m.group(2)))
     return out + (" %s:%s" % (m.group(3), m.group(4)) if m.group(3) else "")
 
@@ -269,7 +280,7 @@ def blog_html(post, web=False):
                 t = "<b>%s</b>" % t
             rank = '<span style="font-family:%s;font-size:20px;font-weight:800;color:%s">%d</span>' % (_N_SERIF, _N_RED if i <= 3 else "#999", i)
             out.append('<tr><td %s>%s</td><td %s>%s<br><span style="font-size:12.5px;color:#666">%s</span></td><td %s>%s</td><td %s>%s</td></tr>'
-                       % (tdn, rank, td, t, _E(x["agency"]), tdn, _E(krw(x["amount"])), tdn, _E(_short_dt(x["deadline"]))))
+                       % (tdn, rank, td, t, _E(x["agency"]), tdn, _E(krw(x["amount"])), tdn, _E(_short_dt(x["deadline"], post["week"]))))
         out.append("</table>")
     else:
         out.append(p("이번 주에는 새 입찰공고가 없었습니다."))
@@ -280,7 +291,7 @@ def blog_html(post, web=False):
         for x in post["pre"]:
             out.append('<p style="font-family:%s;font-size:15px;line-height:1.6;color:%s;margin:0;padding:9px 0;border-bottom:1px dotted #bbb">'
                        '■ <b>%s</b><br><span style="font-size:13px;color:#666">%s · %s · 의견마감 %s</span></p>'
-                       % (_N_SANS, _N_INK, _E(x["title"]), _E(x["agency"]), _E(krw(x["amount"])), _E(_short_dt(x["deadline"]))))
+                       % (_N_SANS, _N_INK, _E(x["title"]), _E(x["agency"]), _E(krw(x["amount"])), _E(_short_dt(x["deadline"], post["week"]))))
     # 기관 동향
     if post["agencies"]:
         out.append(sec("발주 기관 동향"))
@@ -307,12 +318,12 @@ def blog_text(post):
     if post["bids"]:
         out.append("[금액 큰 입찰공고 TOP %d]" % len(post["bids"]))
         for i, x in enumerate(post["bids"], 1):
-            out.append("%d. %s — %s · %s · 마감 %s" % (i, x["title"], x["agency"], krw(x["amount"]), _short_dt(x["deadline"])))
+            out.append("%d. %s — %s · %s · 마감 %s" % (i, x["title"], x["agency"], krw(x["amount"]), _short_dt(x["deadline"], post["week"])))
         out.append("")
     if post["pre"]:
         out.append("[사전규격 TOP %d]" % len(post["pre"]))
         for x in post["pre"]:
-            out.append("- %s — %s · %s · 의견마감 %s" % (x["title"], x["agency"], krw(x["amount"]), _short_dt(x["deadline"])))
+            out.append("- %s — %s · %s · 의견마감 %s" % (x["title"], x["agency"], krw(x["amount"]), _short_dt(x["deadline"], post["week"])))
         out.append("")
     out += ["[입찰 팁] " + post["tip"], "", "우리 회사 업종 공고만 매일 받아보세요 → " + SITE_URL + "/",
             "※ 출처: 조달청 나라장터 공개 데이터. Bizone은 조달청·나라장터와 무관한 민간 서비스입니다."]

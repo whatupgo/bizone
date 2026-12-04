@@ -275,6 +275,8 @@ class TestAppNotices(AppBase):
         bids = [self.bid("T%02d" % i, "공고 %d" % i, amt=str((i + 1) * 10000000), close=fut(i + 1)) for i in range(12)]
         bids.append(self.bid("PAST", "마감 지난 큰 공고", amt="9000000000", close=fut(-1)))
         bids.append(self.bid("ZERO", "금액 없는 공고", amt="", close=fut(3)))
+        bids.append(self.bid("LONG", "단가계약 수년짜리 공고", amt="99000000000", close=fut(3000)))   # 30일 넘게 남음 → 뺌
+        bids.append(self.bid("D29", "29일 남은 공고", amt="45000000", close=fut(29)))              # 30일 안 → 남김
         self.raw(d0, bids=bids, pres=[{"_구분": "물품", "bfSpecRgstNo": "PBIG", "prdctClsfcNoNm": "사전규격 큰 것", "orderInsttNm": "다라청",
                                         "asignBdgtAmt": "5000000000", "opninRgstClseDt": fut(2)}])
         self.raw(d1, bids=[self.bid("T11", "공고 11", amt="120000000", close=fut(12))], end=d1 + "2001")   # 같은 공고 중복 없음
@@ -287,6 +289,8 @@ class TestAppNotices(AppBase):
                                     "amount": 5000000000, "deadline": fut(2)[:16]})
         self.assertEqual([x["title"] for x in items[1:4]], ["공고 11", "공고 10", "공고 9"])
         self.assertNotIn("마감 지난 큰 공고", json.dumps(items, ensure_ascii=False))
+        self.assertNotIn("단가계약", json.dumps(items, ensure_ascii=False))
+        self.assertIn("29일 남은 공고", [x["title"] for x in items])
         self.assertNotIn("오래된", json.dumps(items, ensure_ascii=False))
         self.assertNotIn("big", json.dumps(items))
         self.assertIn(("Access-Control-Allow-Origin", "https://bizone.dscloud.biz"), r["headers"])

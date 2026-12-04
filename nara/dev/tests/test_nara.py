@@ -7,6 +7,7 @@
 blog/wsgi.py → nara_app.handle() 를 실제 WSGI 요청처럼 불러서 확인한다.
 매 테스트마다 임시 폴더를 데이터 폴더로 쓰므로 운영·개발 데이터에 영향 없음.
 """
+import datetime
 import html
 import io
 import json
@@ -670,6 +671,23 @@ class TestAutomate(Base):
         self.members([])
         with mock.patch("builtins.print"):
             self.assertEqual(nara_app.bizone.main([]), 1)  # 회원 없음 → 실패 코드
+
+    def test_mail_dday_long(self):
+        """마감이 90일 넘게 남은 공고(조달청 단가계약 등)는 D-3000 대신 '상시접수'"""
+        import daily_mail as dm
+        t = datetime.date(2026, 12, 4)
+        self.assertEqual(dm.dday("2026-12-04 18:00:00", t), ("오늘", 0))
+        self.assertEqual(dm.dday("2027-03-04 18:00:00", t), ("D-90", 90))
+        self.assertEqual(dm.dday("2037-10-01 18:00:00", t)[0], "상시접수")
+        self.assertEqual(dm.dday("2026-12-01 18:00:00", t)[0], "마감")
+
+    def test_weekly_far_deadline(self):
+        """주간 글: 그 주보다 90일 넘게 먼 마감은 연도 없는 '10/1' 대신 '상시접수(~2037.10.01)'"""
+        import weekly
+        self.assertEqual(weekly._short_dt("2026-12-07 10:00:00", "20261130"), "12/7 10:00")
+        self.assertEqual(weekly._short_dt("2037-10-01 18:00:00", "20261130"), "상시접수(~2037.10.01)")
+        self.assertEqual(weekly._short_dt("2037-10-01 18:00:00"), "10/1 18:00")
+        self.assertEqual(weekly._short_dt(""), "-")
 
     def test_member_mail_book_and_send(self):
         """회원 메일: 입찰공고·사전규격·낙찰을 한 엑셀(요약 시트 포함)로 → HTML 본문 + 첨부, 0건·이메일 없음은 안 보냄, 하루 1번"""

@@ -359,12 +359,14 @@ def notices(rec, days=DEFAULT_DAYS, today=None):
 
 
 TOP_N, TOP_DAYS = 10, 3
+TOP_MAX_LEFT = 30                               # 마감이 30일 넘게 남은 공고(조달청 단가계약 등 수년짜리)는 홈페이지 TOP 10 에서 뺌
 
 
 def public_top(n=TOP_N, days=TOP_DAYS, now=None):
-    """홈페이지 '실시간 예시' — 최근 수집분 중 마감이 안 지난 입찰공고·사전규격을 금액 큰 순으로 n건.
+    """홈페이지 '실시간 예시' — 최근 수집분 중 마감이 안 지났고 30일 안에 끝나는 입찰공고·사전규격을 금액 큰 순으로 n건.
     공개 공고 정보만(회원 정보 없음). 로그인 없이 GET api/public/top"""
     now_s = (now or datetime.datetime.now()).strftime("%Y-%m-%d %H:%M")
+    max_s = ((now or datetime.datetime.now()) + datetime.timedelta(days=TOP_MAX_LEFT)).strftime("%Y-%m-%d 23:59")
     items, seen, updated = [], set(), ""
     for day in _days(days, (now or datetime.datetime.now()).date()):
         idx = _day_index(day)
@@ -381,7 +383,7 @@ def public_top(n=TOP_N, days=TOP_DAYS, now=None):
                 amount = bizone.item_amount(it) or 0
                 deadline = _t(it.get(dl_k))
                 title = " ".join(str(it.get(title_k, "")).split())
-                if nid in seen or amount <= 0 or not title or not re.match(r"\d{4}-\d\d-\d\d \d\d:\d\d$", deadline) or deadline <= now_s:
+                if nid in seen or amount <= 0 or not title or not re.match(r"\d{4}-\d\d-\d\d \d\d:\d\d$", deadline) or deadline <= now_s or deadline > max_s:
                     continue
                 seen.add(nid)
                 items.append({"kind": kind, "cat": it.get("_구분", ""), "title": title[:120],

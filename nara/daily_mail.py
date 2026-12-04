@@ -44,6 +44,9 @@ def _short(s):
     return "%s(%s) %s" % (t.strftime("%m-%d"), WEEK[t.weekday()], t.strftime("%H:%M"))
 
 
+LONG_DAYS = 90                              # 마감이 이보다 멀면 '상시접수'로 표시 (앱 Format.kt 와 같은 값)
+
+
 def dday(s, today):
     """(표시 글자, 남은 날 수 또는 None)"""
     t = _dt(s)
@@ -52,6 +55,8 @@ def dday(s, today):
     n = (t.date() - today).days
     if n < 0:
         return "마감", n
+    if n > LONG_DAYS:                       # 조달청 단가계약 등 수년짜리 공고 — D-3000 대신
+        return "상시접수", n
     return ("오늘" if n == 0 else "D-%d" % n), n
 
 
