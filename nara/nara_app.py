@@ -336,7 +336,9 @@ class Req:
 
 
 SEC = [("X-Content-Type-Options", "nosniff"), ("X-Frame-Options", "DENY"), ("Referrer-Policy", "same-origin"),
-       ("Cache-Control", "no-store")]
+       ("Cache-Control", "no-store"),
+       # HSTS: 브라우저가 1년간 이 호스트를 https 로만 접속 (http 응답에선 브라우저가 무시 — 로컬 개발 영향 없음)
+       ("Strict-Transport-Security", "max-age=31536000")]
 
 
 def reply(start_response, obj, status="200 OK", extra=None):

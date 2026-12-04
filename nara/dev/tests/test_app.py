@@ -314,6 +314,9 @@ class TestAppNotices(AppBase):
         self.assertNotIn("오래된", json.dumps(items, ensure_ascii=False))
         self.assertNotIn("big", json.dumps(items))
         self.assertIn(("Access-Control-Allow-Origin", "https://bizone.dscloud.biz"), r["headers"])
+        h = dict(r["headers"])                                                   # 보안 헤더 (HSTS 포함)
+        self.assertEqual((h.get("Strict-Transport-Security"), h.get("X-Content-Type-Options"), h.get("X-Frame-Options")),
+                         ("max-age=31536000", "nosniff", "DENY"))
         r = Client().get("/nara/api/public/top", headers={"Origin": "https://evil.example"})
         self.assertEqual(r["status"], 200)
         self.assertNotIn("Access-Control-Allow-Origin", dict(r["headers"]))
