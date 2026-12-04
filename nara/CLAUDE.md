@@ -65,6 +65,11 @@ python dev\seed.py --reset   # dev/data 초기화
 - **DSM 주소·업로드 방법·NAS 경로 등 운영 세부는 `dev/LOCAL_NOTES.md`** (git 제외 — 이 저장소는 GitHub 공개)
   File Station → web › blog › nara 에 덮어쓰기 업로드 (Claude in Chrome 으로는 FileStation.Upload API)
 - **업로드 금지**: `nara/data/`(운영 계정·키를 덮어씀), `nara/dev/`, `__pycache__/`, `.git/`, `.gitignore`
+- **운영 데이터는 웹 공유 폴더 밖** (2026-12-04): NAS 기본 웹 서버(Default server)는 문서 루트가 web 전체이고 파일 권한(ACL)도
+  무시해서, IP 로 직접 들어오면 web 아래 비밀 파일이 내려받아졌다. 그래서 `datadir.py` 가 web 과 나란히 있는
+  `bizone-data` 공유 폴더(`nara/` = NARA_DATA, `bizone/` = NARA_PRESETS)를 우선 쓴다(없으면 예전 nara/data·bizone).
+  bizone.py·nara_app.py 가 다른 import 보다 먼저 `import datadir`. **web 아래에 비밀 파일을 새로 두지 말 것.**
+  새 호스트·폴더를 만들면 바깥에서 IP + 임의 Host 헤더로도 curl 해 볼 것.
 - `.py` 변경: 업로드하면 uWSGI가 몇 초 뒤 스스로 재시작(blog `/api/health` uptime 으로 확인). html 은 즉시 반영.
   **여러 .py 를 연달아 올리면 첫 파일에서 재시작이 시작돼 뒤 파일(예: wsgi.py)이 옛 내용으로 남을 수 있음**
   (2026-12-01 실제 발생) → 마지막에 바뀐 동작을 직접 확인하고, 안 바뀌었으면 그 .py 를 한 번 더 올리면 됨
@@ -85,7 +90,7 @@ python dev\seed.py --reset   # dev/data 초기화
   → `git push origin <새 deploy 태그>`. `git push --tags`/`--all` 은 쓰지 말 것(의도치 않은 태그·브랜치 공개 방지)
 
 ## bizone 자동화 (그날 입찰공고·사전규격 전체 1회 수집 → 회원별 xlsx)
-- 회원 조건: `web/blog/bizone/members.xlsx` 첫 시트 한 줄 = 한 업체. 열(1행 제목으로 인식):
+- 회원 조건: `bizone/members.xlsx` (운영: bizone-data 공유 폴더, 예전 web/blog/bizone) 첫 시트 한 줄 = 한 업체. 열(1행 제목으로 인식):
   회원코드 | 업체명 | 포함 | 제외 | 구분(용역/물품/공사/전체, 기본 용역) | 금액(5000만~10억) | 사전규격(Y/N) | 사용(Y/N) | 메모
   둘째 시트 '작성방법'. 파일이 없으면 예전 `*.txt` 조건을 옮겨 새로 만듦(한 번만)
 - 회원코드: 비면 6자리 일련번호 발급(엑셀에 적힌 코드·`data/members.json` 최댓값+1, 같은 업체명은 기존 코드 재사용)
