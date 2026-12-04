@@ -203,46 +203,99 @@ def build_post(mon, sector, bids, pres):
 
 # ----------------------------------------------------------------------- 블로그 본문 (네이버 블로그에 붙여넣기 — 인라인 스타일만)
 _E = html.escape
-_TH = 'style="border:1px solid #ddd;background:#f4f3ff;padding:8px;font-size:14px"'
-_TD = 'style="border:1px solid #ddd;padding:8px;font-size:14px"'
+_N_SERIF = "'Noto Serif KR','Nanum Myeongjo','Batang',serif"
+_N_SANS = "'Pretendard','Malgun Gothic',sans-serif"
+_N_INK = "#1a1a1a"
+_N_RED = "#b3261e"
+_N_FIRST_WEEK = datetime.date(2026, 11, 30)   # 창간호
+
+
+def issue_no(week):
+    mon = datetime.datetime.strptime(week, "%Y%m%d").date()
+    return (mon - _N_FIRST_WEEK).days // 7 + 1
+
+
+def headline(post):
+    c = post["counts"]
+    h = "%s 입찰 %d건, 예산 %s" % (post["sector"], c["bids"], krw(c["total"])) if c["total"] else "%s 입찰 %d건" % (post["sector"], c["bids"])
+    sub = ""
+    if post["bids"]:
+        t = post["bids"][0]
+        sub = "최대어는 %s ‘%s’(%s)" % (t["agency"], t["title"][:40] + ("…" if len(t["title"]) > 40 else ""), krw(t["amount"]))
+    return h, sub
 
 
 def blog_html(post):
+    """주간 글 본문 — 신문 지면 모양(제호·헤드라인·숫자 박스·섹션 줄). 인라인 스타일만(네이버 블로그 붙여넣기)"""
     c = post["counts"]
-    h = ['<p style="font-size:16px;line-height:1.8">%s</p>' % _E(post["intro"]),
-         '<p style="font-size:16px;line-height:1.8">✅ 입찰공고 <b>%d건</b> · 사전규격 <b>%d건</b>%s</p>' % (
-             c["bids"], c["pre"], (" · 배정예산 합계 <b>%s</b>" % _E(krw(c["total"]))) if c["total"] else "")]
+    no = issue_no(post["week"])
+    h, sub = headline(post)
+    p = lambda s, extra="": '<p style="font-family:%s;font-size:16px;line-height:1.85;color:%s;margin:0 0 14px;%s">%s</p>' % (_N_SANS, _N_INK, extra, s)
+    sec = lambda t: ('<p style="font-family:%s;font-size:13px;font-weight:700;letter-spacing:2px;color:%s;border-top:2px solid %s;'
+                     'border-bottom:1px solid %s;padding:6px 0;margin:34px 0 14px">%s</p>' % (_N_SANS, _N_INK, _N_INK, _N_INK, t))
+    th = 'style="font-family:%s;font-size:12.5px;font-weight:700;color:#555;text-align:left;white-space:nowrap;padding:8px 6px;border-bottom:1.5px solid %s"' % (_N_SANS, _N_INK)
+    td = 'style="font-family:%s;font-size:14.5px;color:%s;padding:9px 6px;border-bottom:1px solid #ddd;vertical-align:top"' % (_N_SANS, _N_INK)
+    tdn = td[:-1] + ';white-space:nowrap"'
+    out = []
+    # 제호
+    out.append('<p style="text-align:center;font-family:%s;font-size:12px;letter-spacing:3px;color:#666;margin:0">BIZONE PROCUREMENT WEEKLY</p>' % _N_SANS)
+    out.append('<p style="text-align:center;font-family:%s;font-size:34px;font-weight:900;letter-spacing:-1px;color:%s;margin:2px 0 6px">조달 위클리</p>' % (_N_SERIF, _N_INK))
+    out.append('<p style="font-family:%s;font-size:12.5px;color:#444;border-top:3px double %s;border-bottom:1px solid %s;padding:6px 2px;margin:0 0 22px">'
+               '<span>제%d호 · %d년 %s</span><span style="float:right">%s 편 · %s</span></p>'
+               % (_N_SANS, _N_INK, _N_INK, no, post["year"], _E(post["label"]), _E(post["sector"]), _E(post["period"])))
+    # 헤드라인
+    out.append('<p style="font-family:%s;font-size:28px;font-weight:800;line-height:1.35;letter-spacing:-0.5px;color:%s;margin:0 0 8px">%s</p>' % (_N_SERIF, _N_INK, _E(h)))
+    if sub:
+        out.append('<p style="font-family:%s;font-size:17px;font-weight:600;line-height:1.5;color:#444;margin:0 0 18px;padding-left:10px;border-left:3px solid %s">%s</p>' % (_N_SERIF, _N_RED, _E(sub)))
+    out.append(p(_E(post["intro"])))
+    # 숫자 박스
+    out.append('<table style="border-collapse:collapse;width:100%%;margin:20px 0 6px;border-top:1px solid %s;border-bottom:1px solid %s"><tr>' % (_N_INK, _N_INK))
+    for i, (lab, val) in enumerate([("입찰공고", "%d건" % c["bids"]), ("사전규격", "%d건" % c["pre"]), ("배정예산 합계", krw(c["total"]) if c["total"] else "-")]):
+        bl = "border-left:1px solid #ccc;" if i else ""
+        out.append('<td style="%stext-align:center;padding:12px 4px;border-bottom:0"><span style="font-family:%s;font-size:12px;color:#666">%s</span><br>'
+                   '<span style="font-family:%s;font-size:24px;font-weight:800;color:%s">%s</span></td>' % (bl, _N_SANS, lab, _N_SERIF, _N_INK, _E(val)))
+    out.append("</tr></table>")
+    # 주요 공고
     if post["bids"]:
-        h.append('<h3 style="font-size:19px;margin-top:28px">📌 금액 큰 입찰공고 TOP %d</h3>' % len(post["bids"]))
-        h.append('<table style="border-collapse:collapse;width:100%%"><tr>'
-                 '<th %s>순위</th><th %s>공고명</th><th %s>수요기관</th><th %s>금액</th><th %s>입찰마감</th></tr>' % ((_TH,) * 5))
+        out.append(sec("주요 입찰공고 TOP %d · 금액순" % len(post["bids"])))
+        out.append('<table style="border-collapse:collapse;width:100%%"><tr><th %s>순위</th><th %s>공고명 · 수요기관</th><th %s>금액</th><th %s>마감</th></tr>' % (th, th, th, th))
         for i, x in enumerate(post["bids"], 1):
             t = _E(x["title"])
             if x["url"].startswith("http"):
-                t = '<a href="%s">%s</a>' % (_E(x["url"]), t)
-            h.append('<tr><td %s>%d</td><td %s>%s</td><td %s>%s</td><td %s>%s</td><td %s>%s</td></tr>' % (
-                _TD, i, _TD, t, _TD, _E(x["agency"]), _TD, _E(krw(x["amount"])), _TD, _E(_short_dt(x["deadline"]))))
-        h.append("</table>")
+                t = '<a href="%s" style="color:%s;text-decoration:none;font-weight:700">%s</a>' % (_E(x["url"]), _N_INK, t)
+            else:
+                t = "<b>%s</b>" % t
+            rank = '<span style="font-family:%s;font-size:20px;font-weight:800;color:%s">%d</span>' % (_N_SERIF, _N_RED if i <= 3 else "#999", i)
+            out.append('<tr><td %s>%s</td><td %s>%s<br><span style="font-size:12.5px;color:#666">%s</span></td><td %s>%s</td><td %s>%s</td></tr>'
+                       % (tdn, rank, td, t, _E(x["agency"]), tdn, _E(krw(x["amount"])), tdn, _E(_short_dt(x["deadline"]))))
+        out.append("</table>")
     else:
-        h.append('<p style="font-size:16px">이번 주에는 새 입찰공고가 없었습니다.</p>')
+        out.append(p("이번 주에는 새 입찰공고가 없었습니다."))
+    # 사전규격
     if post["pre"]:
-        h.append('<h3 style="font-size:19px;margin-top:28px">🔎 미리 보는 사전규격 TOP %d</h3>' % len(post["pre"]))
-        h.append('<p style="font-size:15px;color:#555">사전규격은 본 공고 전에 미리 공개되는 규격입니다. 미리 준비하면 경쟁에서 앞설 수 있습니다.</p>')
-        h.append('<table style="border-collapse:collapse;width:100%%"><tr><th %s>품명(사업명)</th><th %s>실수요기관</th><th %s>배정예산</th><th %s>의견마감</th></tr>' % ((_TH,) * 4))
+        out.append(sec("사전규격 미리보기 · 본 공고 전 단계"))
+        out.append(p("사전규격은 본 공고에 앞서 공개되는 규격서입니다. 의견 마감 전에 검토하면 준비 기간을 벌 수 있습니다.", "font-size:14.5px;color:#555"))
         for x in post["pre"]:
-            h.append('<tr><td %s>%s</td><td %s>%s</td><td %s>%s</td><td %s>%s</td></tr>' % (
-                _TD, _E(x["title"]), _TD, _E(x["agency"]), _TD, _E(krw(x["amount"])), _TD, _E(_short_dt(x["deadline"]))))
-        h.append("</table>")
+            out.append('<p style="font-family:%s;font-size:15px;line-height:1.6;color:%s;margin:0;padding:9px 0;border-bottom:1px dotted #bbb">'
+                       '■ <b>%s</b><br><span style="font-size:13px;color:#666">%s · %s · 의견마감 %s</span></p>'
+                       % (_N_SANS, _N_INK, _E(x["title"]), _E(x["agency"]), _E(krw(x["amount"])), _E(_short_dt(x["deadline"]))))
+    # 기관 동향
     if post["agencies"]:
-        h.append('<h3 style="font-size:19px;margin-top:28px">🏛 공고가 많았던 기관</h3><p style="font-size:16px;line-height:1.8">%s</p>'
-                 % " · ".join("%s %d건" % (_E(a), n) for a, n in post["agencies"]))
-    h.append('<h3 style="font-size:19px;margin-top:28px">💡 입찰 팁</h3><p style="font-size:16px;line-height:1.8">%s</p>' % _E(post["tip"]))
-    h.append('<p style="font-size:16px;line-height:1.8;margin-top:28px;padding:16px;background:#f4f3ff;border-radius:8px">'
-             '📮 <b>우리 회사 업종 공고만 매일 받아보세요.</b><br>Bizone은 키워드만 정하면 나라장터 입찰공고·사전규격·개찰결과를 골라 '
-             '메일과 앱으로 알려드립니다. 1개월 무료로 시작할 수 있습니다.<br>👉 <a href="%s/">%s</a></p>' % (SITE_URL, SITE_URL.replace("https://", "")))
-    h.append('<p style="font-size:13px;color:#888">※ 출처: 조달청 나라장터 공개 데이터(공공데이터포털 OpenAPI). 정확한 내용은 나라장터 원문 공고를 확인하세요. '
-             'Bizone은 조달청·나라장터와 무관한 민간 서비스입니다.</p>')
-    return "\n".join(h)
+        out.append(sec("발주 기관 동향"))
+        out.append(p("이번 주 공고가 많았던 기관은 " + ", ".join("<b>%s</b>(%d건)" % (_E(a), n) for a, n in post["agencies"]) + "입니다."))
+    # 입찰 포인트 (칼럼)
+    out.append('<div style="margin:30px 0 0;padding:16px 18px;background:#f6f4ee;border-left:4px solid %s">'
+               '<p style="font-family:%s;font-size:13px;font-weight:700;letter-spacing:2px;color:%s;margin:0 0 6px">입찰 포인트</p>'
+               '<p style="font-family:%s;font-size:16px;line-height:1.8;color:%s;margin:0">%s</p></div>' % (_N_INK, _N_SANS, _N_RED, _N_SERIF, _N_INK, _E(post["tip"])))
+    # 구독 안내
+    out.append('<p style="font-family:%s;font-size:14.5px;line-height:1.75;color:%s;margin:28px 0 0;padding:14px 16px;border:1px solid %s">'
+               '<b>📮 우리 회사 업종 공고만 매일 받아보세요.</b> Bizone은 키워드만 정하면 나라장터 입찰공고·사전규격·개찰결과를 골라 '
+               '메일과 앱으로 알려드립니다. 1개월 무료 → <a href="%s/" style="color:%s">%s</a></p>'
+               % (_N_SANS, _N_INK, _N_INK, SITE_URL, _N_RED, SITE_URL.replace("https://", "")))
+    out.append('<p style="font-family:%s;font-size:12px;line-height:1.6;color:#888;margin:14px 0 0;border-top:1px solid #ddd;padding-top:8px">'
+               '자료: 조달청 나라장터 공개 데이터(공공데이터포털 OpenAPI) · 정리: Bizone 데이터룸. 정확한 내용은 나라장터 원문 공고를 확인하세요. '
+               'Bizone은 조달청·나라장터와 무관한 민간 서비스입니다.</p>' % _N_SANS)
+    return "\n".join(out)
 
 
 def blog_text(post):

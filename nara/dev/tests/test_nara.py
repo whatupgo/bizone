@@ -1503,6 +1503,9 @@ class TestWeekly(Base):
         self.assertNotIn("<b>환경미화", h)
         self.assertIn('href="https://www.g2b.go.kr/x?no=R1"', h)
         self.assertIn("3억 1,000만원", h)
+        self.assertIn("조달 위클리", h)                           # 신문형 제호·호수(2026-11-30 주 = 제1호)
+        self.assertIn("제1호", h)
+        self.assertEqual(weekly.issue_no("20261214"), 3)
         site = os.environ["NARA_SITE"]
         names = sorted(os.listdir(site))
         self.assertIn("index.html", names)
