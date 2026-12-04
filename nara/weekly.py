@@ -19,8 +19,9 @@ import secrets
 import bizone
 
 SITE_URL = "https://bizone.dscloud.biz"
+# 홈페이지(bizone.dscloud.biz) 문서 루트 = web/home (2026-12-04, web 전체를 공개하던 것을 분리) → web/home/weekly
 SITE_DIR = os.environ.get("NARA_SITE") or os.path.join(
-    os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "weekly")
+    os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "home", "weekly")
 TOP_BIDS = 10
 TOP_PRE = 5
 TOP_AGENCY = 5

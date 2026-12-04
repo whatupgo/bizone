@@ -23,7 +23,7 @@ BLOG = os.path.dirname(NARA)
 
 TMP = tempfile.mkdtemp(prefix="nara-test-")
 os.environ["NARA_DATA"] = TMP
-os.environ["NARA_SITE"] = os.path.join(TMP, "_site")  # 주간 글 홈페이지 페이지 (실제 web/weekly 안 건드림)
+os.environ["NARA_SITE"] = os.path.join(TMP, "_site")  # 주간 글 홈페이지 페이지 (실제 web/home/weekly 안 건드림)
 os.environ.pop("DATA_GO_KR_KEY", None)
 sys.path[:0] = [BLOG, NARA]
 

@@ -123,7 +123,7 @@ python dev\seed.py --reset   # dev/data 초기화
 - 로컬: `python dev\bizone_export.py [--folder 경로]` (상태 기록 안 함, 사용량 카운트 안 됨, 실제 API 사용)
 - git 제외: 결과 폴더·`members.xlsx`·txt (고객 정보). `bizone/README.txt` 만 커밋
 ## Bizone 홈페이지 사전 신청 (2026-12-01)
-- 홈페이지 `https://bizone.dscloud.biz/` (NAS `/web/index.html`, 원본 `D:\projects\web\bizone-home`, 정적 nginx라 파이썬 없음)
+- 홈페이지 `https://bizone.dscloud.biz/` (NAS `/web/home/index.html` — 2026-12-04부터 bizone.dscloud.biz 문서 루트가 `web/home`, 그 폴더엔 공개 파일만. 원본 `D:\projects\web\bizone-home`, 정적 nginx라 파이썬 없음)
   의 사전 신청 폼이 **다른 도메인**인 `https://blog.bizone.dscloud.biz/nara/api/signup` 으로 POST (CORS)
 - `api/signup`: 로그인 없이. `SIGNUP_ORIGINS` 출처만(그 외·Origin 없음 403), OPTIONS 프리플라이트 204,
   POST 는 `X-Requested-With: nara` 필수. 사업명·사업자번호(검증번호)·이름·연락처·이메일·포함(필수)·제외·구분(용역/물품/공사 체크박스 여러 개 → "용역, 공사")·`consent: true` 검증,
@@ -265,7 +265,7 @@ python dev\seed.py --reset   # dev/data 초기화
 - 업종 `weekly.SECTORS`(순서 = 블로그 올릴 순서, 포함/제외 단어 → `bizone.match`): 정보화·SW, 청소·미화, 경비·보안, 시설관리, 교육·연수, 연구·컨설팅, 홍보·디자인·영상, 행사·축제, 설계·감리·측량
 - 글 = 제목·소개(주마다 문구 돌림)·금액 TOP10 입찰공고·사전규격 TOP5·공고 많은 기관·업종별 입찰 팁·가입 안내·출처 고지.
   저장 `data/weekly/<월요일>.json`(104주). 다시 만들어도 블로그 게시 표시(`blogPosted`·`blogUrl`) 유지
-- 홈페이지 정적 페이지: `weekly.SITE_DIR`(= web/weekly, `NARA_SITE` 로 변경 — 테스트·로컬 서버는 임시/dev 폴더) 에 `index.html` + `<주>-<업종>.html`
+- 홈페이지 정적 페이지: `weekly.SITE_DIR`(= web/home/weekly, `NARA_SITE` 로 변경 — 테스트·로컬 서버는 임시/dev 폴더) 에 `index.html` + `<주>-<업종>.html`
   (canonical·OG, 홈페이지와 같은 색, 공고명은 나라장터 링크 nofollow). uWSGI(root)가 쓰면 `report._own` 으로 데이터 폴더 주인에게 넘김.
   홈페이지 메뉴·푸터에 `/weekly/` 링크
 - 예약 실행 `bizone.main` → `weekly.scheduled()`: 지난주 글을 아직 안 만들었으면(`data/weekly_state.json`) 만들고 텔레그램 알림 — 주마다 한 번. 로그 automate.log 의 `weekly`
