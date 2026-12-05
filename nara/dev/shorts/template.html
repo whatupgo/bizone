@@ -6,14 +6,14 @@
      애니메이션은 전부 __setTime 이 계산 (CSS 애니메이션 없음 → 프레임이 정확히 같음). 2026-12-05 -->
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 <style>
-:root{--ink:#140F3D;--ink2:#2A2560;--muted:#6B6890;--line:#E6E4F2;--bg:#FAF9FF;--soft:#F1EFFF;
+:root{--g1:#140F3D;--g2:#24196E;--g3:#4B3BFF;--b1:#7B6CFF;--ink:#140F3D;--ink2:#2A2560;--muted:#6B6890;--line:#E6E4F2;--bg:#FAF9FF;--soft:#F1EFFF;
   --brand:#4B3BFF;--brand2:#7B6CFF;--mint:#00E0A4;--mintink:#00A57A;--hot:#FF5A5F;--amber:#FFB020}
 *{box-sizing:border-box;margin:0;padding:0}
 html,body{width:1080px;height:1920px;overflow:hidden}
 body{font-family:"Pretendard Variable",Pretendard,"Malgun Gothic",sans-serif;color:#fff;word-break:keep-all;
-  background:linear-gradient(160deg,#140F3D 0%,#24196E 48%,#4B3BFF 100%);position:relative}
+  background:linear-gradient(160deg,var(--g1) 0%,var(--g2) 48%,var(--g3) 100%);position:relative}
 .blob{position:absolute;border-radius:50%;filter:blur(90px);opacity:.55;will-change:transform}
-#b1{width:720px;height:720px;background:#7B6CFF;left:-220px;top:180px}
+#b1{width:720px;height:720px;background:var(--b1);left:-220px;top:180px}
 #b2{width:620px;height:620px;background:#00E0A4;right:-260px;top:1000px;opacity:.28}
 #b3{width:520px;height:520px;background:#FF5A5F;left:260px;top:1500px;opacity:.20}
 .grid{position:absolute;inset:0;background-image:linear-gradient(rgba(255,255,255,.04) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.04) 1px,transparent 1px);background-size:72px 72px}
@@ -93,6 +93,16 @@ body{font-family:"Pretendard Variable",Pretendard,"Malgun Gothic",sans-serif;col
 <script>
 const D = window.DATA || {};          // {week:{label,year,period}, post:{sector,counts,bids,pre,agencies,...}}
 const P = D.post || {}, W = D.week || {};
+// 변형 고르기 (2026-12-05 '매주 같은 영상은 이상해') — 주+업종으로 정해지는 수 → 색 테마·문구·오프닝이 주마다·업종마다 달라짐 (같은 주·업종은 늘 같음)
+const V = (() => { let h = 7; for (const c of String(W.week || "") + "|" + String(P.slug || "")) h = (h * 131 + c.charCodeAt(0)) >>> 0; return h; })();
+const pick = (arr, k) => arr[Math.floor(V / Math.pow(7, k)) % arr.length];
+const THEME = pick([
+  {g1: "#140F3D", g2: "#24196E", g3: "#4B3BFF", b1: "#7B6CFF", mint: "#00E0A4"},   // 보라 (홈페이지)
+  {g1: "#04202A", g2: "#06465A", g3: "#0E8AA8", b1: "#2FD3C9", mint: "#FFD23F"},   // 바다
+  {g1: "#2A0B12", g2: "#6B1430", g3: "#E2364F", b1: "#FF8A5B", mint: "#FFE066"},   // 노을
+  {g1: "#0D1B0F", g2: "#1F4A24", g3: "#3DA35D", b1: "#B6F36B", mint: "#FFFFFF"},   // 숲
+], 0);
+Object.entries(THEME).forEach(([k, v]) => document.documentElement.style.setProperty("--" + k, v));
 const E = s => String(s == null ? "" : s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 function won(n){ n = Number(n)||0;
   if (n >= 1e12) return (n/1e12).toFixed(n >= 1e13 ? 0 : 1).replace(/\.0$/,"") + "조";
@@ -113,12 +123,19 @@ const ags = (P.agencies || []).filter(a => !/^각\s*수요\s*기관$/.test(Strin
 const S = []; let t0 = 0;
 function scene(dur, cls, html){ S.push({s: t0, e: t0 + dur, cls, html}); t0 += dur; }
 const [tv, tu] = wonParts(C.total);
+const [mv, mu] = bids[0] ? wonParts(bids[0].amount) : ["0", "원"];
 scene(4.2, "", `
   <div class="kicker" data-fx="up" data-at=".1">${E(W.year)}년 ${E(W.label)} · 나라장터</div>
-  <div class="sector" data-fx="left" data-at=".25">${E(P.sector)}</div>
-  <div class="kicker" data-fx="up" data-at=".45">이번 주 새 입찰공고</div>
+  <div class="sector" data-fx="left" data-at=".25">${E(P.sector)}</div>` + pick([      // 훅 3가지: 건수 / 최대 금액 / 질문형
+  `<div class="kicker" data-fx="up" data-at=".45">이번 주 새 입찰공고</div>
   <div class="big" data-fx="pop" data-at=".55"><span data-count="${+C.bids||0}" data-at=".55" data-dur="1.4"></span><u>건</u></div>
-  <div class="sub" data-fx="up" data-at="1.5">총 <b>${E(tv)}${E(tu)}</b> 규모</div>
+  <div class="sub" data-fx="up" data-at="1.5">총 <b>${E(tv)}${E(tu)}</b> 규모</div>`,
+  `<div class="kicker" data-fx="up" data-at=".45">이번 주 가장 큰 공고</div>
+  <div class="big" data-fx="pop" data-at=".55" style="font-size:220px">${E(mv)}<u>${E(mu)}</u></div>
+  <div class="sub" data-fx="up" data-at="1.5">새 입찰공고 <b>${(+C.bids||0).toLocaleString("ko-KR")}건</b> 중 1위</div>`,
+  `<div class="big" data-fx="pop" data-at=".5" style="font-size:132px;letter-spacing:-4px;line-height:1.15">이번 주<br>놓치면 안 될<br><u style="font-size:132px;margin:0">공고 3개</u></div>
+  <div class="sub" data-fx="up" data-at="1.5">새 입찰공고 <b>${(+C.bids||0).toLocaleString("ko-KR")}건</b> · 총 <b>${E(tv)}${E(tu)}</b></div>`,
+], 1) + `
   <div class="note" data-fx="up" data-at="1.8">${E(W.period)}</div>`);
 const top1 = bids[0] ? wonParts(bids[0].amount) : ["-", ""];
 scene(4.0, "", `

@@ -6,12 +6,12 @@
      실제 방송사 로고·이름을 흉내 내지 않음 (Bizone 조달 위클리 자체 브랜드) -->
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 <style>
-:root{--navy:#0A1430;--navy2:#13224D;--red:#E5243B;--gold:#FFC53D;--mint:#00E0A4;--brand:#4B3BFF;--ink:#0F1730;--gray:#5B6585;--line:#DDE2EE}
+:root{--navy:#0A1430;--navy2:#13224D;--red:#E5243B;--gold:#FFC53D;--mint:#00E0A4;--bg1:#1D3270;--bg2:#2A1B6E;--bg3:#0C1838;--brand:#4B3BFF;--ink:#0F1730;--gray:#5B6585;--line:#DDE2EE}
 *{box-sizing:border-box;margin:0;padding:0}
 html,body{width:1080px;height:1920px;overflow:hidden}
 body{font-family:"Pretendard Variable",Pretendard,"Malgun Gothic",sans-serif;color:#fff;word-break:keep-all;background:var(--navy);position:relative}
 /* 스튜디오 배경: 남색 + 비스듬한 빛줄기 + 지도 같은 점 무늬 */
-#bg{position:absolute;inset:0;background:radial-gradient(1200px 900px at 80% 20%,#1D3270 0%,transparent 60%),radial-gradient(900px 900px at 0% 90%,#2A1B6E 0%,transparent 60%),linear-gradient(180deg,#0A1430,#0C1838)}
+#bg{position:absolute;inset:0;background:radial-gradient(1200px 900px at 80% 20%,var(--bg1) 0%,transparent 60%),radial-gradient(900px 900px at 0% 90%,var(--bg2) 0%,transparent 60%),linear-gradient(180deg,var(--navy),var(--bg3))}
 #dots{position:absolute;inset:0;background-image:radial-gradient(rgba(255,255,255,.07) 2px,transparent 2.5px);background-size:34px 34px;mask-image:linear-gradient(180deg,transparent,#000 30%,#000 70%,transparent)}
 .beam{position:absolute;width:260px;height:2600px;top:-300px;background:linear-gradient(90deg,transparent,rgba(120,150,255,.10),transparent);transform-origin:center}
 
@@ -104,6 +104,16 @@ body{font-family:"Pretendard Variable",Pretendard,"Malgun Gothic",sans-serif;col
 <div id="tick"><div class="tg">조달 속보</div><div class="rail"><div class="run" id="run"></div></div></div>
 <script>
 const D = window.DATA || {}, P = D.post || {}, W = D.week || {};
+// 변형 고르기 (2026-12-05 '매주 같은 영상은 이상해') — 주+업종으로 정해지는 수 → 색 테마·문구·오프닝이 주마다·업종마다 달라짐 (같은 주·업종은 늘 같음)
+const V = (() => { let h = 7; for (const c of String(W.week || "") + "|" + String(P.slug || "")) h = (h * 131 + c.charCodeAt(0)) >>> 0; return h; })();
+const pick = (arr, k) => arr[Math.floor(V / Math.pow(7, k)) % arr.length];
+const THEME = pick([
+  {navy: "#0A1430", navy2: "#13224D", red: "#E5243B", gold: "#FFC53D", mint: "#00E0A4", bg1: "#1D3270", bg2: "#2A1B6E", bg3: "#0C1838"},   // 남색·빨강
+  {navy: "#0B0B10", navy2: "#1C1C26", red: "#F5B70A", gold: "#F5B70A", mint: "#FFD54A", bg1: "#3A2E0A", bg2: "#1E1A2E", bg3: "#121218"},   // 검정·금색
+  {navy: "#06261F", navy2: "#0D3B31", red: "#FF6B3D", gold: "#FFD23F", mint: "#3BF2B5", bg1: "#0F5544", bg2: "#123A4F", bg3: "#082E26"},   // 초록·주황
+  {navy: "#22081A", navy2: "#3A1030", red: "#FF3D6E", gold: "#FFD23F", mint: "#7CE7FF", bg1: "#5A1640", bg2: "#2B1A5E", bg3: "#2A0A20"},   // 자주·분홍
+], 0);
+Object.entries(THEME).forEach(([k, v]) => document.documentElement.style.setProperty("--" + k, v));
 const E = s => String(s == null ? "" : s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 function won(n){ n = Number(n)||0;
   if (n >= 1e12) return (n/1e12).toFixed(1).replace(/\.0$/,"") + "조";
@@ -126,9 +136,15 @@ const short = s => { s = String(s || "").replace(/\[[^\]]*\]|\([^)]*\)/g, "").re
 const sec = P.sector || "", S = []; let t0 = 0;
 function scene(dur, cls, html){ S.push({s: t0, e: t0 + dur, cls, html}); t0 += dur; }
 
-scene(3.0, "open", `
-  <div class="k" data-fx="fade" data-at=".1">BIZONE 조달 위클리</div>
-  <div class="t" data-fx="pop" data-at=".25">${E(sec.split("·")[0])}<br><span>주간 결산</span></div>
+const topWon = won(bids[0] ? bids[0].amount : 0), nB = (+C.bids || 0).toLocaleString("ko-KR"), nP = (+C.pre || 0).toLocaleString("ko-KR");
+scene(3.0, "open", pick([      // 오프닝 3가지: 주간 결산 / 질문형 / 금액 먼저
+  `<div class="k" data-fx="fade" data-at=".1">BIZONE 조달 위클리</div>
+   <div class="t" data-fx="pop" data-at=".25">${E(sec.split("·")[0])}<br><span>주간 결산</span></div>`,
+  `<div class="k" data-fx="fade" data-at=".1">${E(sec)} · 이번 주 질문</div>
+   <div class="t" data-fx="pop" data-at=".25" style="font-size:118px">최대 공고는<br><span>얼마일까?</span></div>`,
+  `<div class="k" data-fx="fade" data-at=".1">${E(sec)} 이번 주 최대어</div>
+   <div class="t" data-fx="pop" data-at=".25" style="font-size:190px"><span>${E(topWon)}</span></div>`,
+], 1) + `
   <div class="d" data-fx="up" data-at=".6">${E(W.year)}년 ${E(W.label)} · ${E(W.period)}</div>
   <div class="bar" data-fx="wipe" data-at=".8"></div>`);
 scene(5.0, "hl", `
@@ -138,9 +154,16 @@ scene(5.0, "hl", `
     <div class="fact" data-fx="up" data-at=".35"><div class="l">사전규격</div><div class="v"><span data-count="${+C.pre||0}" data-at=".35" data-dur="1.2"></span><small>건</small></div></div>
     <div class="fact" data-fx="up" data-at=".5"><div class="l">총 규모</div><div class="v">${E(won(C.total))}<small>원</small></div></div>
   </div>
-  <div class="lbl" data-fx="left" data-at=".7">이번 주 헤드라인</div>
-  <div class="head" data-fx="left" data-at=".85">${E(sec)} 입찰공고<br><em>${(+C.bids||0).toLocaleString("ko-KR")}건</em> 쏟아졌다…<br>최대 <em>${E(won(bids[0] ? bids[0].amount : 0))}원</em></div>
-  <div class="subh" data-fx="left" data-at="1.05">곧 나올 공고(사전규격)도 <b>${(+C.pre||0).toLocaleString("ko-KR")}건</b> 대기 중</div>`);
+  <div class="lbl" data-fx="left" data-at=".7">${E(pick(["이번 주 헤드라인", "주간 핵심", "오늘의 조달 뉴스", "이번 주 체크"], 2))}</div>
+  <div class="head" data-fx="left" data-at=".85">${pick([
+    `${E(sec)} 입찰공고<br><em>${nB}건</em> 쏟아졌다…<br>최대 <em>${E(topWon)}원</em>`,
+    `이번 주 ${E(sec)}<br>최대어는 <em>${E(topWon)}원</em>…<br>공고 <em>${nB}건</em>`,
+    `${E(sec)} 놓치면 안 될<br>공고 <em>TOP 3</em>…<br>최대 <em>${E(topWon)}원</em>`,
+    `<em>${E(topWon)}원</em>짜리 공고 떴다…<br>${E(sec)} 이번 주 <em>${nB}건</em>`], 3)}</div>
+  <div class="subh" data-fx="left" data-at="1.05">${pick([
+    `곧 나올 공고(사전규격)도 <b>${nP}건</b> 대기 중`,
+    `이번 주 총 <b>${E(won(C.total))}원</b> 규모`,
+    `사전규격 <b>${nP}건</b> · 다음 달 공고 미리 보기`], 4)}</div>`);
 bids.forEach((b, i) => {
   scene(4.0, "item", `
   <div class="no" data-fx="left" data-at=".05"><b>주요 공고 ${"①②③"[i]}</b><span>${E(sec)} · 금액 ${i + 1}위</span></div>

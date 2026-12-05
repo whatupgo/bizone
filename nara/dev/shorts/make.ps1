@@ -7,7 +7,7 @@
 # 데이터: 운영 서버 api/blogbot/week (토큰 = ..\naver_blog\token.txt). 화면: template-news.html(뉴스형 '조달 위클리', 기본 — 2026-12-05 사용자 선택)
 #   · template.html(카드형, -Template template.html). 렌더: render.js (Chrome 헤드리스 + ffmpeg)
 # 음악: 이 폴더에 bgm.mp3 를 두면 깔림(저작권 무료 음원만). 없으면 무음 — 쇼츠·틱톡 앱에서 올릴 때 사운드를 고르는 것을 권장
-param([string]$Week = "", [string]$Only = "", [string]$Template = "template-news.html", [switch]$Force, [switch]$Notify, [string]$Api = "https://blog.bizone.dscloud.biz/nara/api")
+param([string]$Week = "", [string]$Only = "", [string]$Template = "", [switch]$Force, [switch]$Notify, [string]$Api = "https://blog.bizone.dscloud.biz/nara/api")
 
 $ErrorActionPreference = "Stop"
 $here = $PSScriptRoot
@@ -26,6 +26,10 @@ $dir = Join-Path $here ("out\" + $W.week)
 New-Item -ItemType Directory -Force $dir | Out-Null
 $dataFile = Join-Path $dir "_week.json"
 [IO.File]::WriteAllBytes($dataFile, $bytes)
+# 주마다 뉴스형·카드형 번갈아 (2024-01-01 월요일부터 센 주 번호: 짝수 = 뉴스형 — 2026-11-30 주가 뉴스형). 색·문구·오프닝은 템플릿이 주+업종으로 고름
+$wi = [int](([datetime]::ParseExact($W.week, "yyyyMMdd", $null) - [datetime]"2024-01-01").Days / 7)
+if (-not $Template) { $Template = $(if ($wi % 2 -eq 0) { "template-news.html" } else { "template.html" }) }
+Write-Host "형식: $Template"
 
 function Format-Won([double]$n) {
     if ($n -ge 1e12) { return ("{0:0.#}조" -f ($n / 1e12)) }
@@ -45,7 +49,13 @@ foreach ($p in $W.posts) {
     $mp4 = Join-Path $dir "$name.mp4"
     $c = $p.counts
     $topAmt = $(if ($p.bids.Count) { Format-Won $p.bids[0].amount } else { "" })
-    $title = "[조달 위클리] {0} 입찰공고 {1:N0}건 쏟아졌다{2} #shorts" -f $p.sector, $c.bids, $(if ($topAmt) { "… 최대 $topAmt" } else { "" })
+    $nb = "{0:N0}" -f $c.bids
+    $title = @(   # 제목 문구도 주·업종마다 돌림
+        "$($p.sector) 입찰공고 ${nb}건 쏟아졌다… 최대 $topAmt #shorts",
+        "이번 주 $($p.sector) 최대어는 ${topAmt}! 공고 ${nb}건 정리 #shorts",
+        "$($p.sector) 놓치면 안 될 나라장터 공고 TOP 3 (최대 $topAmt) #shorts",
+        "${topAmt}짜리 공고 떴다… $($p.sector) 이번 주 입찰 ${nb}건 #shorts"
+    )[($wi + $i) % 4]
     $tags = @("#나라장터", "#입찰공고", "#조달정보", "#공공입찰") + @($p.tags | ForEach-Object { "#" + ($_ -replace "[\s·]", "") }) + @("#shorts")
     $tags = $tags | Select-Object -Unique | Select-Object -First 12
     $lines = @($title, "", "──── 설명 ────",
