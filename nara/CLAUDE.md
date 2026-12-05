@@ -138,7 +138,7 @@ python dev\seed.py --reset   # dev/data 초기화
 - **매시간 수집** `python3 nara/bizone.py --hourly` (2026-12-04, DSM 작업 스케줄러 평일 08:00~19:00 매시간, 사용자 root, 출력 data/automate_hourly.out):
   같은 `run(scheduled=True)` — 같은 날 재실행은 그날 시작 시각(전날 저녁 끝)부터 다시 받으므로 오늘 원본·회원 파일이 **누적**으로 계속 채워짐.
   호출은 회당 API별 1~3페이지(하루 API별 ~40건, 한도 1,000). 그다음 `app_api.push_new` 만(아직 안 알린 맞춤 공고 → '새 맞춤 공고 N건',
-  기기별 그날 알린 id `data/app_push_new.json`). 메일·낙찰 리포트 보충·주간 글·결과 요약은 저녁 실행만. 저녁 실행도 푸시는 `push_new`(예전 `push_daily` 는 안 씀).
+  기기별 그날 알린 id `data/app_push_new.json`) + 주간 글 `weekly.scheduled()`(2026-12-05 — 월요일 08:00 첫 실행에서 만들어 PC 로그인 때 블로그 자동 임시저장, 저녁 실행도 그대로 부르지만 이미 만든 주면 바로 끝). 메일·낙찰 리포트 보충·결과 요약은 저녁 실행만. 저녁 실행도 푸시는 `push_new`(예전 `push_daily` 는 안 씀).
   로그 automate.log 에 `mode:"hourly"`. 문제(수집 실패·회원 오류·푸시 오류)일 때만 텔레그램, 하루 한 번(`data/hourly_alert.json`).
   겹침 방지 `data/automate.lock`(fcntl): 저녁 실행은 기다리고 매시간 실행은 건너뜀. app_index 사본은 원본 수정 시각+크기로 다시 만듦 사용량은 사용자 `scheduler`,
   결과는 `data/automate.log` 에 JSON 한 줄씩, 마지막 콘솔 출력은 `data/automate.out`. 실패 시 종료코드 1.
@@ -308,7 +308,7 @@ python dev\seed.py --reset   # dev/data 초기화
   홈페이지 메뉴·푸터에 `/weekly/` 링크
 - 검색엔진(2026-12-04): 페이지마다 og:image(홈페이지 `/og-image.png`)·twitter·아이콘, 글은 NewsArticle·목록은 CollectionPage JSON-LD.
   `write_site` 가 `SITE_DIR/sitemap.xml` 도 씀 → 홈페이지 `/sitemap.xml`(색인)이 `/sitemap-pages.xml`(고정)과 `/weekly/sitemap.xml` 을 가리킴
-- 예약 실행 `bizone.main` → `weekly.scheduled()`: 지난주 글을 아직 안 만들었으면(`data/weekly_state.json`) 만들고 텔레그램 알림 — 주마다 한 번. 로그 automate.log 의 `weekly`
+- 예약 실행(매시간·저녁 모두) `bizone.main` → `weekly.scheduled()`: 지난주 글을 아직 안 만들었으면(`data/weekly_state.json`) 만들고 텔레그램 알림 — 주마다 한 번. 로그 automate.log 의 `weekly`
 - 관리자 **📝 주간 글** 탭: `GET api/admin/weekly`(주 목록·`next` 다음에 올릴 글), `GET weekly/post?w=&s=`(블로그용 인라인 스타일 HTML·텍스트),
   `POST weekly/make {week}`, `POST weekly/posted {week, slug, posted, url}`. 본문 복사는 ClipboardItem(text/html) → 네이버 블로그에 표·링크 그대로 붙음
   (네이버 블로그는 글쓰기 API 가 없어 게시는 사람이 함)

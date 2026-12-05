@@ -1745,14 +1745,15 @@ class TestRunSummary(unittest.TestCase):
 
 
 class TestHourly(unittest.TestCase):
-    """매시간 수집(--hourly): 수집 + 새 공고 푸시만, 메일·리포트·주간 글 없음, 문제 있을 때만 텔레그램(하루 한 번)"""
+    """매시간 수집(--hourly): 수집 + 새 공고 푸시 + 주간 글(주마다 한 번), 메일·리포트 없음, 문제 있을 때만 텔레그램(하루 한 번)"""
 
-    def go(self, run_res, push_res=None):
+    def go(self, run_res, push_res=None, weekly_res=None):
         import bizone
         d = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, d, True)
         tg, dm, rp, wk, aa = (mock.MagicMock() for _ in range(5))
         aa.push_new.return_value = dict(push_res or {"devices": 1, "sent": 1, "new": 2, "errors": []})
+        wk.scheduled.side_effect = list(weekly_res or [None, None])
         mods = {"telegram": tg, "daily_mail": dm, "report": rp, "weekly": wk, "app_api": aa}
         outs = []
         with mock.patch.dict(sys.modules, mods), mock.patch.dict(os.environ, {"NARA_DATA": d}), \
@@ -1773,10 +1774,21 @@ class TestHourly(unittest.TestCase):
         self.assertEqual(aa.push_new.call_count, 2)
         dm.send_daily.assert_not_called()
         rp.daily.assert_not_called()
-        wk.scheduled.assert_not_called()
+        self.assertEqual(wk.scheduled.call_count, 2)                # 이미 만든 주면 weekly.scheduled 가 None
         tg.notify.assert_not_called()
         self.assertEqual([x["mode"] for x in lines], ["hourly", "hourly"])
         self.assertEqual(lines[0]["push"]["sent"], 1)
+        self.assertNotIn("weekly", lines[0])
+
+    def test_weekly_made_in_first_hourly_run(self):
+        """월요일 아침 첫 매시간 실행에서 지난주 글을 만듦 — 오늘 수집이 실패해도, 두 번째부터는 None"""
+        made = {"ok": True, "week": "20261130", "label": "12월 1주차", "warning": ""}
+        outs, lines, tg, dm, rp, wk, aa, run = self.go({"ok": False, "error": "API 오류"}, weekly_res=[made, None])
+        self.assertEqual(wk.scheduled.call_count, 2)
+        self.assertEqual(lines[0]["weekly"]["week"], "20261130")
+        self.assertNotIn("weekly", lines[1])
+        outs, lines, tg, *_ = self.go({"ok": True, "results": []}, weekly_res=[{"error": "OSError: 권한"}, None])
+        tg.notify.assert_called_once()                               # 주간 글 오류도 알림 (하루 한 번)
 
     def test_failure_alerts_once_a_day(self):
         outs, lines, tg, dm, rp, wk, aa, run = self.go({"ok": False, "error": "API 오류"})

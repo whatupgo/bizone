@@ -4,7 +4,7 @@
 - 한 주 = 월~일 (입찰공고는 공고일시, 사전규격은 접수일시 기준). 업종(SECTORS)마다 글 하나
 - 결과: data/weekly/<월요일 YYYYMMDD>.json  (관리자 페이지 📝 주간 글 탭에서 미리보기·복사·블로그 게시 표시)
         홈페이지 정적 페이지 <web>/weekly/index.html, <web>/weekly/<YYYYMMDD>-<업종>.html
-- 예약 실행(bizone.main)이 주마다 한 번 지난주 글을 만듦 (data/weekly_state.json)
+- 예약 실행(bizone.main, 매시간·저녁)이 주마다 한 번 지난주 글을 만듦 (data/weekly_state.json) — 보통 월요일 08:00
 표준 라이브러리만, Python 3.9.
 """
 import datetime
@@ -603,7 +603,7 @@ def scheduled(today=None):
     try:
         import telegram
         n = sum(1 for p in load_week_posts(wk).get("posts") or [] if p["counts"]["bids"])
-        telegram.notify("[Bizone] 주간 공고 글 준비 📝\n%s · 업종 %d개 초안\n관리자 페이지 '📝 주간 글'에서 블로그용 본문을 복사해 올리세요.%s"
+        telegram.notify("[Bizone] 주간 공고 글 준비 📝\n%s · 업종 %d개 초안\nPC에 로그인하면 네이버 블로그에 자동으로 임시저장돼요 (관리자 '📝 주간 글'에서 복사도 가능).%s"
                         % (res["label"], n, ("\n⚠️ " + res["warning"]) if res["warning"] else ""))
     except Exception:
         pass

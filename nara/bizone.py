@@ -1382,7 +1382,8 @@ HOURLY_ALERT = "hourly_alert.json"  # data/ — 매시간 수집 문제를 텔�
 
 def _main_hourly(nara_app, data, started, no_state=False):
     """매시간 수집: 저녁 실행과 같은 run()(같은 날은 전날 저녁부터 누적으로 다시 받음 → 오늘 파일이 계속 채워짐)
-    + 아직 안 알린 맞춤 공고 앱 푸시. 메일·낙찰 리포트·주간 글·결과 요약은 저녁 실행에서. 문제 있을 때만 텔레그램(하루 한 번)"""
+    + 아직 안 알린 맞춤 공고 앱 푸시 + 주간 글(주마다 한 번 — 월요일 08:00 첫 실행에서 만들어 PC 로그인 때 블로그 자동 임시저장, 2026-12-05).
+    메일·낙찰 리포트·결과 요약은 저녁 실행에서. 문제 있을 때만 텔레그램(하루 한 번)"""
     try:
         apis = core.load_apis()
         res = (nara_app.bizone.run(scheduled=not no_state, apis=apis) if PK in apis
@@ -1397,10 +1398,17 @@ def _main_hourly(nara_app, data, started, no_state=False):
             push["errors"] = push["errors"][:3]
         except Exception as e:
             push = {"error": "%s: %s" % (type(e).__name__, _mask(str(e)))}
-    line = _log_line(res, started, mode="hourly", push=push)
+    wk = None
+    if not no_state:
+        try:  # 주간 글: 지난주 원본만 씀 → 오늘 수집이 실패해도 만듦. 이미 만든 주면 바로 끝(weekly_state.json)
+            import weekly
+            wk = weekly.scheduled()
+        except Exception as e:
+            wk = {"error": "%s: %s" % (type(e).__name__, _mask(str(e)))}
+    line = _log_line(res, started, mode="hourly", push=push, **({"weekly": wk} if wk else {}))
     _append_log(data, line)
     bad = (not res.get("ok")) or any(r.get("error") for r in line["results"]) or (push or {}).get("errors") \
-        or ((push or {}).get("error") and (push or {}).get("error") != "앱 푸시 미설정")
+        or ((push or {}).get("error") and (push or {}).get("error") != "앱 푸시 미설정") or (wk or {}).get("error")
     if bad and not no_state:
         try:
             path = os.path.join(data, HOURLY_ALERT)
@@ -1421,7 +1429,7 @@ def main(argv=None):
     import argparse
     ap = argparse.ArgumentParser()
     ap.add_argument("--no-state", action="store_true", help="마지막 실행 시각을 기록하지 않음 (시험용)")
-    ap.add_argument("--hourly", action="store_true", help="매시간 수집: 수집 + 새 공고 앱 푸시만 (메일·리포트·주간 글은 저녁 실행에서)")
+    ap.add_argument("--hourly", action="store_true", help="매시간 수집: 수집 + 새 공고 앱 푸시 + 주간 글(주마다 한 번) (메일·리포트는 저녁 실행에서)")
     args = ap.parse_args(argv)
     here = os.path.dirname(os.path.abspath(__file__))
     data = os.environ.get("NARA_DATA") or os.path.join(here, "data")
