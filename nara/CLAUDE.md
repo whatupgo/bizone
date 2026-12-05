@@ -321,7 +321,7 @@ python dev\seed.py --reset   # dev/data 초기화
   옵션 `-One`(하나만) `-Check`(①만) `-Peek`(목록만) `-Force`(임시저장 목록 비움) `-Category 이름`. 블로그 아이디는 글쓰기 주소에서 읽어 `_blogid.txt` 에 기억.
   (2026-12-03 사용자 요청: 한 업종씩 → 그 주 업종 모두 임시저장으로 바꿈. 예전 `-Done`/`_post.json` 은 없앰 — 남아 있으면 자동으로 `_drafts.json` 으로 옮김)
   토큰: 관리자 '🤖 자동 입력 토큰'(`POST admin/weekly/bot-token`, `data/blogbot.json` 에 sha256 만) → `dev/naver_blog/token.txt`(git 제외).
-  `blogbot/*` 는 로그인 쿠키 없이 토큰만, next·posted·notify(PC 자동 실행 결과 → 텔레그램, 600자·1시간 6번, 2026-12-05) 세 가지뿐. 자동 실행 = Windows 작업 스케줄러 "Bizone 블로그 임시저장"(PC 로그인 때) → `dev/naver_blog/auto.ps1`(기록 auto.log). Claude Code 스킬 `naver-blog-post`(사용자 ~/.claude/skills)
+  `blogbot/*` 는 로그인 쿠키 없이 토큰만, next·posted·week(쇼츠용 한 주 숫자·상위 공고)·notify(PC 자동 실행 결과 → 텔레그램, 600자·1시간 6번, 2026-12-05) 네 가지뿐. 자동 실행 = Windows 작업 스케줄러 "Bizone 블로그 임시저장"(PC 로그인 때) → `dev/naver_blog/auto.ps1`(기록 auto.log). Claude Code 스킬 `naver-blog-post`(사용자 ~/.claude/skills)
   - 주의: PowerShell 에서 `-s=$session` 처럼 `-` 로 시작하는 인자 안 변수는 안 펼쳐짐 → `"-s=$session"` 로 감쌀 것(2026-12-03 실제 발생: 로그인 안 된 새 브라우저가 열림)
   - 네이버 에디터 선택자(2026-12): iframe `#mainFrame`, 제목 `.se-documentTitle .se-text-paragraph`, 본문 `.se-component.se-text .se-text-paragraph`,
     발행 설정 `button[class*=publish_btn]`, 태그 `[class*=layer_publish] input[class*=tag_input]`, 카테고리 `button[class*=selectbox_button]` → `label[class*=radio_label]`,
@@ -332,3 +332,14 @@ python dev\seed.py --reset   # dev/data 초기화
 - `index.html` 연결 실패 메시지에 PC판 문구("server.py가 실행 중인지") 남아 있음
 - `users[*].ver` 필드는 쓰이지 않음 (세션 끊기는 `bump_ver` 가 세션 삭제로 처리)
 - git 원격 백업 없음 (PC 디스크에만 있음)
+
+## 쇼츠 영상 — 업종별 주간 브리핑 (`dev/shorts`, 2026-12-05, PC 전용 · NAS 에 안 올림)
+- `make.ps1` → 운영 `GET api/blogbot/week[?week=]`(토큰 = dev/naver_blog/token.txt, `weekly.bot_week`: 업종별 counts·상위 공고 5·사전규격 3·기관, 주소·공고번호 없음)
+  → 업종마다 `render.js`(playwright-cli 에 딸린 playwright-core + PC Chrome 헤드리스, 1080×1920 30fps) → ffmpeg(`%LOCALAPPDATA%\Programs\ffmpeg`, gyan.dev essentials)
+  → `out/<주>/NN-업종.mp4`(약 28초) + 같은 이름 `.txt`(제목·설명·해시태그). 이미 있으면 건너뜀(`-Force` 다시, `-Only slug`, `-Notify` 텔레그램)
+- 화면 **`template-news.html`(뉴스형 "조달 위클리", 기본 — 2026-12-05 사용자 선택)**: 위 방송 바(NEWS·조달 위클리·방송일=다음 월요일)·아래 "조달 속보" 자막 띠, 장면 = 오프닝 → 헤드라인(숫자판 + "N건 쏟아졌다… 최대 X억") → 주요 공고 ①②③(기사 표) → 가장 활발한 발주처 → 클로징. 실제 방송사 이름·로고 흉내 금지. 카드형 `template.html`(-Template)도 남김, 샘플 `samples/`(git 제외).
+  카드형 장면 = 훅(이번 주 N건 카운트업·총액) → 한눈에(입찰·사전규격·최대 금액) → 금액 TOP 3·2·1 카드 → 기관 TOP 3(‘각 수요기관’ 제외) → 앱 소개·민간 서비스 고지.
+  애니메이션은 전부 `__setTime(초)` 계산(CSS 애니메이션 없음 → 프레임 정확). 쇼츠 안전 영역(위 ~200·아래 ~380·오른쪽 ~150px) 피함. 조달청·나라장터 로고 쓰지 않음
+- 장면 확인: `node render.js --data out/<주>/_week.json --slug it --still 2,6,10 --out _preview`
+- 음악: `bgm.mp3` 두면 깔림(저작권 무료만, git 제외). 없으면 무음 → 앱에서 올릴 때 사운드 선택 권장. 올리기는 사람이(YouTube·TikTok API 는 심사 전 비공개 제한)
+- 자동: `dev/naver_blog/auto.ps1`(PC 로그인 때) 끝에 `make.ps1 -Notify` — 그 주 영상이 없을 때만 만듦(9개 약 10분)

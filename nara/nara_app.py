@@ -1039,6 +1039,9 @@ def _route(r, sr):
             if not p:
                 return fail(sr, "글이 없습니다.", "404 Not Found")
             return reply(sr, {"ok": True, "blogPosted": p["blogPosted"], "next": weekly.next_to_post()})
+        if a == "blogbot/week" and r.method == "GET":   # 쇼츠 영상 만들기용 (PC dev/shorts)
+            w = weekly.bot_week(r.qs.get("week", ""))
+            return reply(sr, {"ok": bool(w), "week": w}) if w else fail(sr, "주간 글이 없습니다.", "404 Not Found")
         if a == "blogbot/notify" and r.method == "POST":
             # PC 자동 임시저장(작업 스케줄러) 결과를 텔레그램으로 — 짧은 글만, 1시간 6번까지 (2026-12-05)
             text = re.sub(r"[\x00-\x08\x0b-\x1f\x7f]", "", r.s("text"))[:600].strip()

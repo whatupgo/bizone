@@ -21,6 +21,11 @@ __pycache__/
 /nara/dev/naver_blog/.playwright-cli/
 /nara/dev/naver_blog/*.png
 /nara/dev/naver_blog/*.yml
+# 쇼츠 영상 도구 — 만든 영상·미리보기·음악
+/nara/dev/shorts/out/
+/nara/dev/shorts/_*
+/nara/dev/shorts/*.mp3
+/nara/dev/shorts/samples/
 
 # 회원 DB (개인정보) — 2026-12-05
 *.db

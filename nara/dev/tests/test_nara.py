@@ -1592,6 +1592,13 @@ class TestWeekly(Base):
         r = c.get("/nara/api/blogbot/next", headers=good)["json"]
         self.assertEqual((r["next"]["week"], r["next"]["slug"]), ("20261130", "it"))
         self.assertIn("<table", r["next"]["html"])
+        self.assertEqual(c.get("/nara/api/blogbot/week")["status"], 401)              # 쇼츠용 한 주 데이터
+        w = c.get("/nara/api/blogbot/week", headers=good)["json"]["week"]
+        self.assertEqual((w["week"], w["posts"][0]["slug"]), ("20261130", "it"))
+        self.assertTrue(len(w["posts"][0]["bids"]) <= 5 and "url" not in w["posts"][0]["bids"][0])
+        self.assertEqual(c.get("/nara/api/blogbot/week?week=20261130", headers=good)["json"]["week"]["week"], "20261130")
+        self.assertEqual(c.get("/nara/api/blogbot/week?week=19990104", headers=good)["status"], 404)
+        self.assertEqual(c.get("/nara/api/blogbot/week?week=../x", headers=good)["status"], 404)
         r = c.get("/nara/api/blogbot/next?skip=20261130/it", headers=good)["json"]   # 임시저장한 글 건너뛰기
         self.assertEqual((r["next"]["week"], r["next"]["slug"]), ("20261130", "clean"))
         r = c.get("/nara/api/blogbot/next?skip=20261130/it,20261130/clean", headers=good)["json"]

@@ -20,7 +20,7 @@ if ($Install) {
         -Argument ("-NoProfile -ExecutionPolicy Bypass -WindowStyle Minimized -File `"{0}`" -DelaySec 90" -f (Join-Path $here "auto.ps1"))
     $trg = New-ScheduledTaskTrigger -AtLogOn -User "$env:USERDOMAIN\$env:USERNAME"
     $set = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable `
-        -ExecutionTimeLimit (New-TimeSpan -Minutes 40) -MultipleInstances IgnoreNew
+        -ExecutionTimeLimit (New-TimeSpan -Minutes 90) -MultipleInstances IgnoreNew
     $pri = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive -RunLevel Limited
     Register-ScheduledTask -TaskName $taskName -Action $act -Trigger $trg -Settings $set -Principal $pri `
         -Description "PC 로그인 때 이번 주 Bizone 주간 글을 네이버 블로그에 임시저장(발행은 사람이) — $here\auto.ps1" -Force | Out-Null
@@ -85,4 +85,17 @@ switch ($code) {
     }
 }
 if ($left.Success -and -not $m.Success -and $code -eq 0) { Write-Log "새로 임시저장할 글 없음 · 발행 기다리는 글 $($left.Groups[1].Value)개" }
+
+# 쇼츠 영상(업종별 주간 브리핑) — 이번 주 영상이 없을 때만 만듦(9개 약 10분, 화면에 안 보임), 새로 만들면 텔레그램 (2026-12-05)
+$shorts = Join-Path $here "..\shorts\make.ps1"
+if (Test-Path $shorts) {   # 뉴스형(조달 위클리)으로 확정 2026-12-05
+    Write-Log "쇼츠 영상 확인 시작"
+    $so = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $shorts -Notify 2>&1 | ForEach-Object { "$_" } | Out-String
+    $sc = $LASTEXITCODE
+    Write-Log ("쇼츠 끝 (종료코드 {0})`n{1}" -f $sc, $so.Trim())
+    if ($sc -ne 0) {
+        $tail = (($so.Trim() -split "`r?`n") | Select-Object -Last 3) -join "`n"
+        Send-Note ("쇼츠 영상 만들기가 실패했어요.`n{0}`n`n기록: {1}" -f $tail, $log) "shorts"
+    }
+}
 exit 0

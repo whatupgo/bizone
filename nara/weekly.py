@@ -653,6 +653,23 @@ def bot_next(skip=()):
             "html": blog_html(p), "text": blog_text(p), "url": p["url"], "counts": p["counts"]}
 
 
+def bot_week(week=""):
+    """쇼츠 영상 만들기용 (PC dev/shorts) — 한 주의 업종 글 숫자·상위 공고만. week 없으면 가장 최근 주. 없으면 None (2026-12-05)"""
+    if week and not re.match(r"^\d{8}$", week):
+        return None
+    w = load_week_posts(week) if week else next(iter(list_weeks()), {})
+    if not w or not w.get("posts"):
+        return None
+    keep = ("week", "slug", "sector", "label", "year", "period", "counts", "agencies", "tags", "url")
+    posts = []
+    for p in w["posts"]:
+        x = {k: p.get(k) for k in keep}
+        x["bids"] = [{k: b.get(k) for k in ("title", "agency", "amount", "deadline", "kind")} for b in (p.get("bids") or [])[:5]]
+        x["pre"] = [{k: b.get(k) for k in ("title", "agency", "amount", "deadline")} for b in (p.get("pre") or [])[:3]]
+        posts.append(x)
+    return {"week": posts[0]["week"], "label": posts[0]["label"], "year": posts[0]["year"], "period": posts[0]["period"], "posts": posts}
+
+
 if __name__ == "__main__":  # 로컬 시험: python weekly.py [YYYYMMDD]
     import sys
     print(json.dumps(generate(sys.argv[1] if len(sys.argv) > 1 else None), ensure_ascii=False, indent=1))

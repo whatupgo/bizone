@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<!-- Bizone 쇼츠 — 업종별 주간 브리핑 (1080×1920, 9:16). render.js 가 window.DATA 를 넣고 __setTime(초) 로 한 장씩 찍는다.
+     애니메이션은 전부 __setTime 이 계산 (CSS 애니메이션 없음 → 프레임이 정확히 같음). 2026-12-05 -->
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<style>
+:root{--ink:#140F3D;--ink2:#2A2560;--muted:#6B6890;--line:#E6E4F2;--bg:#FAF9FF;--soft:#F1EFFF;
+  --brand:#4B3BFF;--brand2:#7B6CFF;--mint:#00E0A4;--mintink:#00A57A;--hot:#FF5A5F;--amber:#FFB020}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:1080px;height:1920px;overflow:hidden}
+body{font-family:"Pretendard Variable",Pretendard,"Malgun Gothic",sans-serif;color:#fff;word-break:keep-all;
+  background:linear-gradient(160deg,#140F3D 0%,#24196E 48%,#4B3BFF 100%);position:relative}
+.blob{position:absolute;border-radius:50%;filter:blur(90px);opacity:.55;will-change:transform}
+#b1{width:720px;height:720px;background:#7B6CFF;left:-220px;top:180px}
+#b2{width:620px;height:620px;background:#00E0A4;right:-260px;top:1000px;opacity:.28}
+#b3{width:520px;height:520px;background:#FF5A5F;left:260px;top:1500px;opacity:.20}
+.grid{position:absolute;inset:0;background-image:linear-gradient(rgba(255,255,255,.04) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.04) 1px,transparent 1px);background-size:72px 72px}
+
+/* 위: 진행 막대 + 브랜드 (쇼츠 안전 영역: 위 ~200px·아래 ~380px·오른쪽 ~150px 피함) */
+#top{position:absolute;left:80px;right:80px;top:150px;display:flex;align-items:center;gap:16px}
+#bars{position:absolute;left:80px;right:80px;top:118px;display:flex;gap:8px}
+#bars i{flex:1;height:7px;border-radius:9px;background:rgba(255,255,255,.22);overflow:hidden}
+#bars i b{display:block;height:100%;width:0;background:#fff;border-radius:9px}
+.logo{width:58px;height:58px;flex:none}
+.brand{font-size:36px;font-weight:800;letter-spacing:-.5px}
+.brand small{display:block;font-size:24px;font-weight:600;color:#CFCBFF;letter-spacing:0}
+.chip{margin-left:auto;font-size:28px;font-weight:800;padding:10px 22px;border-radius:99px;background:rgba(255,255,255,.14);border:2px solid rgba(255,255,255,.25)}
+
+.scene{position:absolute;left:80px;right:80px;top:300px;height:1220px;display:flex;flex-direction:column;justify-content:center;opacity:0}
+[data-fx]{will-change:transform,opacity}
+.kicker{font-size:40px;font-weight:700;color:#CFCBFF}
+.sector{display:inline-block;align-self:flex-start;font-size:88px;font-weight:900;letter-spacing:-2px;line-height:1.1;
+  background:linear-gradient(90deg,#fff,#CFCBFF);-webkit-background-clip:text;background-clip:text;color:transparent;margin:14px 0 40px}
+.big{font-size:250px;font-weight:900;letter-spacing:-8px;line-height:1;color:#fff}
+.big u{text-decoration:none;font-size:110px;letter-spacing:-2px;margin-left:10px;color:var(--mint)}
+.sub{font-size:52px;font-weight:700;margin-top:34px;color:#fff}
+.sub b{color:var(--mint)}
+.note{font-size:34px;color:#CFCBFF;margin-top:22px;font-weight:600}
+
+.h2{font-size:64px;font-weight:900;letter-spacing:-1.5px;line-height:1.2;margin-bottom:46px}
+.h2 em{font-style:normal;color:var(--mint)}
+.stat{background:rgba(255,255,255,.10);border:2px solid rgba(255,255,255,.18);border-radius:36px;padding:38px 46px;margin-bottom:26px;display:flex;align-items:center;gap:30px}
+.stat .ic{width:104px;height:104px;border-radius:30px;display:flex;align-items:center;justify-content:center;font-size:56px;flex:none}
+.stat .lb{font-size:36px;font-weight:700;color:#CFCBFF}
+.stat .v{font-size:84px;font-weight:900;letter-spacing:-2px;line-height:1.1}
+.stat .v small{font-size:44px;margin-left:6px}
+
+.rank{display:flex;align-items:center;gap:20px;margin-bottom:34px}
+.rank .no{font-size:150px;font-weight:900;line-height:.9;letter-spacing:-6px;color:var(--mint)}
+.rank .lb{font-size:44px;font-weight:800;line-height:1.25}
+.rank .lb span{display:block;font-size:32px;font-weight:600;color:#CFCBFF}
+.card{background:#fff;color:var(--ink);border-radius:44px;padding:54px 54px 50px;box-shadow:0 40px 90px rgba(10,6,40,.45)}
+.tags{display:flex;gap:14px;margin-bottom:26px}
+.tag{font-size:30px;font-weight:800;padding:8px 20px;border-radius:14px}
+.t-bid{background:#FFE9EA;color:var(--hot)} .t-kind{background:var(--soft);color:var(--brand)}
+.ttl{font-size:60px;font-weight:800;line-height:1.3;letter-spacing:-1px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.ag{font-size:36px;color:var(--muted);font-weight:600;margin-top:22px}
+.row{display:flex;align-items:flex-end;justify-content:space-between;margin-top:40px;padding-top:36px;border-top:3px dashed var(--line)}
+.amt{font-size:96px;font-weight:900;letter-spacing:-3px;color:var(--brand);line-height:1}
+.amt small{display:block;font-size:30px;color:var(--muted);letter-spacing:0;font-weight:700;margin-bottom:12px}
+.dl{font-size:36px;font-weight:800;color:var(--hot);text-align:right}
+.dl small{display:block;font-size:28px;color:var(--muted);font-weight:700;margin-bottom:8px}
+
+.ags .a{display:flex;align-items:center;gap:26px;margin-bottom:34px}
+.ags .n{width:84px;height:84px;border-radius:26px;background:var(--mint);color:var(--ink);font-size:46px;font-weight:900;display:flex;align-items:center;justify-content:center;flex:none}
+.ags .w{flex:1;min-width:0}
+.ags .nm{font-size:44px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ags .bar{height:22px;border-radius:12px;background:rgba(255,255,255,.14);margin-top:14px;overflow:hidden}
+.ags .bar b{display:block;height:100%;border-radius:12px;background:linear-gradient(90deg,var(--mint),#7CF5D2)}
+.ags .c{font-size:46px;font-weight:900;flex:none}
+
+.cta{align-items:center;text-align:center}
+.cta .logo{width:190px;height:190px;margin-bottom:46px;filter:drop-shadow(0 30px 60px rgba(0,0,0,.35))}
+.cta .h{font-size:84px;font-weight:900;line-height:1.25;letter-spacing:-2px}
+.cta .h em{font-style:normal;color:var(--mint)}
+.cta .p{font-size:42px;font-weight:600;color:#DCD8FF;margin-top:34px;line-height:1.5}
+.cta .btn{margin-top:60px;background:#fff;color:var(--brand);font-size:50px;font-weight:900;padding:34px 66px;border-radius:99px;box-shadow:0 30px 70px rgba(0,0,0,.35)}
+.cta .url{margin-top:30px;font-size:40px;font-weight:800;color:var(--mint)}
+.cta .disc{margin-top:70px;font-size:26px;color:#A9A4E0;line-height:1.5}
+</style>
+</head>
+<body>
+<div class="blob" id="b1"></div><div class="blob" id="b2"></div><div class="blob" id="b3"></div><div class="grid"></div>
+<div id="bars"></div>
+<div id="top">
+  <svg class="logo" viewBox="0 0 64 64"><rect width="64" height="64" rx="16" fill="#4B3BFF" stroke="rgba(255,255,255,.35)" stroke-width="2"/><path d="M22 14h14c7 0 11 4 11 9 0 4-2 6-5 7 4 1 7 4 7 9 0 7-5 11-13 11H22z" fill="#fff"/><circle cx="46" cy="18" r="6" fill="#00E0A4"/></svg>
+  <div class="brand">Bizone<small id="wk"></small></div>
+  <div class="chip" id="chip"></div>
+</div>
+<div id="stage"></div>
+<script>
+const D = window.DATA || {};          // {week:{label,year,period}, post:{sector,counts,bids,pre,agencies,...}}
+const P = D.post || {}, W = D.week || {};
+const E = s => String(s == null ? "" : s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+function won(n){ n = Number(n)||0;
+  if (n >= 1e12) return (n/1e12).toFixed(n >= 1e13 ? 0 : 1).replace(/\.0$/,"") + "조";
+  if (n >= 1e8) { const e = n/1e8; return (e >= 100 ? Math.round(e).toLocaleString("ko-KR") : e.toFixed(1).replace(/\.0$/,"")) + "억"; }
+  if (n >= 1e4) return Math.round(n/1e4).toLocaleString("ko-KR") + "만";
+  return n.toLocaleString("ko-KR"); }
+function wonParts(n){ const s = won(n); const m = s.match(/^([\d.,]+)(.*)$/); return m ? [m[1], m[2] + "원"] : [s, ""]; }
+function dl(s){ // "2026-12-10 10:00:00" → ["마감", "12.10(목) 10:00"] / 90일 넘게 남으면 상시접수
+  const m = String(s||"").match(/(\d{4})-?(\d{2})-?(\d{2})[ T]?(\d{2})?:?(\d{2})?/); if (!m) return ["마감", "-"];
+  const d = new Date(+m[1], +m[2]-1, +m[3]); const wk = String(W.week||"");
+  const base = wk ? new Date(+wk.slice(0,4), +wk.slice(4,6)-1, +wk.slice(6,8)) : new Date();
+  if ((d - base) / 864e5 > 90) return ["상시접수", "~" + m[1] + "." + m[2] + "." + m[3]];
+  return ["입찰 마감", m[2] + "." + m[3] + "(" + "일월화수목금토"[d.getDay()] + ")" + (m[4] ? " " + m[4] + ":" + (m[5]||"00") : "")]; }
+
+// ---------- 장면 (초)
+const bids = (P.bids || []).slice(0, 3), C = P.counts || {};
+const ags = (P.agencies || []).filter(a => !/^각\s*수요\s*기관$/.test(String(a[0] || "").trim())).slice(0, 3);   // 조달청 단가계약의 '각 수요기관'은 기관이 아님
+const S = []; let t0 = 0;
+function scene(dur, cls, html){ S.push({s: t0, e: t0 + dur, cls, html}); t0 += dur; }
+const [tv, tu] = wonParts(C.total);
+scene(4.2, "", `
+  <div class="kicker" data-fx="up" data-at=".1">${E(W.year)}년 ${E(W.label)} · 나라장터</div>
+  <div class="sector" data-fx="left" data-at=".25">${E(P.sector)}</div>
+  <div class="kicker" data-fx="up" data-at=".45">이번 주 새 입찰공고</div>
+  <div class="big" data-fx="pop" data-at=".55"><span data-count="${+C.bids||0}" data-at=".55" data-dur="1.4"></span><u>건</u></div>
+  <div class="sub" data-fx="up" data-at="1.5">총 <b>${E(tv)}${E(tu)}</b> 규모</div>
+  <div class="note" data-fx="up" data-at="1.8">${E(W.period)}</div>`);
+const top1 = bids[0] ? wonParts(bids[0].amount) : ["-", ""];
+scene(4.0, "", `
+  <div class="h2" data-fx="up" data-at=".05">한눈에 보는<br><em>${E(P.sector)}</em> 이번 주</div>
+  <div class="stat" data-fx="left" data-at=".3"><div class="ic" style="background:#FFE9EA">📢</div><div><div class="lb">입찰공고</div><div class="v"><span data-count="${+C.bids||0}" data-at=".3" data-dur="1"></span><small>건</small></div></div></div>
+  <div class="stat" data-fx="left" data-at=".55"><div class="ic" style="background:#DFFBF2">📋</div><div><div class="lb">사전규격 (곧 나올 공고)</div><div class="v"><span data-count="${+C.pre||0}" data-at=".55" data-dur="1"></span><small>건</small></div></div></div>
+  <div class="stat" data-fx="left" data-at=".8"><div class="ic" style="background:#FFF3D6">💰</div><div><div class="lb">가장 큰 공고</div><div class="v">${E(top1[0])}<small>${E(top1[1])}</small></div></div></div>`);
+bids.map((b, i) => [b, i]).reverse().forEach(([b, i]) => {
+  const [av, au] = wonParts(b.amount), [dk, dv] = dl(b.deadline);
+  scene(4.0, "", `
+  <div class="rank" data-fx="left" data-at=".05"><div class="no">${i + 1}</div><div class="lb">금액 TOP ${i + 1}<span>${E(P.sector)} 이번 주 공고</span></div></div>
+  <div class="card" data-fx="pop" data-at=".25">
+    <div class="tags"><span class="tag t-bid">입찰공고</span>${b.kind ? `<span class="tag t-kind">${E(b.kind)}</span>` : ""}</div>
+    <div class="ttl">${E(b.title)}</div>
+    <div class="ag">${E(b.agency)}</div>
+    <div class="row"><div class="amt" data-fx="up" data-at=".6"><small>추정 금액</small>${E(av)}<span style="font-size:52px">${E(au)}</span></div>
+      <div class="dl" data-fx="up" data-at=".8"><small>${E(dk)}</small>${E(dv)}</div></div>
+  </div>`);
+});
+if (ags.length) {
+  const mx = Math.max(...ags.map(a => +a[1] || 0), 1);
+  scene(3.6, "", `
+  <div class="h2" data-fx="up" data-at=".05">공고를 가장 많이 낸<br><em>기관 TOP ${ags.length}</em></div>
+  <div class="ags">${ags.map((a, i) => `
+    <div class="a" data-fx="left" data-at="${.3 + i * .25}"><div class="n">${i + 1}</div>
+      <div class="w"><div class="nm">${E(a[0])}</div><div class="bar"><b data-grow="${(+a[1] || 0) / mx}" data-at="${.5 + i * .25}"></b></div></div>
+      <div class="c"><span data-count="${+a[1] || 0}" data-at="${.5 + i * .25}" data-dur=".8"></span>건</div></div>`).join("")}</div>`);
+}
+scene(4.6, "cta", `
+  <svg class="logo" data-fx="pop" data-at=".05" viewBox="0 0 64 64"><rect width="64" height="64" rx="16" fill="#4B3BFF" stroke="rgba(255,255,255,.4)" stroke-width="1.5"/><path d="M22 14h14c7 0 11 4 11 9 0 4-2 6-5 7 4 1 7 4 7 9 0 7-5 11-13 11H22z" fill="#fff"/><circle cx="46" cy="18" r="6" fill="#00E0A4"/></svg>
+  <div class="h" data-fx="up" data-at=".25">우리 업종 공고만<br><em>매일 아침</em> 받아보세요</div>
+  <div class="p" data-fx="up" data-at=".5">키워드로 고른 나라장터 입찰공고를<br>앱 알림 · 메일로 보내 드려요</div>
+  <div class="btn" data-fx="pop" data-at=".8">무료 체험 시작하기</div>
+  <div class="url" data-fx="up" data-at="1">bizone.dscloud.biz</div>
+  <div class="disc" data-fx="up" data-at="1.2">Bizone은 조달청·나라장터와 무관한 민간 서비스입니다.<br>공고 내용은 반드시 나라장터 원문으로 확인하세요.</div>`);
+const TOTAL = t0;
+
+const stage = document.getElementById("stage");
+S.forEach(sc => { const d = document.createElement("div"); d.className = "scene " + sc.cls; d.innerHTML = sc.html; stage.appendChild(d); sc.el = d;
+  sc.fx = [...d.querySelectorAll("[data-fx]")].concat(d.matches("[data-fx]") ? [d] : []);
+  sc.cnt = [...d.querySelectorAll("[data-count]")]; sc.grow = [...d.querySelectorAll("[data-grow]")]; });
+document.getElementById("bars").innerHTML = S.map(() => "<i><b></b></i>").join("");
+const barEls = [...document.querySelectorAll("#bars b")];
+document.getElementById("wk").textContent = (W.label || "") + " 주간 브리핑";
+document.getElementById("chip").textContent = P.sector || "";
+
+const cl = x => Math.max(0, Math.min(1, x));
+const out3 = x => 1 - Math.pow(1 - x, 3);
+const back = x => { const c = 1.7; return 1 + (c + 1) * Math.pow(x - 1, 3) + c * Math.pow(x - 1, 2); };
+function fx(el, k, p){
+  const e = out3(p);
+  if (k === "up") el.style.transform = `translateY(${(1 - e) * 70}px)`;
+  else if (k === "left") el.style.transform = `translateX(${(1 - e) * -90}px)`;
+  else if (k === "pop") el.style.transform = `scale(${.82 + .18 * back(p)})`;
+  el.style.opacity = cl(p * 1.6);
+}
+window.__total = TOTAL;
+window.__setTime = function(t){
+  const b = document.querySelectorAll(".blob");
+  b[0].style.transform = `translate(${Math.sin(t * .5) * 80}px,${Math.cos(t * .4) * 60}px)`;
+  b[1].style.transform = `translate(${Math.cos(t * .45) * -90}px,${Math.sin(t * .35) * 70}px)`;
+  b[2].style.transform = `translate(${Math.sin(t * .3) * 60}px,${Math.cos(t * .5) * -50}px)`;
+  S.forEach((sc, i) => {
+    const L = t - sc.s, dur = sc.e - sc.s;
+    barEls[i].style.width = (cl(L / dur) * 100) + "%";
+    const on = t >= sc.s && (t < sc.e || i === S.length - 1);
+    if (!on) { sc.el.style.opacity = 0; return; }
+    const outP = i === S.length - 1 ? 0 : cl((L - (dur - .35)) / .35);       // 끝 0.35초: 위로 빠지며 사라짐
+    sc.el.style.opacity = 1 - outP;
+    sc.el.style.transform = `translateY(${-out3(outP) * 80}px)`;
+    sc.fx.forEach(el => fx(el, el.dataset.fx, cl((L - (+el.dataset.at || 0)) / .55)));
+    sc.cnt.forEach(el => { const p = out3(cl((L - (+el.dataset.at || 0)) / (+el.dataset.dur || 1)));
+      el.textContent = Math.round((+el.dataset.count) * p).toLocaleString("ko-KR"); });
+    sc.grow.forEach(el => { el.style.width = (out3(cl((L - (+el.dataset.at || 0)) / .8)) * (+el.dataset.grow) * 100) + "%"; });
+  });
+};
+window.__setTime(0);
+window.__ready = document.fonts.ready.then(() => true);
+</script>
+</body>
+</html>
