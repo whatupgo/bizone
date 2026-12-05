@@ -321,7 +321,7 @@ python dev\seed.py --reset   # dev/data 초기화
   옵션 `-One`(하나만) `-Check`(①만) `-Peek`(목록만) `-Force`(임시저장 목록 비움) `-Category 이름`. 블로그 아이디는 글쓰기 주소에서 읽어 `_blogid.txt` 에 기억.
   (2026-12-03 사용자 요청: 한 업종씩 → 그 주 업종 모두 임시저장으로 바꿈. 예전 `-Done`/`_post.json` 은 없앰 — 남아 있으면 자동으로 `_drafts.json` 으로 옮김)
   토큰: 관리자 '🤖 자동 입력 토큰'(`POST admin/weekly/bot-token`, `data/blogbot.json` 에 sha256 만) → `dev/naver_blog/token.txt`(git 제외).
-  `blogbot/*` 는 로그인 쿠키 없이 토큰만, next·posted 두 가지뿐. Claude Code 스킬 `naver-blog-post`(사용자 ~/.claude/skills)
+  `blogbot/*` 는 로그인 쿠키 없이 토큰만, next·posted·notify(PC 자동 실행 결과 → 텔레그램, 600자·1시간 6번, 2026-12-05) 세 가지뿐. 자동 실행 = Windows 작업 스케줄러 "Bizone 블로그 임시저장"(PC 로그인 때) → `dev/naver_blog/auto.ps1`(기록 auto.log). Claude Code 스킬 `naver-blog-post`(사용자 ~/.claude/skills)
   - 주의: PowerShell 에서 `-s=$session` 처럼 `-` 로 시작하는 인자 안 변수는 안 펼쳐짐 → `"-s=$session"` 로 감쌀 것(2026-12-03 실제 발생: 로그인 안 된 새 브라우저가 열림)
   - 네이버 에디터 선택자(2026-12): iframe `#mainFrame`, 제목 `.se-documentTitle .se-text-paragraph`, 본문 `.se-component.se-text .se-text-paragraph`,
     발행 설정 `button[class*=publish_btn]`, 태그 `[class*=layer_publish] input[class*=tag_input]`, 카테고리 `button[class*=selectbox_button]` → `label[class*=radio_label]`,

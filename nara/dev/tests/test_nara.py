@@ -1603,6 +1603,22 @@ class TestWeekly(Base):
         self.assertTrue(w["bot"]["has"] and w["bot"]["used"])
         it = next(p for p in w["weeks"][0]["posts"] if p["slug"] == "it")
         self.assertEqual(it["blogUrl"], "https://blog.naver.com/x/224000000001")
+        import telegram                                                                # PC 자동 임시저장 결과 → 텔레그램
+        sent = []
+        orig, telegram.notify = telegram.notify, lambda text, link_url=None: sent.append(text) or True
+        try:
+            nara_app.BOT_NOTIFY.clear()
+            self.assertEqual(c.post("/nara/api/blogbot/notify", {"text": "x"})["status"], 401)
+            self.assertEqual(c.post("/nara/api/blogbot/notify", {"text": "  "}, headers=good)["status"], 400)
+            r = c.post("/nara/api/blogbot/notify", {"text": "임시저장 3개\x07" + "가" * 900}, headers=good)["json"]
+            self.assertTrue(r["ok"] and r["sent"])
+            self.assertTrue(sent[0].startswith("[Bizone 블로그] 임시저장 3개가") and len(sent[0]) <= 620)
+            for _ in range(5):
+                c.post("/nara/api/blogbot/notify", {"text": "y"}, headers=good)
+            self.assertEqual(c.post("/nara/api/blogbot/notify", {"text": "z"}, headers=good)["status"], 429)
+        finally:
+            telegram.notify = orig
+            nara_app.BOT_NOTIFY.clear()
         a.post("/nara/api/admin/weekly/bot-token")                                     # 다시 발급 → 옛 토큰 무효
         self.assertEqual(c.get("/nara/api/blogbot/next", headers=good)["status"], 401)
 

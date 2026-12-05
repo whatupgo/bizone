@@ -406,6 +406,7 @@ def _word_list(s, n_words=30, n_len=30):
 
 
 TOO_MANY = ("429 Too Many Requests", {"ok": False, "error": "요청이 많습니다. 잠시 후 다시 시도해 주세요."})
+BOT_NOTIFY = []   # blogbot/notify 보낸 시각 (프로세스마다, 1시간 6번)
 
 
 def rate_ok(ip):
@@ -1038,6 +1039,18 @@ def _route(r, sr):
             if not p:
                 return fail(sr, "글이 없습니다.", "404 Not Found")
             return reply(sr, {"ok": True, "blogPosted": p["blogPosted"], "next": weekly.next_to_post()})
+        if a == "blogbot/notify" and r.method == "POST":
+            # PC 자동 임시저장(작업 스케줄러) 결과를 텔레그램으로 — 짧은 글만, 1시간 6번까지 (2026-12-05)
+            text = re.sub(r"[\x00-\x08\x0b-\x1f\x7f]", "", r.s("text"))[:600].strip()
+            if not text:
+                return fail(sr, "알림 내용이 없습니다.", "400 Bad Request")
+            now = time.time()
+            BOT_NOTIFY[:] = [t for t in BOT_NOTIFY if now - t < 3600]
+            if len(BOT_NOTIFY) >= 6:
+                return fail(sr, "알림을 너무 자주 보냈습니다.", "429 Too Many Requests")
+            BOT_NOTIFY.append(now)
+            import telegram
+            return reply(sr, {"ok": True, "sent": bool(telegram.notify("[Bizone 블로그] " + text))})
         return fail(sr, "없는 기능입니다.", "404 Not Found")
 
     # ---------- Bizone 안드로이드 앱 (쿠키 대신 기기 토큰) — app_api.py

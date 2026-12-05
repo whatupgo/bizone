@@ -17,6 +17,7 @@ __pycache__/
 # 네이버 블로그 반자동 게시 도구 — 토큰·임시 파일
 /nara/dev/naver_blog/token.txt
 /nara/dev/naver_blog/_*
+/nara/dev/naver_blog/*.log
 /nara/dev/naver_blog/.playwright-cli/
 /nara/dev/naver_blog/*.png
 /nara/dev/naver_blog/*.yml
