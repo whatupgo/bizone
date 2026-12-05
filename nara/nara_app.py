@@ -956,8 +956,13 @@ def _route(r, sr):
             return [b""]
         return page(sr, "admin.html", [("X-Robots-Tag", "noindex, nofollow")])
     if p == "healthz":
+        try:
+            import sqlite3
+            sqlite = sqlite3.sqlite_version
+        except ImportError:
+            sqlite = ""
         return reply(sr, {"ok": True, "python": sys.version.split()[0], "writable": os.access(DATA, os.W_OK),
-                          "needSetup": not users()})
+                          "needSetup": not users(), "sqlite": sqlite})
     if not p.startswith("api/"):
         return fail(sr, "없는 주소입니다.", "404 Not Found")
     a = p[4:]
