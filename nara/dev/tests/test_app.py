@@ -323,6 +323,28 @@ class TestAppNotices(AppBase):
         self.assertNotIn("Access-Control-Allow-Origin", dict(r["headers"]))
         self.assertEqual(Client().post("/nara/api/public/top", {})["status"], 405)
 
+    def test_result_links(self):
+        """개찰결과 '원문 보기' = 그 공고의 입찰공고 상세 화면 (같은 번호 입찰공고 주소, 없으면 번호로 만듦)"""
+        self.assertEqual(app_api.bid_link("R26BK01876012", "000"),
+                         "https://www.g2b.go.kr/link/PNPE027_01/single/?bidPbancNo=R26BK01876012&bidPbancOrd=000")
+        self.assertEqual(app_api.bid_link("R26BK01876012", "1"),
+                         "https://www.g2b.go.kr/link/PNPE027_01/single/?bidPbancNo=R26BK01876012&bidPbancOrd=001")
+        self.assertEqual(app_api.bid_link("R26BK01876012", ""), app_api.G2B_BID % ("R26BK01876012", "000"))
+        for no, o in (("", "000"), ("R26&x=1", "000"), ("R26BK01876012", "00a"), (None, None)):
+            self.assertEqual(app_api.bid_link(no, o), app_api.G2B)
+        tok = self.login()
+        self.paid()
+        d0 = datetime.date.today().strftime("%Y%m%d")
+
+        def aw(no, name):
+            return {"_구분": "용역", "bidNtceNo": no, "bidNtceOrd": "000", "bidClsfcNo": "1", "rbidNo": "0", "bidNtceNm": name,
+                    "sucsfbidAmt": "88000000", "rlOpengDt": "2026-12-01 11:00:00"}
+        self.raw(d0, bids=[self.bid("R26BK00000001", "정보화 사업")],
+                 awards=[aw("R26BK00000001", "정보화 사업"), aw("R26BK00000002", "정보화 다른 사업")])
+        url = {x["id"]: x["url"] for x in self.api("GET", "notices", tok)["json"]["items"]}
+        self.assertEqual(url["r:R26BK00000001-000-1-0"], url["b:R26BK00000001-000"])
+        self.assertEqual(url["r:R26BK00000002-000-1-0"], app_api.G2B_BID % ("R26BK00000002", "000"))
+
     def test_results(self):
         """개찰결과(낙찰정보)도 회원 조건으로 골라 줌 — 금액 조건은 낙찰금액, 푸시 건수에는 안 셈"""
         tok = self.login()
@@ -342,6 +364,7 @@ class TestAppNotices(AppBase):
         self.assertEqual((r["kind"], r["amount"], r["rate"], r["winner"], r["bidders"], r["opening"], r["agency"], r["deadline"]),
                          ("result", 88000000, 87.912, "(주)다라", 12, "2026-12-01 15:00", "가나시 정보과", ""))
         self.assertNotIn("홍길동", json.dumps(items))                              # 필요한 칸만
+        self.assertEqual(r["url"], app_api.G2B)                                     # 번호 모양이 이상하면 나라장터 첫 화면
         d2 = (datetime.date.today() - datetime.timedelta(days=2)).strftime("%Y%m%d")
         os.makedirs(os.path.join(TMP, "award"), exist_ok=True)                      # 개찰결과만 있는 날도 목록에
         with open(os.path.join(TMP, "award", d2 + ".json"), "w", encoding="utf-8") as f:

@@ -34,6 +34,16 @@ MAX_DEVICES = 5
 DEFAULT_DAYS, MAX_DAYS = 7, 14
 SEEN_EVERY = 3600                               # 기기 '마지막 사용' 기록 간격(초) — 매 요청마다 파일 쓰지 않게
 G2B = "https://www.g2b.go.kr/"
+# 입찰공고 상세 화면 — 입찰공고 API 의 bidNtceDtlUrl 과 같은 형식. 낙찰정보 API 엔 주소 칸이 없어 공고번호로 만든다 (2026-12-05)
+G2B_BID = "https://www.g2b.go.kr/link/PNPE027_01/single/?bidPbancNo=%s&bidPbancOrd=%s"
+
+
+def bid_link(no, ord_=""):
+    """공고번호·차수로 나라장터 입찰공고 상세 주소. 번호 모양이 이상하면 나라장터 첫 화면"""
+    no, ord_ = str(no or "").strip(), str(ord_ or "").strip() or "000"
+    if not re.fullmatch(r"[A-Za-z0-9]{6,24}", no) or not re.fullmatch(r"\d{1,3}", ord_):
+        return G2B
+    return G2B_BID % (no, ord_.zfill(3))
 
 BID_KEYS = ("_구분", "bidNtceNo", "bidNtceOrd", "bidNtceNm", "ntceInsttNm", "dminsttNm", "asignBdgtAmt", "presmptPrce",
             "bidNtceDt", "bidClseDt", "opengDt", "cntrctCnclsMthdNm", "bidNtceDtlUrl")
@@ -426,6 +436,8 @@ def notices(rec, days=DEFAULT_DAYS, today=None):
                             "url": url if url.startswith("https://") else G2B})
         got.sort(key=lambda x: (x["deadline"] or "9999", x["id"]))
         res = []
+        bid_url = {(str(b.get("bidNtceNo", "")), str(b.get("bidNtceOrd", ""))): b.get("bidNtceDtlUrl") for b in idx["bids"]
+                   if str(b.get("bidNtceDtlUrl", "")).startswith("https://")} if m["results"] else {}
         for it in (idx.get("awards", []) if m["results"] else []):   # 개찰결과 — 금액 조건은 낙찰금액(bizone.AMOUNT_KEYS)
             hits = bizone.match(m, it, "bidNtceNm")
             if hits is None:
@@ -440,7 +452,9 @@ def notices(rec, days=DEFAULT_DAYS, today=None):
                         "amount": bizone.item_amount(it) or None, "rate": _num(it.get("sucsfbidRate")),
                         "winner": str(it.get("bidwinnrNm", "")).strip(), "bidders": _int(it.get("prtcptCnum")),
                         "method": "", "deadline": "", "opening": _t(it.get("rlOpengDt")), "posted": _t(it.get("rlOpengDt")),
-                        "keywords": [h for h in hits if h != "*"], "received": it.get("_got") or idx["received"], "url": G2B})
+                        "keywords": [h for h in hits if h != "*"], "received": it.get("_got") or idx["received"],
+                        "url": bid_url.get((str(it.get("bidNtceNo", "")), str(it.get("bidNtceOrd", ""))))
+                               or bid_link(it.get("bidNtceNo"), it.get("bidNtceOrd"))})
         res.sort(key=lambda x: (x["opening"], x["id"]), reverse=True)   # 최근 개찰 먼저
         out += got + res
     return out, ""
