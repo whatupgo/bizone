@@ -102,6 +102,15 @@ dialog::backdrop{background:rgba(20,15,61,.5)}
 .dlg-b input,.dlg-b select{width:100%;height:40px;border:1.5px solid var(--line);border-radius:10px;padding:0 10px;background:var(--bg)}
 .dlg-b input:focus,.dlg-b select:focus{outline:none;border-color:var(--brand);background:#fff}
 .dlg-b input[readonly]{color:var(--muted)}
+.users{border:1.5px solid var(--line);border-radius:12px;padding:12px 14px;background:var(--bg)}
+.users h3{margin:0 0 8px;font-size:14px}
+.users table{width:100%;min-width:0;border-collapse:collapse;font-size:13px;margin-bottom:8px;table-layout:fixed}
+.users td{padding:5px 6px;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.users td:nth-child(3){width:38%}.users td:nth-child(4){width:44px}.users td:nth-child(5){width:84px}.users td:nth-child(6){width:64px}
+.users td .btn{height:30px;padding:0 10px;font-size:12.5px}
+.users .uadd{display:grid;grid-template-columns:1fr 1fr 1.6fr auto;gap:6px}
+.users .uadd input{height:36px;min-width:0}
+@media (max-width:760px){.users .uadd{grid-template-columns:1fr}}
 .dlg-f{padding:14px 22px;border-top:1px solid var(--line);display:flex;gap:8px;align-items:center}
 .dlg-f .sp{flex:1}
 .msg{min-height:20px;font-size:13px;font-weight:700}
@@ -153,10 +162,10 @@ dialog::backdrop{background:rgba(20,15,61,.5)}
       </select>
       <button class="btn" id="smsAllBtn" hidden>💬 모두에게 문자</button>
       <button class="btn primary" id="addBtn">＋ 회원 추가</button>
-      <a class="btn" href="api/automate/file?c=&amp;f=members.xlsx">⬇ members.xlsx</a>
+      <a class="btn" href="api/automate/file?c=&amp;f=members.xlsx">⬇ 엑셀로 내려받기</a>
     </div>
     <div class="tablewrap"><table><thead id="mHead"></thead><tbody id="mBody"></tbody></table></div>
-    <p class="hint">줄을 누르면 고칠 수 있어요. 저장하면 bizone/members.xlsx 에 바로 반영되고, 평일 20시 자동 수집에 쓰입니다. 회원코드는 자동 발급·변경 불가.</p>
+    <p class="hint">줄을 누르면 고칠 수 있어요. 저장하면 회원 DB(bizone.db)에 바로 반영되고, 자동 수집·앱·메일에 쓰입니다. 엑셀은 내려받기용(올려도 반영 안 됨). 회원코드는 자동 발급·변경 불가.</p>
   </section>
 
   <section id="pRenewals" hidden>
@@ -167,7 +176,7 @@ dialog::backdrop{background:rgba(20,15,61,.5)}
     </div>
     <div class="tablewrap"><table><thead><tr><th>접수번호</th><th>연장신청일시</th><th>회원코드</th><th>사업명</th><th>사업자번호</th><th>이름</th><th>연락처</th><th>지금</th><th>신청</th><th>금액</th><th>상태</th><th>이용기간</th><th>처리자</th><th>메모</th><th></th></tr></thead><tbody id="rnBody"></tbody></table></div>
     <p class="hint">회원이 홈페이지 '연장신청'을 하면 여기에 대기로 들어오고 텔레그램으로 알려 드려요. 입금을 확인한 뒤 <b>승인</b>하면
-      members.xlsx 의 요금제·이용종료일이 바뀌고(남은 유료 기간이 있으면 그 다음 날부터 이어 붙임) 다음 자동 수집(평일 20시)부터 다시 발송됩니다.</p>
+      회원 DB 의 요금제·이용종료일이 바뀌고(남은 유료 기간이 있으면 그 다음 날부터 이어 붙임) 다음 자동 수집(평일 20시)부터 다시 발송됩니다.</p>
   </section>
 
   <section id="pCancels" hidden>
@@ -177,7 +186,7 @@ dialog::backdrop{background:rgba(20,15,61,.5)}
       <a class="btn" href="api/automate/file?c=&amp;f=cancels.xlsx">⬇ cancels.xlsx</a>
     </div>
     <div class="tablewrap"><table><thead><tr><th>접수번호</th><th>해지신청일시</th><th>회원코드</th><th>사업명</th><th>사업자번호</th><th>이름</th><th>연락처</th><th>이메일</th><th>상태</th><th>해지일자</th><th>처리자</th><th>메모</th><th></th></tr></thead><tbody id="cBody"></tbody></table></div>
-    <p class="hint">승인하면 cancels.xlsx 에 해지일자가 기록되고, members.xlsx 의 그 회원 줄에 해지여부 Y·해지일자·사용 N 이 들어가 자동 수집에서 빠집니다.</p>
+    <p class="hint">승인하면 해지 목록에 해지일자가 기록되고, 회원 DB 의 그 회원 줄에 해지여부 Y·해지일자·사용 N 이 들어가 자동 수집에서 빠집니다.</p>
   </section>
 
   <section id="pReports" hidden>
@@ -478,10 +487,42 @@ function openMember(m){
   $("#dlgTitle").textContent = m ? `${m.name || "(이름 없음)"} — ${m.code || "코드 미발급"}` : "회원 추가";
   $("#dlgState").innerHTML = m ? state(m)[1] + (m._freeUntil && !yes(m.cancelled) ? ` <span class="hint">${esc(m._freeUntil)}부터 발송 중지${m._expired ? " (연장신청 승인 또는 요금제·이용종료일 수정 시 재개)" : ""}</span>` : "") : "";
   $("#dlgBody").innerHTML = COLS.map(c => field(c[0], c[1], m ? m[c[0]] : (c[0] === "kinds" ? "용역" : ""))).join("") +
-    (m && m._error ? `<div class="wide msg err">⚠ ${esc(m._error)}</div>` : "");
+    (m && m._error ? `<div class="wide msg err">⚠ ${esc(m._error)}</div>` : "") +
+    (m ? `<div class="wide users" id="usersBox"></div>` : "");
+  if (m) renderUsers(m._users || []);
   $("#delBtn").hidden = !m; $("#notifyBtn").hidden = !m; $("#notifyCancelBtn").hidden = !m; $("#smsBtn").hidden = !m; $("#dlgMsg").textContent = ""; $("#dlgMsg").className = "msg";
   $("#dlg").showModal();
 }
+const fmtPhone = p => { const d = String(p || "").replace(/\D/g, ""); return d.length === 11 ? d.replace(/(\d{3})(\d{4})(\d{4})/, "$1-$2-$3") : d.length === 10 ? d.replace(/(\d{2,3})(\d{3,4})(\d{4})/, "$1-$2-$3") : p || ""; };
+/* 함께 쓰는 사람 — 연간 요금제는 대표 포함 최대 3명 (앱 로그인·푸시·매일 메일). 입력 칸엔 name 이 없어 회원 저장에 안 섞임 */
+function renderUsers(list){
+  const m = CUR, max = m._maxUsers || 1, box = $("#usersBox");
+  CUR._users = list;
+  const rows = list.map(u => `<tr><td>${esc(u.name)}</td><td>${esc(fmtPhone(u.phone))}</td><td>${esc(u.email)}</td>` +
+    `<td>${u.active ? "" : '<span class="pill p-off" title="요금제 인원 초과 — 연간이면 다시 사용">쉼</span>'}</td>` +
+    `<td class="hint">${esc(String(u.added || "").slice(0, 10))}</td>` +
+    `<td><button type="button" class="btn" data-uid="${esc(u.id)}">빼기</button></td></tr>`).join("");
+  box.innerHTML = `<h3>👥 함께 쓰는 사람 <span class="hint">대표 포함 ${1 + list.filter(u => u.active).length}/${max}명 · ` +
+    `${max > 1 ? "추가한 사람도 앱 로그인·푸시·매일 메일을 받아요" : "연간 요금제에서 대표 포함 최대 3명까지 (지금은 대표만)"}</span></h3>` +
+    `<table><tr><td><b>${esc(m.person)}</b> <span class="hint">대표</span></td><td>${esc(m.phone)}</td><td>${esc(m.email)}</td><td></td><td></td><td></td></tr>${rows}</table>` +
+    (max > 1 && list.length < max - 1 ? `<div class="uadd"><input id="uName" placeholder="이름" autocomplete="off">` +
+      `<input id="uPhone" placeholder="연락처 010-0000-0000" autocomplete="off"><input id="uEmail" placeholder="이메일 (로그인 인증번호·매일 메일)" autocomplete="off">` +
+      `<button type="button" class="btn primary" id="uAdd">추가</button></div>` : "");
+}
+$("#dlgBody").addEventListener("keydown", e => { if (e.key === "Enter" && e.target.closest(".uadd")) { e.preventDefault(); $("#uAdd").click(); } });
+$("#dlgBody").addEventListener("click", async e => {
+  const add = e.target.closest("#uAdd"), del = e.target.closest("[data-uid]");
+  if (!CUR || !(add || del)) return;
+  let r;
+  if (add) {
+    r = await post("api/admin/members/users/add", {code: CUR.code, name: $("#uName").value.trim(), phone: $("#uPhone").value.trim(), email: $("#uEmail").value.trim()});
+  } else {
+    if (!confirm("이 사람을 함께 쓰는 사람에서 뺄까요? 앱에서 바로 로그아웃되고 메일도 안 가요.")) return;
+    r = await post("api/admin/members/users/remove", {code: CUR.code, id: del.dataset.uid});
+  }
+  if (!r.ok) { $("#dlgMsg").textContent = r.error || "처리하지 못했습니다"; $("#dlgMsg").className = "msg err"; return; }
+  $("#dlgMsg").textContent = ""; renderUsers(r.users.filter(u => !u.owner)); toast(add ? "추가했습니다" : "뺐습니다"); loadMembers();
+});
 $("#mBody").onclick = e => { const tr = e.target.closest("tr[data-code]"); if (tr) openMember(MEMBERS.find(m => m.code === tr.dataset.code)); };
 $("#addBtn").onclick = () => openMember(null);
 $("#cancelBtn").onclick = () => $("#dlg").close();
@@ -505,7 +546,7 @@ $("#mForm").onsubmit = async e => {
   toast(`텔레그램으로 ${b.dataset.kind === "cancel" ? "해지" : "신청"} 알림을 보냈어요`);
 });
 $("#delBtn").onclick = async () => {
-  if (!CUR || !confirm(`${CUR.name} (${CUR.code}) 회원을 members.xlsx 에서 삭제할까요?\n되돌릴 수 없습니다. 해지 처리만 하려면 '해지여부'를 Y 로 저장하세요.`)) return;
+  if (!CUR || !confirm(`${CUR.name} (${CUR.code}) 회원을 삭제할까요? (함께 쓰는 사람도 같이 지워짐)\n되돌릴 수 없습니다. 해지 처리만 하려면 '해지여부'를 Y 로 저장하세요.`)) return;
   const r = await post("api/admin/members/delete", {code: CUR.code});
   if (!r.ok) { alert(r.error); return; }
   $("#dlg").close(); toast("삭제했습니다"); loadMembers();
@@ -535,7 +576,7 @@ $("#rnBody").onclick = async e => {
   const ok = e.target.dataset.ok, no = e.target.dataset.no;
   if (ok) {
     const c = RENEWALS.find(x => x.no === ok);
-    if (!confirm(`${c.name} (${c.bizno}) — ${c.plan} ${c.price}원\n입금을 확인했고 연장을 승인할까요?\n\n· 이용기간 ${c._newPeriod || ""}\n· members.xlsx 요금제 ${c.plan}·이용종료일 기록, 사용 Y`)) return;
+    if (!confirm(`${c.name} (${c.bizno}) — ${c.plan} ${c.price}원\n입금을 확인했고 연장을 승인할까요?\n\n· 이용기간 ${c._newPeriod || ""}\n· 회원 DB 요금제 ${c.plan}·이용종료일 기록, 사용 Y`)) return;
     const r = await post("api/admin/renewals/approve", {no: ok});
     if (!r.ok) { alert(r.error); return; }
     toast(`승인했습니다 (${r.period})`); loadRenewals(); loadMembers();
@@ -569,7 +610,7 @@ $("#cBody").onclick = async e => {
   const ok = e.target.dataset.ok, no = e.target.dataset.no;
   if (ok) {
     const c = CANCELS.find(x => x.no === ok);
-    if (!confirm(`${c.name} (${c.bizno}) 해지를 승인할까요?\n\n· cancels.xlsx 에 해지일자 기록\n· members.xlsx 해지여부 Y, 사용 N`)) return;
+    if (!confirm(`${c.name} (${c.bizno}) 해지를 승인할까요?\n\n· 해지 목록에 해지일자 기록\n· 회원 해지여부 Y, 사용 N`)) return;
     const r = await post("api/admin/cancels/approve", {no: ok});
     if (!r.ok) { alert(r.error); return; }
     toast(r.warning || "해지 승인했습니다"); loadCancels(); loadMembers();

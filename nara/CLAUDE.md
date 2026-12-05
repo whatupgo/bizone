@@ -89,6 +89,24 @@ python dev\seed.py --reset   # dev/data 초기화
 - 작업 흐름: 수정 → `dev\test.ps1` → 커밋 → `git push origin main` → `dev\deploy.ps1` → File Station 업로드 → `-Check` → `-Mark`
   → `git push origin <새 deploy 태그>`. `git push --tags`/`--all` 은 쓰지 말 것(의도치 않은 태그·브랜치 공개 방지)
 
+## 회원 DB (SQLite, 2026-12-05) — 아래 글의 members.xlsx·cancels.xlsx·renewals.xlsx 는 이제 이 DB
+- `memberdb.py`: 회원 폴더(NARA_PRESETS = 운영 bizone-data/bizone)의 `bizone.db` (표준 sqlite3, NAS 3.34.1 — RETURNING·STRICT·DROP COLUMN 금지).
+  표 members·cancels·renewals(칸 = bizone 의 *_COLS 키, 모두 TEXT, 순서 = id) · users(함께 쓰는 사람) · meta. 쓰기는 BEGIN IMMEDIATE, 새 DB 파일은 `_own`
+- `bizone._db(folder)`: 처음 한 번 예전 엑셀(없으면 txt)을 한 트랜잭션으로 옮기고 meta 'migrated' 기록, 엑셀은 `before_db/YYYYMMDD_<이름>` 으로 치움
+  (여러 프로세스가 동시에 와도 한 번만). 그 뒤 엑셀을 다시 올려도 **반영 안 됨** — DB 가 원본
+- 관리자 내려받기 `api/automate/file?c=&f=members.xlsx|cancels.xlsx|renewals.xlsx` = DB 에서 새로 만든 엑셀(`export_xlsx`, `_export/`), members.xlsx 는 '함께쓰는사람' 시트 포함
+- 기존 함수 이름(member_rows·save_member_rows·add_member·cancel_rows·write_cancels·renewal_rows·write_renewals·load_members)은 그대로, 속만 DB
+
+## 함께 쓰는 사람 (2026-12-05) — 연간 요금제 대표 포함 최대 3명
+- `bizone.MAX_USERS={"연간":3}`, 그 외 1. 대표 = members 줄(이름·연락처·이메일), 추가 사용자 = users 표. 관심 조건은 회사 단위로 같이 씀
+- `member_users(rec)`: 대표 먼저(id 'owner') + 추가 사용자 등록순, 요금제 인원 넘는 사람은 **지우지 않고 active=False(쉼)** → 다시 연간이면 돌아옴
+- `find_login(bizno, phone)`: 앱 로그인은 사업자번호 + 그 사람 연락처, 인증번호는 **그 사람 이메일**로. 기기 기록에 phone 저장(예전 기록은 대표)
+  `app_api.device()` 가 매 요청 사람·active 확인 → 빠지거나 쉬면 토큰 삭제(401). `_push_targets` 도 active 만. 매일 메일은 `daily_mail.recipients`(대표 + active, 중복 제거)로 한 통씩
+- 앱 API(대표만, 회원당 1시간 10회 `USERS_RATE`): `POST app/users/add {name, phone, email}`, `POST app/users/remove {id}` → 응답 `member`(= me). 빼면 그 사람 기기 로그아웃(`drop_devices`, locked 밖)
+  `me`/`member_info(rec, user)` 에 `users {max, annualMax, isOwner, canManage, list[가린 연락처·이메일, owner, active, me]}`·`me {name, owner, email}`
+- 관리자: 회원 목록 `_users`·`_maxUsers`, `POST api/admin/members/users/add {code,name,phone,email}`·`users/remove {code,id}` (응답 users), 회원 창 '👥 함께 쓰는 사람'. 회원 삭제 시 users 도 삭제
+- 홈페이지 요금제·FAQ·약관(제10조)·개인정보처리방침(항목 표)에 같은 내용
+
 ## bizone 자동화 (그날 입찰공고·사전규격 전체 1회 수집 → 회원별 xlsx)
 - 회원 조건: `bizone/members.xlsx` (운영: bizone-data 공유 폴더, 예전 web/blog/bizone) 첫 시트 한 줄 = 한 업체. 열(1행 제목으로 인식):
   회원코드 | 업체명 | 포함 | 제외 | 구분(용역/물품/공사/전체, 기본 용역) | 금액(5000만~10억) | 사전규격(Y/N) | 사용(Y/N) | 메모

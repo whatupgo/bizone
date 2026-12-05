@@ -13,6 +13,7 @@ from unittest import mock
 from test_nara import TMP, Client, SignupBase, nara_app
 
 app_api = nara_app.app_api
+import daily_mail  # noqa: E402
 mail = nara_app.mail
 
 
@@ -673,3 +674,118 @@ class TestPush(AppBase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestUsers(AppBase):
+    """함께 쓰는 사람 (연간 요금제 대표 포함 3명) — 앱 대표 관리·추가 사용자 로그인·푸시 대상·관리자 API·매일 메일 주소"""
+    P2, P3 = "010-2222-3333", "010-4444-5555"
+
+    def plan(self, plan):
+        rows = self.rows()
+        rows[0]["plan"] = plan
+        rows[0]["until"] = "2099-12-31" if plan in ("월간", "연간") else ""
+        nara_app.bizone.save_member_rows(rows, self.dir)
+
+    def add(self, tok, name, phone, email):
+        return self.api("POST", "users/add", tok, {"name": name, "phone": phone, "email": email})
+
+    def test_owner_adds_and_extra_logs_in(self):
+        tok = self.login()
+        r = self.add(tok, "이몽룡", self.P2, "lee@example.com")
+        self.assertEqual(r["status"], 400)                       # 무료는 대표만
+        self.assertIn("연간", r["json"]["error"])
+        me = self.api("GET", "me", tok)["json"]["member"]
+        self.assertEqual((me["users"]["max"], me["users"]["isOwner"], me["me"]["owner"]), (1, True, True))
+        self.plan("연간")
+        self.assertEqual(self.add(tok, "이몽룡", self.P2, "nope")["status"], 400)      # 이메일 형식
+        self.assertEqual(self.add(tok, "이몽룡", self.PHONE, "lee@example.com")["status"], 400)   # 대표 연락처와 같음
+        r = self.add(tok, "이몽룡", self.P2, "lee@example.com")
+        self.assertEqual(r["status"], 200, r["json"])
+        lst = r["json"]["member"]["users"]["list"]
+        self.assertEqual([u["name"] for u in lst], ["홍길동", "이몽룡"])
+        self.assertNotIn("lee@example.com", json.dumps(lst))     # 앱에는 가린 주소만
+        self.assertEqual(self.add(tok, "성춘향", self.P3, "sung@example.com")["status"], 200)
+        r = self.add(tok, "방자", "010-6666-7777", "bang@example.com")
+        self.assertEqual(r["status"], 400)                       # 대표 포함 3명까지
+        # 추가 사용자 로그인 — 인증번호는 그 사람 메일로
+        self.assertEqual(self.code(phone=self.P2)["status"], 200)
+        self.assertEqual(self.mail.sent[-1]["to"], "lee@example.com")
+        r = self.verify(self.mail.code(), phone=self.P2)
+        self.assertEqual(r["status"], 200, r["json"])
+        tok2 = r["json"]["token"]
+        me2 = self.api("GET", "me", tok2)["json"]["member"]
+        self.assertEqual((me2["me"]["name"], me2["me"]["owner"], me2["users"]["canManage"]), ("이몽룡", False, False))
+        self.assertEqual(self.api("GET", "notices", tok2)["status"], 200)
+        self.assertEqual(self.add(tok2, "방자", "010-6666-7777", "bang@example.com")["status"], 403)   # 대표만
+        # 매일 메일 주소 = 대표 + 추가 사용자
+        rec = nara_app.bizone.find_member(self.BIZ1)
+        self.assertEqual(daily_mail.recipients(rec, self.dir), ["kimbiz@example.com", "lee@example.com", "sung@example.com"])
+        # 연간 → 월간: 추가 사용자는 지워지지 않고 쉼 → 토큰 끊김·로그인 거절
+        self.plan("월간")
+        self.assertEqual(self.api("GET", "me", tok2)["status"], 401)
+        self.assertEqual(self.code(phone=self.P3)["status"], 403)
+        self.assertEqual(daily_mail.recipients(nara_app.bizone.find_member(self.BIZ1), self.dir), ["kimbiz@example.com"])
+        self.assertEqual(self.api("GET", "me", tok)["status"], 200)       # 대표는 그대로
+        self.plan("연간")                                                  # 다시 연간이면 돌아옴
+        self.assertEqual(self.code(phone=self.P3)["status"], 200)
+
+    def test_remove_logs_out_and_push_targets(self):
+        self.plan("연간")
+        tok = self.login()
+        uid = self.add(tok, "이몽룡", self.P2, "lee@example.com")["json"]["member"]["users"]["list"][1]["id"]
+        self.code(phone=self.P2)
+        tok2 = self.verify(self.mail.code(), phone=self.P2)["json"]["token"]
+        for t in (tok, tok2):
+            self.assertEqual(self.api("POST", "fcm", t, {"token": "f" * 40 + t[:4], "enabled": True})["status"], 200)
+        self.assertEqual(len(app_api._push_targets(nara_app)), 2)
+        self.assertEqual(self.api("POST", "users/remove", tok, {"id": "owner"})["status"], 404)   # 대표는 못 뺌
+        r = self.api("POST", "users/remove", tok, {"id": uid})
+        self.assertEqual(r["status"], 200, r["json"])
+        self.assertEqual(len(r["json"]["member"]["users"]["list"]), 1)
+        self.assertEqual(self.api("GET", "me", tok2)["status"], 401)
+        self.assertEqual(len(app_api._push_targets(nara_app)), 1)
+        self.assertEqual(self.api("GET", "me", tok)["status"], 200)
+
+    def test_admin_users_and_export(self):
+        self.plan("연간")
+        a = self.admin()
+        code = self.rows()[0]["code"]
+        r = a.post("/nara/api/admin/members/users/add", {"code": code, "name": "이몽룡", "phone": self.P2, "email": "lee@example.com"})
+        self.assertTrue(r["json"]["ok"], r["json"])
+        m = a.get("/nara/api/admin/members")["json"]["members"][0]
+        self.assertEqual((m["_maxUsers"], [u["name"] for u in m["_users"]]), (3, ["이몽룡"]))
+        import zipfile
+        with open(nara_app.bizone.file_path("", "members.xlsx", folder=self.dir), "rb") as fh, zipfile.ZipFile(fh) as z:
+            alltext = "".join(z.read(n).decode("utf-8") for n in z.namelist() if n.endswith(".xml"))
+        self.assertIn("함께쓰는사람", alltext)                                  # 내려받기 엑셀 '함께쓰는사람' 시트
+        self.assertIn("이몽룡", alltext)
+        uid = m["_users"][0]["id"]
+        r = a.post("/nara/api/admin/members/users/remove", {"code": code, "id": uid})
+        self.assertEqual((r["json"]["ok"], len(r["json"]["users"])), (True, 1))
+        a.post("/nara/api/admin/members/users/add", {"code": code, "name": "성춘향", "phone": self.P3, "email": "s@example.com"})
+        self.assertTrue(a.post("/nara/api/admin/members/delete", {"code": code})["json"]["ok"])
+        self.assertEqual(nara_app.bizone.memberdb.users(nara_app.bizone._db(), code), [])   # 회원 삭제 → 사용자도
+
+
+class TestDbMigrate(unittest.TestCase):
+    """예전 members.xlsx·cancels.xlsx → bizone.db (한 번만), 엑셀은 before_db/ 로"""
+
+    def test_migrate_once(self):
+        import tempfile
+        b = nara_app.bizone
+        d = tempfile.mkdtemp(dir=TMP if os.path.isdir(TMP) else None)
+        head = [(c[1], 10, "") for c in b.MEMBER_COLS]
+        row = {"code": "000007", "name": "다라상사", "bizno": "1111111119", "person": "김대표", "phone": "010-1111-2222",
+               "email": "d@example.com", "include": "청소", "kinds": "용역", "active": "Y", "plan": "연간"}
+        b.write_xlsx(os.path.join(d, "members.xlsx"), [{"name": "회원목록", "cols": head, "rows": [[row.get(c[0], "") for c in b.MEMBER_COLS]]}])
+        b.write_xlsx(os.path.join(d, "cancels.xlsx"), [{"name": "해지", "cols": [(c[1], 10, "") for c in b.CANCEL_COLS],
+                                                                             "rows": [["1", "2026-12-01 10:00", "000007", "다라상사"]]}])
+        recs = b.member_rows(d)
+        self.assertEqual([(r["code"], r["name"], r["plan"]) for r in recs], [("000007", "다라상사", "연간")])
+        self.assertEqual([c["code"] for c in b.cancel_rows(d)], ["000007"])
+        self.assertFalse(os.path.exists(os.path.join(d, "members.xlsx")))
+        self.assertEqual(len(os.listdir(os.path.join(d, b.BEFORE_DB_DIR))), 2)
+        b._READY.discard(os.path.abspath(d))                 # 다른 프로세스처럼 다시 와도 두 번 옮기지 않음
+        b.write_xlsx(os.path.join(d, "members.xlsx"), [{"name": "회원목록", "cols": head, "rows": []}])
+        self.assertEqual(len(b.member_rows(d)), 1)
+        self.assertIn("members 1", b.memberdb.meta_get(d, "migrated"))

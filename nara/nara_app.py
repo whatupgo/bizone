@@ -546,8 +546,11 @@ def admin_api(r, a, me):
             ms = {m.get("code"): m for m in bizone.load_members()[0]} if bizone.member_rows() else {}
             rows = bizone.member_rows()
         sent = bizone._jread(SMS_SENT, {})
+        extra = bizone.users_by_code(rows)
         for row in rows:
             row["_smsAt"] = sent.get(row.get("code"), "")
+            row["_users"] = extra.get(row.get("code"), [])               # 함께 쓰는 사람 (대표 제외)
+            row["_maxUsers"] = bizone.max_users(row.get("plan"))
             m = ms.get(row.get("code"), {})
             row["_error"] = m.get("error", "")
             row["_active"] = bool(m.get("active"))
@@ -813,7 +816,27 @@ def admin_api(r, a, me):
             if not code or len(left) == len(rows):
                 return "404 Not Found", {"ok": False, "error": "없는 회원입니다."}
             bizone.save_member_rows(left)
+            bizone.memberdb.remove_users_of(bizone._db(), code)        # 함께 쓰는 사람도
         return "200 OK", {"ok": True}
+    if a in ("members/users/add", "members/users/remove"):        # 함께 쓰는 사람 (연간: 대표 포함 최대 3명)
+        code = r.s("code")
+        with locked():
+            rec = next((x for x in bizone.member_rows() if x.get("code") == code), None) if code else None
+            if not rec:
+                return "404 Not Found", {"ok": False, "error": "없는 회원입니다."}
+            if a.endswith("/add"):
+                email = r.s("email")
+                if not mail.EMAIL_RE.match(email):
+                    return "400 Bad Request", {"ok": False, "error": "이메일 주소를 확인해 주세요."}
+                u, err = bizone.add_user(rec, r.s("name"), r.s("phone"), email, by="관리자 " + me["name"])
+            else:
+                u = bizone.remove_user(rec, r.s("id"))
+                err = "" if u else "없는 사용자입니다."
+        if err:
+            return "400 Bad Request", {"ok": False, "error": err}
+        if a.endswith("/remove"):                    # 지운 사람의 앱 로그인도 끊음 (locked 밖 — drop_devices 가 따로 잠금)
+            app_api.drop_devices(sys.modules[__name__], rec.get("bizno"), u["phone"])
+        return "200 OK", {"ok": True, "users": bizone.member_users(rec)}
     if a in ("cancels/approve", "cancels/reject"):
         no = r.s("no")
         with locked():

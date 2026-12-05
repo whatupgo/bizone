@@ -539,18 +539,36 @@ def send_daily(res, folder=None, today=None):
         if not sum((r.get(k) or {}).get("count", 0) for k in ("bid", "pre", "award")):
             out["noItems"] += 1                     # 오늘 맞춤 공고 0건 → 메일 안 보냄
             continue
-        if not mail.EMAIL_RE.match(str(rec.get("email", "")).strip()):
+        tos = recipients(rec, folder)               # 대표 + 함께 쓰는 사람(연간 요금제, 쉬지 않는 사람)
+        if not tos:
             out["noEmail"] += 1
             continue
         path = os.path.join(folder, code, r["mail"]["file"])
-        try:
-            send_one(rec, m, today, path)
-        except (mail.MailError, OSError) as e:
-            out["errors"].append("%s: %s" % (code, str(e)[:120]))
-            if len(out["errors"]) >= 3:             # 설정 문제면 계속 해도 다 실패
-                break
-            continue
-        out["sent"] += 1
-        state[code] = day
-        bizone._jwrite(state_path, state)
+        ok = 0
+        for to in tos:
+            try:
+                send_one(rec, m, today, path, to=to)
+            except (mail.MailError, OSError) as e:
+                out["errors"].append("%s: %s" % (code, str(e)[:120]))
+                if len(out["errors"]) >= 3:         # 설정 문제면 계속 해도 다 실패
+                    break
+                continue
+            ok += 1
+            out["sent"] += 1
+        if ok:
+            state[code] = day
+            bizone._jwrite(state_path, state)
+        if len(out["errors"]) >= 3:
+            break
+    return out
+
+
+def recipients(rec, folder=None):
+    """매일 메일 받을 주소 — 대표 먼저, 형식 맞는 것만, 같은 주소 한 번"""
+    import mail
+    out = []
+    for e in bizone.user_emails(rec, folder):
+        e = str(e or "").strip()
+        if mail.EMAIL_RE.match(e) and e.lower() not in [x.lower() for x in out]:
+            out.append(e)
     return out

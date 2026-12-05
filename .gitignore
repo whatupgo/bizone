@@ -20,3 +20,9 @@ __pycache__/
 /nara/dev/naver_blog/.playwright-cli/
 /nara/dev/naver_blog/*.png
 /nara/dev/naver_blog/*.yml
+
+# 회원 DB (개인정보) — 2026-12-05
+*.db
+*.db-journal
+before_db/
+_export/

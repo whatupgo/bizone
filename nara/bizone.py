@@ -36,6 +36,7 @@ from xml.sax.saxutils import escape
 
 import datadir  # noqa: F401  웹 밖 데이터 폴더(bizone-data) 우선 — 다른 import·FOLDER 계산보다 먼저
 import core
+import memberdb
 
 FOLDER = os.environ.get("NARA_PRESETS") or os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "bizone")
 MEMBERS_FILE = "members.xlsx"
@@ -576,11 +577,65 @@ def _colmap(head):
     return colmap
 
 
+# ---- 회원 DB (memberdb, 2026-12-05) — 원본은 bizone.db, 엑셀은 관리자 내려받기용으로만 만듦
+MEMBER_KEYS = [c[0] for c in MEMBER_COLS]
+CANCEL_KEYS = [c[0] for c in CANCEL_COLS]
+RENEW_KEYS = [c[0] for c in RENEW_COLS]
+DB_TABLES = {"members": MEMBER_KEYS, "cancels": CANCEL_KEYS, "renewals": RENEW_KEYS}
+BEFORE_DB_DIR = "before_db"      # 옮긴 뒤 예전 엑셀을 넣어 두는 폴더 (다시 읽지 않음)
+_READY = set()
+
+
+def _db(folder=None):
+    """회원 DB 준비 → folder. 처음이면 예전 members.xlsx·cancels.xlsx·renewals.xlsx(없으면 예전 txt 조건)를 한 트랜잭션으로 옮기고
+    엑셀은 before_db/ 로 치움 (여러 프로세스가 동시에 와도 BEGIN IMMEDIATE 로 한 번만)"""
+    folder = folder or FOLDER
+    key = os.path.abspath(folder)
+    if key in _READY and memberdb.exists(folder):
+        return folder
+    moved = []
+    with memberdb.connect(folder, DB_TABLES, write=True) as con:
+        if not con.execute("SELECT v FROM meta WHERE k = 'migrated'").fetchone():
+            note = []
+            mpath = os.path.join(folder, MEMBERS_FILE)
+            if os.path.isfile(_fs(mpath)):
+                recs = _xlsx_member_rows(mpath)
+                moved.append(MEMBERS_FILE)
+            else:
+                recs = _legacy_rows(folder)
+            memberdb.insert_all(con, "members", MEMBER_KEYS, recs)
+            note.append("members %d" % len(recs))
+            for fname, table, cols in ((CANCELS_FILE, "cancels", CANCEL_COLS), (RENEWALS_FILE, "renewals", RENEW_COLS)):
+                if os.path.isfile(_fs(os.path.join(folder, fname))):
+                    got = _list_rows(fname, cols, folder)
+                    memberdb.insert_all(con, table, [c[0] for c in cols], got)
+                    moved.append(fname)
+                    note.append("%s %d" % (table, len(got)))
+            con.execute("INSERT OR REPLACE INTO meta (k, v) VALUES ('migrated', ?)", (memberdb.now_str() + " " + ", ".join(note),))
+    for fname in moved:                              # 옮긴 엑셀은 치움 → 누가 예전 파일을 고쳐도 헷갈리지 않게
+        try:
+            d = os.path.join(_fs(folder), _fs(BEFORE_DB_DIR))
+            os.makedirs(d, exist_ok=True)
+            os.replace(os.path.join(_fs(folder), _fs(fname)),
+                       os.path.join(d, _fs("%s_%s" % (datetime.date.today().strftime("%Y%m%d"), fname))))
+        except OSError:
+            pass
+    _READY.add(key)
+    return folder
+
+
+def _save_members(folder, recs):
+    memberdb.replace(_db(folder), "members", MEMBER_KEYS, recs)
+
+
 def member_rows(folder=None):
-    """members.xlsx 의 줄들 [{키: 값}] (빈 줄 제외, 파일 없으면 [])"""
-    path = os.path.join(folder or FOLDER, MEMBERS_FILE)
-    if not os.path.isfile(_fs(path)):
-        return []
+    """회원 줄들 [{키: 값}] (빈 줄 제외) — DB 에서"""
+    recs = memberdb.rows(_db(folder), "members", MEMBER_KEYS)
+    return [r for r in recs if any(r.values())]
+
+
+def _xlsx_member_rows(path):
+    """예전 members.xlsx 의 줄들 (DB 로 옮길 때만 씀)"""
     rows = read_xlsx(path)
     if not rows:
         return []
@@ -624,10 +679,7 @@ def member_block(rec, today=None):
 def add_member(data, folder=None):
     """홈페이지 신청 한 건 → members.xlsx. 같은 사업자번호 줄이 있으면 그 줄을 고침(입력일자·코드·사용·메모 유지).
     회원코드는 바로 발급. 돌려줌: (회원코드, 기존 줄을 고쳤는지)"""
-    folder = folder or FOLDER
-    path = os.path.join(folder, MEMBERS_FILE)
-    if not os.path.isfile(_fs(path)):
-        load_members(folder)                       # 빈 양식(또는 예전 txt 조건) 으로 새로 만듦
+    folder = _db(folder)
     recs = member_rows(folder)
     key = _digits(data.get("bizno"))
     updated = False
@@ -642,18 +694,150 @@ def add_member(data, folder=None):
             break
     else:
         recs.append(dict({"pre": "Y", "active": "Y"}, **data))
-    write_members(path, recs)
-    load_members(folder)                           # 회원코드 발급 → 엑셀에 채워 넣음
+    _save_members(folder, recs)
+    load_members(folder)                           # 회원코드 발급
     code = next((r.get("code", "") for r in member_rows(folder) if key and _digits(r.get("bizno")) == key), "")
     return code, updated
 
 
 def save_member_rows(recs, folder=None):
     """관리자 페이지에서 고친 줄 목록 저장 → 회원코드 발급까지. 돌려줌: 회원 목록(_member 결과, error 포함)"""
-    folder = folder or FOLDER
-    os.makedirs(_fs(folder), exist_ok=True)
-    write_members(os.path.join(folder, MEMBERS_FILE), recs)
+    folder = _db(folder)
+    _save_members(folder, recs)
     return load_members(folder)[0]
+
+
+EXPORT_DIR = "_export"           # 관리자 '엑셀 내려받기' 때마다 DB 에서 새로 만드는 곳 (원본 아님)
+USER_COLS = [("code", "회원코드", 10), ("company", "사업명", 22), ("name", "이름", 10), ("phone", "연락처", 15),
+             ("email", "이메일", 26), ("added", "등록일시", 17), ("state", "상태", 10), ("memo", "메모", 24)]
+
+
+def export_xlsx(name, folder=None):
+    """DB → 엑셀 (members.xlsx 는 회원목록 + 함께 쓰는 사람 시트). 돌려줌: 바이트 경로"""
+    folder = _db(folder)
+    d = os.path.join(folder, EXPORT_DIR)
+    os.makedirs(_fs(d), exist_ok=True)
+    path = os.path.join(d, name)
+    if name == MEMBERS_FILE:
+        recs = member_rows(folder)
+        by_code = {r.get("code"): r for r in recs}
+        urows = []
+        for u in memberdb.users(folder):
+            r = by_code.get(u["code"], {})
+            act = {x["id"] for x in member_users(r, folder) if x.get("active") and not x.get("owner")} if r else set()
+            urows.append([u["code"], r.get("name", ""), u["name"], u["phone"], u["email"], u["added"],
+                          "사용" if u["id"] in act else "쉼(인원 초과)", u["memo"]])
+        write_xlsx(path, [{"name": "회원목록", "cols": [(c[1], c[2], "s") for c in MEMBER_COLS],
+                           "rows": [[r.get(c[0], "") for c in MEMBER_COLS] for r in recs]},
+                          {"name": "함께쓰는사람", "cols": [(t, w, "s") for _, t, w in USER_COLS], "rows": urows},
+                          {"name": "안내", "cols": [], "rows": [[g] for g in EXPORT_GUIDE], "filter": False}])
+    elif name == CANCELS_FILE:
+        _write_list(os.path.join(EXPORT_DIR, name), CANCEL_COLS, "해지신청", CANCEL_GUIDE, cancel_rows(folder), folder)
+    elif name == RENEWALS_FILE:
+        _write_list(os.path.join(EXPORT_DIR, name), RENEW_COLS, "연장신청", RENEW_GUIDE, renewal_rows(folder), folder)
+    else:
+        return None
+    return _fs(path)
+
+
+EXPORT_GUIDE = [
+    "이 파일은 내려받은 시각의 회원 DB(bizone.db) 사본입니다. 여기서 고쳐도 서비스에는 반영되지 않습니다.",
+    "회원 정보 수정·추가·삭제는 관리자 페이지 '회원 관리'에서 해 주세요.",
+    "함께쓰는사람 시트: 연간 요금제는 대표 포함 최대 %d명이 앱 로그인·푸시·매일 메일을 받습니다(월간·무료는 대표 1명)." % 3,
+]
+
+
+# ---- 함께 쓰는 사람 (2026-12-05) — 연간은 대표 포함 최대 3명, 월간·무료는 대표 1명. 관심 조건은 회사 단위로 같이 씀
+MAX_USERS = {"연간": 3}
+
+
+def max_users(plan):
+    return MAX_USERS.get(str(plan or "").strip(), 1)
+
+
+def member_users(rec, folder=None):
+    """회원(회사)의 사용자 [{id, name, phone, email, owner, active, added}] — 대표(members 줄)가 먼저(id 'owner').
+    추가 사용자는 등록 순서대로 요금제 인원까지만 active (연간 → 월간으로 바뀌면 지우지 않고 쉼)"""
+    if not rec:
+        return []
+    out = [{"id": "owner", "name": str(rec.get("person", "")).strip(), "phone": _digits(rec.get("phone")),
+            "email": str(rec.get("email", "")).strip(), "owner": True, "active": True, "added": rec.get("joined", "")}]
+    room = max_users(rec.get("plan")) - 1
+    code = rec.get("code", "")
+    for i, u in enumerate(memberdb.users(_db(folder), code) if code else []):
+        out.append({"id": u["id"], "name": u["name"], "phone": _digits(u["phone"]), "email": u["email"],
+                    "owner": False, "active": i < room, "added": u["added"]})
+    return out
+
+
+def users_by_code(recs, folder=None):
+    """여러 회원의 추가 사용자 한 번에 {회원코드: [{id, name, phone, email, active, added}]} (관리자 회원 목록용 — 쿼리 한 번)"""
+    plans = {r.get("code"): r.get("plan") for r in recs if r.get("code")}
+    out = {}
+    for u in memberdb.users(_db(folder)):
+        if u["code"] not in plans:
+            continue
+        lst = out.setdefault(u["code"], [])
+        lst.append({"id": u["id"], "name": u["name"], "phone": _digits(u["phone"]), "email": u["email"],
+                    "active": len(lst) < max_users(plans[u["code"]]) - 1, "added": u["added"]})
+    return out
+
+
+def find_login(bizno, phone, folder=None):
+    """앱 로그인: (회원 줄, 사용자) — 사업자번호 + 대표 또는 '쉬지 않는' 추가 사용자의 연락처. 없으면 (None, None).
+    쉬는(인원 초과) 사용자는 (회원 줄, 사용자) 를 주되 user['active']=False — 부르는 쪽이 안내"""
+    bizno, phone = _digits(bizno), _digits(phone)
+    if not (bizno and phone):
+        return None, None
+    for rec in member_rows(folder):
+        if _digits(rec.get("bizno")) != bizno:
+            continue
+        for u in member_users(rec, folder):
+            if u["phone"] == phone:
+                return rec, u
+        return None, None
+    return None, None
+
+
+def add_user(rec, name, phone, email, folder=None, by=""):
+    """추가 사용자 등록 → (사용자 dict, '') 또는 (None, 오류 문구). 이메일 형식은 부르는 쪽(mail.EMAIL_RE)에서 확인"""
+    name, phone, email = str(name or "").strip()[:30], _digits(phone), str(email or "").strip()[:120]
+    if not rec or not rec.get("code"):
+        return None, "회원 정보를 찾을 수 없어요."
+    if member_block(rec):
+        return None, "지금은 이용할 수 없는 상태예요."
+    limit = max_users(rec.get("plan"))
+    if limit <= 1:
+        return None, "함께 쓰기는 연간 요금제에서 대표 포함 최대 %d명까지 가능해요." % MAX_USERS["연간"]
+    if not name:
+        return None, "이름을 입력해 주세요."
+    if not valid_phone(phone):
+        return None, "연락처를 다시 확인해 주세요."
+    have = member_users(rec, folder)
+    if any(u["phone"] == phone for u in have):
+        return None, "이미 등록된 연락처예요."
+    if len(have) >= limit:
+        return None, "연간 요금제는 대표 포함 최대 %d명까지 함께 쓸 수 있어요." % limit
+    uid = memberdb.add_user(_db(folder), {"code": rec["code"], "name": name, "phone": phone, "email": email,
+                                          "added": memberdb.now_str(), "memo": by[:60]})
+    return next(u for u in member_users(rec, folder) if u["id"] == uid), ""
+
+
+def remove_user(rec, uid, folder=None):
+    """추가 사용자 삭제 → 지웠으면 그 사용자 dict, 없으면 None (대표는 못 지움)"""
+    try:
+        uid = int(uid)
+    except (TypeError, ValueError):
+        return None
+    u = next((x for x in member_users(rec, folder) if x["id"] == uid), None)
+    if u and memberdb.remove_user(_db(folder), rec.get("code", ""), uid):
+        return u
+    return None
+
+
+def user_emails(rec, folder=None):
+    """매일 메일 받는 주소들 — 대표 + 쉬지 않는 추가 사용자 (형식 확인·중복 제거는 부르는 쪽)"""
+    return [u["email"] for u in member_users(rec, folder) if u["active"] and u["email"]]
 
 
 def check_member(rec):
@@ -688,39 +872,28 @@ def _write_list(fname, cols, sheet, guide, recs, folder=None):
 
 
 def cancel_rows(folder=None):
-    return _list_rows(CANCELS_FILE, CANCEL_COLS, folder)
+    return memberdb.rows(_db(folder), "cancels", CANCEL_KEYS)
 
 
 def write_cancels(recs, folder=None):
-    _write_list(CANCELS_FILE, CANCEL_COLS, "해지신청", CANCEL_GUIDE, recs, folder)
+    memberdb.replace(_db(folder), "cancels", CANCEL_KEYS, recs)
 
 
 # ---- 연장(유료 전환) 신청 (renewals.xlsx)
 def renewal_rows(folder=None):
-    return _list_rows(RENEWALS_FILE, RENEW_COLS, folder)
+    return memberdb.rows(_db(folder), "renewals", RENEW_KEYS)
 
 
 def write_renewals(recs, folder=None):
-    _write_list(RENEWALS_FILE, RENEW_COLS, "연장신청", RENEW_GUIDE, recs, folder)
+    memberdb.replace(_db(folder), "renewals", RENEW_KEYS, recs)
 
 
 def load_members(folder=None, assign=True):
-    """members.xlsx → (회원 목록, 경고). 회원코드가 빈 줄은 6자리 일련번호를 발급해 엑셀에 채워 넣음"""
-    folder = folder or FOLDER
-    path = os.path.join(folder, MEMBERS_FILE)
+    """회원 DB → (회원 목록, 경고). 회원코드가 빈 줄은 6자리 일련번호를 발급해 DB 에 채워 넣음.
+    m['row'] = 목록 순서 + 1 (예전 엑셀 줄 번호와 같은 뜻 — 관리자 화면 오류 표시용)"""
+    folder = _db(folder)
     warns = []
-    if not os.path.isfile(_fs(path)):
-        recs = _legacy_rows(folder)
-        os.makedirs(_fs(folder), exist_ok=True)
-        write_members(path, recs)
-        warns.append("members.xlsx 를 새로 만들었습니다" + (" (예전 txt 조건 %d개를 옮김)" % len(recs) if recs else " (빈 양식)"))
-    try:
-        rows = read_xlsx(path)
-    except (OSError, KeyError, ValueError, zipfile.BadZipFile, ET.ParseError) as e:
-        raise RuntimeError("members.xlsx 를 읽을 수 없습니다: %s" % e)
-    if not rows:
-        return [], warns
-    colmap = _colmap(rows[0])
+    rows = memberdb.rows(folder, "members", MEMBER_KEYS)
     db = _jread(_members_db_path(), {"members": {}})
     known = db.setdefault("members", {})
     by_name = {}
@@ -730,12 +903,10 @@ def load_members(folder=None, assign=True):
         v = re.sub(r"\D", "", v or "")
         return v.zfill(6) if v and len(v) <= 6 else v
 
-    # 엑셀에 적힌 코드를 먼저 모아 둠 → 새로 발급하는 번호가 아래 줄의 코드와 겹치지 않게
-    written = [int(c) for c in (clean_code(row[colmap["code"]]) if "code" in colmap and colmap["code"] < len(row) else ""
-                                for row in rows[1:]) if CODE_RE.match(c)]
+    # 적힌 코드를 먼저 모아 둠 → 새로 발급하는 번호가 아래 줄의 코드와 겹치지 않게
+    written = [int(c) for c in (clean_code(r.get("code")) for r in rows) if CODE_RE.match(c)]
     recs, members, used, changed = [], [], set(), False
-    for n, row in enumerate(rows[1:], start=2):
-        rec = {k: (row[i] if i < len(row) else "") for k, i in colmap.items()}
+    for n, rec in enumerate(rows, start=2):
         if not any(rec.values()):
             continue
         code = clean_code(rec.get("code", ""))
@@ -753,7 +924,9 @@ def load_members(folder=None, assign=True):
         if code and CODE_RE.match(code) and not m.get("error", "").startswith("회원코드"):
             used.add(code)
             m["code"] = code
-            rec["code"] = code
+            if rec.get("code") != code:
+                rec["code"] = code
+                changed = True
             if known.get(code, {}).get("name") != m["name"]:
                 known[code] = dict(known.get(code, {}), name=m["name"],
                                    created=known.get(code, {}).get("created") or datetime.date.today().isoformat())
@@ -761,11 +934,8 @@ def load_members(folder=None, assign=True):
         members.append(m)
     if assign:
         _jwrite(_members_db_path(), db)
-    if changed:
-        try:
-            write_members(path, recs)
-        except OSError:
-            warns.append("members.xlsx 에 회원코드를 채워 넣지 못했습니다(엑셀에서 열려 있음?) — 다음 실행 때 다시 시도")
+        if changed:
+            _save_members(folder, recs)
     return members, warns
 
 
@@ -1077,8 +1247,7 @@ def file_path(code, name, backup=False, folder=None):
     """다운로드할 파일의 바이트 경로 (이름 검사 통과 + 실제 파일일 때만), 아니면 None. code='' 이면 members.xlsx"""
     folder = folder or FOLDER
     if code == "" and name in (MEMBERS_FILE, CANCELS_FILE, RENEWALS_FILE) and not backup:
-        p = os.path.join(_fs(folder), _fs(name))
-        return p if os.path.isfile(p) else None
+        return export_xlsx(name, folder)
     if not (code == ALL_DIR or CODE_RE.match(code or "")) or not FILE_RE.match(name or ""):
         return None
     parts = [folder, code] + ([BACKUP_DIR] if backup else []) + [name]

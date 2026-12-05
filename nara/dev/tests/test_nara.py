@@ -364,7 +364,7 @@ class TestAutomate(Base):
     def members(self, recs):
         # 요금제를 안 적은 회원은 월간으로 (무료 요금제 제한은 test_free_plan_limits 에서 따로 시험)
         recs = [r if "plan" in r or "joined" in r else dict(r, plan="월간") for r in recs]
-        nara_app.bizone.write_members(os.path.join(self.dir, "members.xlsx"), recs)
+        nara_app.bizone._save_members(self.dir, recs)              # 회원 DB 에 그대로 (예전엔 members.xlsx 에 씀)
 
     def fake_by_op(self, by_op):
         """오퍼레이션별 목록을 돌려주는 가짜 data.go.kr"""
@@ -415,19 +415,20 @@ class TestAutomate(Base):
     def test_no_members(self):
         r = self.admin().post("/nara/api/automate")["json"]
         self.assertFalse(r["ok"])
-        self.assertTrue(os.path.isfile(os.path.join(self.dir, "members.xlsx")))   # 빈 양식을 만들어 줌
+        self.assertTrue(os.path.isfile(os.path.join(self.dir, "bizone.db")))      # 빈 회원 DB 를 만들어 줌
+        self.assertFalse(os.path.isfile(os.path.join(self.dir, "members.xlsx")))  # 엑셀은 원본이 아님
 
     def test_members_codes_and_legacy_migration(self):
         b = nara_app.bizone
         self.write("bizone.txt", "bizone 정보화, 유지보수 -청소\n회사: 가나다상사\n포함: 공사\n구분: 공사\n")
-        ms, warns = b.load_members(self.dir)                 # members.xlsx 없음 → txt 옮겨서 만들고 코드 발급
-        self.assertIn("옮김", warns[0])
+        ms, warns = b.load_members(self.dir)                 # DB·members.xlsx 없음 → txt 조건을 DB 로 옮기고 코드 발급
+        self.assertEqual(warns, [])
         self.assertEqual([(m["code"], m["name"]) for m in ms], [("000001", "bizone"), ("000002", "가나다상사")])
         self.assertEqual((ms[0]["include"], ms[0]["exclude"]), (["정보화", "유지보수"], ["청소"]))
-        rows = b.read_xlsx(os.path.join(self.dir, "members.xlsx"))
+        rows = b.read_xlsx(b.file_path("", "members.xlsx", folder=self.dir))   # 관리자 내려받기 = DB 에서 새로 만든 엑셀
         self.assertEqual(rows[0], ["회원코드", "입력일자", "사업명", "사업자번호", "이름", "연락처", "이메일", "요금제", "이용종료일", "갱신일자", "포함", "제외",
                                    "구분", "금액", "사전규격", "사용", "해지여부", "해지일자", "메모"])
-        self.assertEqual([r[0] for r in rows[1:]], ["000001", "000002"])      # 엑셀에 코드가 채워짐
+        self.assertEqual([r[0] for r in rows[1:]], ["000001", "000002"])      # 코드가 채워짐
         # 새 줄 추가(코드 비움) + 기존 업체 이름 같은 줄 → 기존 코드 재사용, 새 업체는 다음 번호
         self.members([{"code": "000001", "name": "bizone", "include": "정보화"},
                       {"name": "새회사", "include": "*", "kinds": "전체", "amount": "1억~", "pre": "N"},
@@ -752,7 +753,7 @@ class TestAutomate(Base):
         # 해지된 회원은 보내지 않음
         rows = b.member_rows(self.dir)
         rows[0]["cancelled"] = "Y"
-        b.write_members(os.path.join(self.dir, "members.xlsx"), rows)
+        b._save_members(self.dir, rows)
         os.remove(os.path.join(TMP, "mail_daily.json"))
         with mock.patch.object(nara_app.mail, "configured", lambda: True), mock.patch.object(nara_app.mail, "send", fake_send):
             self.assertEqual(dm.send_daily(r, today=dt.date(2026, 12, 3))["sent"], 0)
@@ -785,7 +786,7 @@ class TestAutomate(Base):
         # 월간으로 바꾸면 적어 둔 조건이 다 적용
         rows = b.member_rows(self.dir)
         rows[0]["plan"] = "월간"
-        b.write_members(os.path.join(self.dir, "members.xlsx"), rows)
+        b._save_members(self.dir, rows)
         with mock.patch.object(nara_app, "_orig_call_api", self.fake_by_op(self.bids())):
             r = b.run(now=dt.datetime(2026, 12, 3, 20, 5), apis=core.load_apis())
         res = r["results"][0]
@@ -999,7 +1000,7 @@ class TestCancelAdmin(SignupBase):
         m1, m2 = self.rows()
         self.assertEqual((m1["cancelled"], m1["cancel_date"], m1["active"]), ("Y", c1["cancel_date"], "N"))
         self.assertEqual((m2.get("cancelled", ""), m2["active"]), ("", "Y"))
-        head = nara_app.bizone.read_xlsx(os.path.join(self.dir, "members.xlsx"))[0]
+        head = nara_app.bizone.read_xlsx(nara_app.bizone.file_path("", "members.xlsx"))[0]
         self.assertIn("해지여부", head)
         self.assertIn("해지일자", head)
         ms = {m["code"]: m for m in nara_app.bizone.load_members(self.dir)[0]}

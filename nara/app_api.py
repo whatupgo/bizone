@@ -2,15 +2,17 @@
 """
 Bizone 안드로이드 앱용 API — /nara/api/app/*  (nara_app._route 가 넘겨줌)
 
-로그인: 사업자번호 + 등록한 연락처 → members.xlsx 와 맞으면 등록 이메일로 6자리 인증번호(mail.py)
+로그인: 사업자번호 + 등록한 연락처 → 회원 DB 의 대표 또는 '함께 쓰는 사람'(연간, 대표 포함 최대 3명)과 맞으면
+       그 사람의 이메일로 6자리 인증번호(mail.py)
        → 인증번호 확인 → 기기 토큰 발급(서버엔 sha256 만). 이후 요청은 'Authorization: Bearer <토큰>'
 공고:   그날그날 수집한 원본(data/bids|prespec|award/YYYYMMDD.json)을 회원의 '현재' 조건으로 비교 (bizone.match)
        원본은 하루 수 MB 라 필요한 칸만 뽑은 사본을 data/app_index/ 에 만들어 두고 씀(원본이 바뀌면 다시 만듦)
 
 데이터 (모두 data/, 웹 공개 안 됨)
-  app_codes.json    {사업자번호: {hash, exp, tries}}  인증번호 5분, 5번 틀리면 폐기, 1회용
+  app_codes.json    {"사업자번호:연락처": {hash, exp, tries}}  인증번호 5분, 5번 틀리면 폐기, 1회용 (같은 회사 여러 사람이 동시에 받아도 안 겹침)
   app_rate.json     {"ip:…"|"biz:…": [시각…]}          요청 횟수 제한
-  app_devices.json  {sha256(토큰): {bizno, code, created, seen, device, fcm}}  회원당 최대 MAX_DEVICES
+  app_devices.json  {sha256(토큰): {bizno, phone, code, created, seen, device, fcm}}  사람(사업자번호+연락처)당 최대 MAX_DEVICES
+                    phone 없는 예전 기록 = 대표
   app_review.json   (선택) Play 심사용 계정 {"bizno": "...", "phone": "...", "code": "6자리"} — 메일 없이 고정 인증번호
 """
 import datetime
@@ -26,7 +28,7 @@ import bizone
 import mail
 
 CODE_SEC, CODE_TRIES = 300, 5
-RATE = {"ip": (10, 600), "biz": (5, 3600)}     # IP당 10분 10회, 사업자번호당 1시간 5회 (인증번호 요청)
+RATE = {"ip": (10, 600), "biz": (10, 3600)}    # IP당 10분 10회, 사업자번호당 1시간 10회 (인증번호 요청 — 한 회사 최대 3명)
 VERIFY_RATE = (20, 600)                         # IP당 10분 20회 (인증번호 확인)
 MAX_DEVICES = 5
 DEFAULT_DAYS, MAX_DAYS = 7, 14
@@ -55,6 +57,34 @@ def _h(*parts):
 
 # ======================================================================= 회원
 find_member = bizone.find_member
+USERS_RATE = (10, 3600)                         # 함께 쓰는 사람 추가·삭제: 회원당 1시간 10회
+
+
+def _user_of(rec, dev):
+    """기기 기록의 사람 (대표 또는 추가 사용자, active 포함) — phone 없는 예전 기록은 대표. 없으면 None"""
+    phone = _digits(dev.get("phone"))
+    us = bizone.member_users(rec)
+    if not phone:
+        return us[0] if us else None
+    return next((u for u in us if u["phone"] == phone), None)
+
+
+def _resting(rec):
+    return ("함께 쓰기는 연간 요금제에서 대표 포함 최대 %d명까지 가능해요. 지금 요금제(%s)에서는 대표만 이용할 수 있어요."
+            % (bizone.MAX_USERS["연간"], rec.get("plan") or "무료"))
+
+
+def drop_devices(na, bizno, phone=None):
+    """그 회원(phone 을 주면 그 사람)의 앱 로그인을 모두 끊음 — 함께 쓰는 사람에서 뺄 때"""
+    bizno, phone = _digits(bizno), (_digits(phone) if phone else None)
+    with na.locked():
+        devs = na.jread(_p("app_devices.json"), {})
+        gone = [k for k, v in devs.items() if v.get("bizno") == bizno and (phone is None or _digits(v.get("phone")) == phone)]
+        for k in gone:
+            devs.pop(k, None)
+        if gone:
+            na.jwrite(_p("app_devices.json"), devs)
+    return len(gone)
 
 
 def member_state(rec, today=None):
@@ -123,19 +153,21 @@ def request_code(na, r):
     with na.locked():
         if not _rate_ok(na, [("ip:" + r.ip, RATE["ip"]), ("biz:" + bizno, RATE["biz"])]):
             return na.TOO_MANY
-    rec = find_member(bizno, phone)
+    rec, user = bizone.find_login(bizno, phone)
     if not rec:
         return "404 Not Found", {"ok": False, "error": "일치하는 가입 정보가 없어요. 서비스 신청 때 입력한 사업자등록번호와 연락처를 확인해 주세요."}
     msg = member_state(rec)
     if msg:
         return "403 Forbidden", _blocked(rec, msg)
-    email = str(rec.get("email", "")).strip()
+    if not user["active"]:
+        return "403 Forbidden", {"ok": False, "error": _resting(rec)}
+    email = str(user.get("email", "")).strip()
     if not mail.EMAIL_RE.match(email):
         return "409 Conflict", {"ok": False, "error": "등록된 이메일이 없어 인증번호를 보낼 수 없어요. 관리자에게 문의해 주세요."}
     code = "%06d" % secrets.randbelow(10 ** 6)
     with na.locked():
         codes = {k: v for k, v in na.jread(_p("app_codes.json"), {}).items() if v.get("exp", 0) > time.time()}
-        codes[bizno] = {"hash": _h(bizno, phone, code), "exp": time.time() + CODE_SEC, "tries": 0}
+        codes[bizno + ":" + phone] = {"hash": _h(bizno, phone, code), "exp": time.time() + CODE_SEC, "tries": 0}
         na.jwrite(_p("app_codes.json"), codes)
     try:
         mail.send(email, "[Bizone] 앱 로그인 인증번호 %s" % code,
@@ -145,7 +177,7 @@ def request_code(na, r):
     except mail.MailError as e:
         with na.locked():
             codes = na.jread(_p("app_codes.json"), {})
-            codes.pop(bizno, None)
+            codes.pop(bizno + ":" + phone, None)
             na.jwrite(_p("app_codes.json"), codes)
         na.alert("[Bizone] 앱 인증번호 메일 발송 실패 ⚠️\n%s (%s)\n%s" % (rec.get("name", ""), rec.get("code", ""), e))
         return "503 Service Unavailable", {"ok": False, "error": "인증번호 메일을 보내지 못했어요. 잠시 후 다시 시도해 주세요."}
@@ -166,37 +198,42 @@ def verify_code(na, r):
     else:
         with na.locked():
             codes = na.jread(_p("app_codes.json"), {})
-            rec = codes.get(bizno)
+            ck = bizno + ":" + phone
+            rec = codes.get(ck)
             if not rec or rec.get("exp", 0) < time.time() or rec.get("tries", 0) >= CODE_TRIES:
-                codes.pop(bizno, None)
+                codes.pop(ck, None)
                 ok = False
             else:
                 ok = hmac.compare_digest(rec["hash"], _h(bizno, phone, code))
                 if ok:
-                    codes.pop(bizno, None)
+                    codes.pop(ck, None)
                 else:
                     rec["tries"] = rec.get("tries", 0) + 1
             na.jwrite(_p("app_codes.json"), codes)
     if not ok:
         na.time.sleep(0.5)
         return "401 Unauthorized", {"ok": False, "error": "인증번호가 틀렸거나 만료됐어요. 다시 받으려면 '인증번호 다시 받기'를 눌러 주세요."}
-    rec = find_member(bizno, phone)
+    rec, user = bizone.find_login(bizno, phone)
     if not rec:
         return "404 Not Found", {"ok": False, "error": "일치하는 가입 정보가 없어요."}
     msg = member_state(rec)
     if msg:
         return "403 Forbidden", _blocked(rec, msg)
+    if not user["active"]:
+        return "403 Forbidden", {"ok": False, "error": _resting(rec)}
     token = secrets.token_urlsafe(32)
     now = na.now_str()
     with na.locked():
         devs = na.jread(_p("app_devices.json"), {})
-        mine = sorted((v.get("seen", ""), k) for k, v in devs.items() if v.get("bizno") == bizno)
-        for _, k in mine[:max(0, len(mine) - (MAX_DEVICES - 1))]:   # 오래된 기기부터 정리
+        owner = user.get("owner")
+        mine = sorted((v.get("seen", ""), k) for k, v in devs.items()
+                      if v.get("bizno") == bizno and (_digits(v.get("phone")) == phone or (owner and not v.get("phone"))))
+        for _, k in mine[:max(0, len(mine) - (MAX_DEVICES - 1))]:   # 그 사람의 오래된 기기부터 정리
             devs.pop(k, None)
-        devs[_h(token)] = {"bizno": bizno, "code": rec.get("code", ""), "created": now, "seen": now,
+        devs[_h(token)] = {"bizno": bizno, "phone": phone, "code": rec.get("code", ""), "created": now, "seen": now,
                            "device": re.sub(r"[\x00-\x1f\x7f]", "", r.s("device"))[:60], "fcm": "", "review": review}
         na.jwrite(_p("app_devices.json"), devs)
-    return "200 OK", {"ok": True, "token": token, "member": member_info(rec)}
+    return "200 OK", {"ok": True, "token": token, "member": member_info(rec, user)}
 
 
 # ======================================================================= 기기 토큰
@@ -212,7 +249,13 @@ def device(na, r):
         return None, None, ("401 Unauthorized", {"ok": False, "error": "다시 로그인해 주세요.", "login": True})
     rec = find_member(dev["bizno"])
     msg = member_state(rec) if rec else "가입 정보를 찾을 수 없어요."
-    if msg:                                          # 해지·중지·삭제 → 토큰 끊기
+    if not msg:
+        user = _user_of(rec, dev)
+        if not user:
+            msg = "함께 쓰는 사람에서 빠져 로그아웃됐어요. 회사 대표에게 문의해 주세요."
+        elif not user["active"]:
+            msg = _resting(rec)
+    if msg:                                          # 해지·중지·삭제·함께 쓰기에서 빠짐 → 토큰 끊기
         with na.locked():
             devs = na.jread(_p("app_devices.json"), {})
             devs.pop(th, None)
@@ -227,12 +270,32 @@ def device(na, r):
     return th, dev, rec
 
 
-def member_info(rec):
+def _users_info(rec, user):
+    """앱 설정 '함께 쓰는 사람' — 연락처·이메일은 가려서. 대표만 추가·삭제(canManage)"""
+    owner = bool(user and user.get("owner"))
+    us = bizone.member_users(rec)
+    limit = bizone.max_users(rec.get("plan"))
+    return {"max": limit, "annualMax": bizone.MAX_USERS["연간"], "isOwner": owner, "canManage": owner and limit > 1,
+            "list": [{"id": str(u["id"]), "name": u["name"], "phone": bizone_mask_phone(u["phone"]),
+                      "email": mail.mask_email(u["email"]), "owner": u["owner"], "active": u["active"],
+                      "me": bool(user and u["phone"] == user.get("phone"))} for u in us]}
+
+
+def bizone_mask_phone(d):
+    d = _digits(d)
+    return d[:3] + "-****-" + d[-4:] if len(d) >= 10 else d
+
+
+def member_info(rec, user=None):
     """앱 설정 '이용 정보' — include·pre 는 요금제 제한을 적용한 '실제로 받는' 조건,
-    limits = 무료 요금제 안내 {keywords: 한도, cut: [적용 안 된 단어], pre: 사전규격 신청했지만 빠짐, results: 낙찰결과 받음}"""
+    limits = 무료 요금제 안내 {keywords: 한도, cut: [적용 안 된 단어], pre: 사전규격 신청했지만 빠짐, results: 낙찰결과 받음}
+    user = 이 기기로 로그인한 사람 (없으면 대표) → me·users"""
     m = bizone.plan_limit(bizone._member(rec, 0))
     lim = m.get("limited") or {}
-    return {"code": rec.get("code", ""), "name": rec.get("name", ""), "bizno": _digits(rec.get("bizno")),
+    user = user or (bizone.member_users(rec) or [None])[0]
+    return {"users": _users_info(rec, user),
+            "me": {"name": (user or {}).get("name", ""), "owner": bool(user and user.get("owner")),
+                   "email": mail.mask_email((user or {}).get("email", ""))},"code": rec.get("code", ""), "name": rec.get("name", ""), "bizno": _digits(rec.get("bizno")),
             "phone": _digits(rec.get("phone")), "email": mail.mask_email(rec.get("email", "")),
             "plan": rec.get("plan", "") or "무료", "joined": str(rec.get("joined", ""))[:10], "lastDay": _last_day(rec),
             "renewUrl": RENEW_URL, "include": m["include"], "all": m["all"], "exclude": m["exclude"],
@@ -434,7 +497,7 @@ def _int(v):
 COND_RATE = (10, 3600)                          # 회원당 1시간 10회
 
 
-def update_conditions(na, r, rec):
+def update_conditions(na, r, rec, user=None):
     """앱에서 관심 조건(포함·제외 단어, 공고 구분, 사전규격) 바꾸기 → members.xlsx 그 회원 줄만 고침.
     홈페이지 신청과 같은 검사(na._word_list·SIGNUP_KINDS). 포함 '*' = 전부 받기. 이름·연락처·이메일은 못 바꿈"""
     b = r.body if isinstance(r.body, dict) else {}
@@ -460,11 +523,11 @@ def update_conditions(na, r, rec):
         new = find_member(bizno)
     try:
         na.alert("[Bizone] 앱에서 조건 변경 ✏️\n%s · %s\n구분: %s · 사전규격 %s\n포함: %s%s\n회원번호 %s"
-                 % (new.get("name", ""), new.get("person", ""), kinds, pre, include,
+                 % (new.get("name", ""), (user or {}).get("name") or new.get("person", ""), kinds, pre, include,
                     ("\n제외: " + exclude) if exclude else "", new.get("code", "")))
     except Exception:
         pass
-    return "200 OK", {"ok": True, "member": member_info(new)}
+    return "200 OK", {"ok": True, "member": member_info(new, user)}
 
 
 # ======================================================================= 라우터
@@ -477,8 +540,11 @@ def route(na, r, a):
     th, dev, rec = device(na, r)
     if th is None:
         return rec
+    user = _user_of(rec, dev)
     if a == "me" and r.method == "GET":
-        return "200 OK", {"ok": True, "member": member_info(rec), "review": bool(dev.get("review"))}
+        return "200 OK", {"ok": True, "member": member_info(rec, user), "review": bool(dev.get("review"))}
+    if a in ("users/add", "users/remove") and r.method == "POST":
+        return change_users(na, r, rec, user, a.endswith("/add"))
     if a == "notices" and r.method == "GET":
         try:
             days = max(1, min(MAX_DAYS, int(r.qs.get("days") or DEFAULT_DAYS)))
@@ -499,7 +565,7 @@ def route(na, r, a):
                 na.jwrite(_p("app_devices.json"), devs)
         return "200 OK", {"ok": True}
     if a == "conditions" and r.method == "POST":
-        return update_conditions(na, r, rec)
+        return update_conditions(na, r, rec, user)
     if a == "logout" and r.method == "POST":
         with na.locked():
             devs = na.jread(_p("app_devices.json"), {})
@@ -507,6 +573,38 @@ def route(na, r, a):
             na.jwrite(_p("app_devices.json"), devs)
         return "200 OK", {"ok": True}
     return "404 Not Found", {"ok": False, "error": "없는 기능입니다."}
+
+
+# ======================================================================= 함께 쓰는 사람 (앱 설정)
+def change_users(na, r, rec, user, add):
+    """대표만: POST app/users/add {name, phone, email} / app/users/remove {id} → member 응답(= me)"""
+    if not (user and user.get("owner")):
+        return "403 Forbidden", {"ok": False, "error": "함께 쓰는 사람은 회사 대표(가입자)만 바꿀 수 있어요."}
+    code = rec.get("code", "")
+    with na.locked():
+        if not _rate_ok(na, [("users:" + code, USERS_RATE)]):
+            return na.TOO_MANY
+    if add:
+        email = r.s("email")
+        if not mail.EMAIL_RE.match(email):
+            return "400 Bad Request", {"ok": False, "error": "이메일 주소를 확인해 주세요. 로그인 인증번호를 이 주소로 보내요."}
+        with na.locked():
+            u, err = bizone.add_user(rec, r.s("name"), r.s("phone"), email, by="앱(대표)")
+        if err:
+            return "400 Bad Request", {"ok": False, "error": err}
+        what = "추가 ➕"
+    else:
+        with na.locked():
+            u = bizone.remove_user(rec, r.s("id"))
+        if not u:
+            return "404 Not Found", {"ok": False, "error": "없는 사용자예요. 새로고침해 주세요."}
+        drop_devices(na, rec.get("bizno"), u["phone"])
+        what = "삭제 ➖"
+    try:
+        na.alert("[Bizone] 함께 쓰는 사람 %s\n%s (%s)\n%s" % (what, rec.get("name", ""), code, u["name"]))
+    except Exception:
+        pass
+    return "200 OK", {"ok": True, "member": member_info(rec, user)}
 
 
 # ======================================================================= 푸시 (fcm.py)
@@ -520,7 +618,9 @@ def _push_targets(na, code=None, today=None):
             members[dev["bizno"]] = find_member(dev["bizno"])
         rec = members[dev["bizno"]]
         if rec and not member_state(rec, today):           # 해지·중지·이용기간 끝난 회원은 메일처럼 푸시도 멈춤
-            out.append((th, dev, rec))
+            user = _user_of(rec, dev)
+            if user and user["active"]:                    # 함께 쓰기에서 빠졌거나 인원 초과로 쉬는 사람은 안 보냄
+                out.append((th, dev, rec))
     return out
 
 
