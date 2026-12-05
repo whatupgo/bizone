@@ -615,7 +615,9 @@ def _db(folder=None):
     for fname in moved:                              # 옮긴 엑셀은 치움 → 누가 예전 파일을 고쳐도 헷갈리지 않게
         try:
             d = os.path.join(_fs(folder), _fs(BEFORE_DB_DIR))
-            os.makedirs(d, exist_ok=True)
+            if not os.path.isdir(d):
+                os.makedirs(d, exist_ok=True)
+                memberdb._own(os.path.join(folder, BEFORE_DB_DIR), folder)    # uWSGI(root)가 만들면 회원 폴더 주인에게
             os.replace(os.path.join(_fs(folder), _fs(fname)),
                        os.path.join(d, _fs("%s_%s" % (datetime.date.today().strftime("%Y%m%d"), fname))))
         except OSError:
