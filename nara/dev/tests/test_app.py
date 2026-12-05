@@ -386,6 +386,7 @@ class TestAppNotices(AppBase):
         for k in ("name", "person", "phone", "email", "code", "joined"):     # 다른 칸은 그대로
             self.assertEqual(row.get(k), before.get(k), k)
         self.assertEqual(len(self.rows()), 1)
+        self.paid()                                                    # 전부 받기는 유료만
         r = self.api("POST", "conditions", tok, {"include": "*", "kinds": ["공사"], "pre": True})   # 전부 받기
         self.assertEqual((r["status"], r["json"]["member"]["all"]), (200, True))
         me = self.api("GET", "me", tok)["json"]["member"]
@@ -404,6 +405,23 @@ class TestAppNotices(AppBase):
         for _ in range(nara_app.app_api.COND_RATE[0]):      # 잘못된 요청(400)은 횟수에 안 셈
             self.assertEqual(self.api("POST", "conditions", tok, {"include": "AI", "kinds": ["용역"]})["status"], 200)
         self.assertEqual(self.api("POST", "conditions", tok, {"include": "AI", "kinds": ["용역"]})["status"], 429)
+
+    def test_free_keyword_input_limit(self):
+        """무료: 앱·홈페이지 신청 모두 관심 키워드 3개까지, '*' 안 됨 / 유료는 제한 없음"""
+        tok = self.login()
+        for inc in ("AI, 데이터, 클라우드, 보안", "*"):
+            r = self.api("POST", "conditions", tok, {"include": inc, "kinds": ["용역"]})
+            self.assertEqual(r["status"], 400, inc)
+            self.assertIn("무료 체험", r["json"]["error"])
+        self.assertEqual(self.rows()[0]["include"], "정보화, 유지보수")
+        self.assertEqual(self.api("POST", "conditions", tok, {"include": "AI, 데이터, 클라우드", "kinds": ["용역"]})["status"], 200)
+        r = self.sign({"bizno": self.BIZ2, "phone": "010-5555-6666", "include": "가, 나, 다, 라"})     # 새 신청 = 무료
+        self.assertEqual(r["status"], 400)
+        self.assertIn("3개", r["json"]["error"])
+        self.paid()
+        self.assertEqual(self.api("POST", "conditions", tok, {"include": "가, 나, 다, 라, 마", "kinds": ["용역"]})["status"], 200)
+        r = self.sign({"email": "kimbiz@example.com", "include": "가, 나, 다, 라, 마"})                # 유료 회원 다시 신청
+        self.assertEqual(r["status"], 200, r["json"])
 
     def test_condition_error(self):
         tok = self.login()

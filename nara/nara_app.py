@@ -928,6 +928,10 @@ def add_signup(r):
             # 사업자번호만 알면 남의 연락처·이메일을 바꿔 앱 로그인·알림을 가로챌 수 있으므로, 사용 중인 회원은 등록 연락처가 맞을 때만 수정
             return "409 Conflict", {"ok": False, "error": "이미 가입된 사업자등록번호예요. 처음 신청 때 입력한 연락처로 다시 신청하시거나, "
                                                           "연락처가 바뀌었으면 관리자에게 문의해 주세요."}
+        # 새 신청·무료 회원은 키워드 3개까지 (유료 회원이 다시 신청하면 그 요금제대로)
+        err = bizone.free_keyword_error(include, old.get("plan", "") if old and not bizone._yes(old.get("cancelled"), False) else "")
+        if err:
+            return bad(err)
         if len(bizone.member_rows()) >= SIGNUP_MAX:
             return "503 Service Unavailable", {"ok": False, "error": "접수가 잠시 중단됐습니다. 나중에 다시 시도해 주세요."}
         code, updated = bizone.add_member({

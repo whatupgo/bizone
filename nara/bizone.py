@@ -439,6 +439,19 @@ def is_free(plan):
 FREE_KEYWORDS = 3
 
 
+def free_keyword_error(include, plan=""):
+    """무료 요금제 입력 제한 (2026-12-05) — 포함 키워드 3개까지, '*'(전부 받기) 안 됨. 문제 없으면 ''.
+    include = 'a, b, c' 문자열 또는 목록. 유료면 항상 ''"""
+    if not is_free(plan):
+        return ""
+    words = [w.strip() for w in (include if isinstance(include, list) else re.split(r"[,，\r\n]", str(include or ""))) if w.strip()]
+    if "*" in words:
+        return "무료 체험에서는 '전부 받기'를 쓸 수 없어요. 관심 키워드를 %d개까지 입력해 주세요." % FREE_KEYWORDS
+    if len(words) > FREE_KEYWORDS:
+        return "무료 체험은 관심 키워드를 %d개까지 입력할 수 있어요. (지금 %d개) 더 넣으려면 월간·연간으로 연장해 주세요." % (FREE_KEYWORDS, len(words))
+    return ""
+
+
 def plan_limit(m):
     """요금제에 맞춘 '보내는' 조건 — 무료는 포함 키워드 앞 3개만·사전규격·낙찰결과 없음.
     엑셀의 회원 조건(m)은 그대로 두고 사본을 돌려줌 → 월간·연간으로 바꾸면 적어 둔 조건이 바로 다 적용됨.

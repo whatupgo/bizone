@@ -518,6 +518,9 @@ def update_conditions(na, r, rec, user=None):
         cur = find_member(bizno)
         if not cur:
             return "404 Not Found", {"ok": False, "error": "가입 정보를 찾을 수 없어요.", "login": True}
+        err = bizone.free_keyword_error(include, cur.get("plan", ""))
+        if err:
+            return "400 Bad Request", {"ok": False, "error": err}
         bizone.add_member({"bizno": cur.get("bizno", ""), "include": include, "exclude": exclude,
                            "kinds": kinds, "pre": pre})
         new = find_member(bizno)

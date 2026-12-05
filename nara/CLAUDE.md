@@ -237,7 +237,11 @@ python dev\seed.py --reset   # dev/data 초기화
   `limited` = {keywords: 빠진 단어, pre: 사전규격 신청했었음}. 유료는 `results=True`. 멱등(이미 적용된 m 은 그대로). **엑셀 원래 조건은 안 바꿈**
 - 적용 위치: `run()`(회원 파일·_mail 시트), `daily_mail.send_one`·`member_items`(무료면 본문에 안내 박스),
   `app_api.notices`(개찰결과 빼고 키워드 3개)·`member_info`(`limits {free, keywords, cut, pre, results}`) → 앱 설정·피드 안내
-- 홈페이지 신청 폼·FAQ·요금제에도 같은 문구(키워드 앞 3개, 사전규격은 월간·연간부터)
+- 홈페이지 신청 폼·FAQ·요금제에도 같은 문구(키워드 3개까지, 사전규격은 월간·연간부터)
+- **입력 제한**(2026-12-05, 사용자 요청): `bizone.free_keyword_error(include, plan)` — 무료면 포함 키워드 4개 이상·'*'(전부 받기) 400.
+  `api/signup`(새 신청·무료·해지 회원 다시 신청), `app/conditions`(무료 회원) 에서 씀. 유료 회원 재신청은 제한 없음. 관리자 페이지 입력은 제한 안 함.
+  홈페이지 폼은 4번째 단어를 치거나 붙여 넣으면 앞의 3개만 남김, 앱 관심 조건 화면은 3개 차면 입력칸 잠금·'모든 공고 받기' 숨김.
+  예전에 3개 넘게 저장된 무료 회원은 그대로(plan_limit 이 앞 3개만 적용) — 앱에서 저장하면 나머지가 지워짐
 
 ## 이용기간·연장신청 (2026-12-02)
 - members.xlsx **이용종료일**(`until`, 요금제 뒤) = 월간·연간의 마지막 이용일. `bizone.stop_date(m)`: 무료 → 입력일자+1개월, 유료 → 이용종료일+1일
