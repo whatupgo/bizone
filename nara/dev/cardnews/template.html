@@ -82,7 +82,7 @@ function md(s) {                   // "2026-12-15 10:00:00" 또는 Date → 12.1
   return isNaN(d) ? "" : `${d.getMonth() + 1}.${d.getDate()}(${DOW[d.getDay()]})`;
 }
 function group(list) {             // 같은 기관·같은 이름(구역·차수만 다름) → 금액 큰 것 하나 + 외 N건
-  const key = b => b.agency + "|" + String(b.title).replace(/\(\s*\d+\s*(구역|권역|공구|차|단계)\s*\)|\d+\s*(구역|권역|공구)|_?재공고|\s+/g, "");
+  const key = b => b.agency + "|" + String(b.title).replace(/\([^)]*\)|\[[^\]]*\]|\d+\s*(구역|권역|공구)|_?재공고|\s+/g, "");   // 괄호 안(지역·기관·구역)만 다른 같은 사업
   const m = new Map();
   list.forEach(b => { const k = key(b); if (!m.has(k)) m.set(k, Object.assign({ more: 0 }, b)); else m.get(k).more++; });
   return [...m.values()];

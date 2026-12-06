@@ -490,7 +490,7 @@ def week_summary(mon, bids, pres):
     week = mon.strftime("%Y%m%d")
 
     def normal(it):
-        if "단가" in str(it.get("cntrctCnclsMthdNm") or ""):
+        if "단가" in str(it.get("cntrctCnclsMthdNm") or "") or "단가계약" in str(it.get("bidNtceNm") or ""):
             return False
         if bizone.item_amount(it) >= SUMMARY_MAX_AMOUNT:   # 2026-12-07 실제: 간병 용역 1조 7,800억(입력 오류로 보임)
             return False
