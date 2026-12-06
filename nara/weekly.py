@@ -475,6 +475,7 @@ def sitemap_xml(weeks):
 
 # ----------------------------------------------------------------------- 저장·목록
 SUMMARY_TOP = 10   # 카드뉴스 '조달 위클리'(PC dev/cardnews)용 그 주 전체 TOP·마감 임박 목록 길이
+SUMMARY_MAX_AMOUNT = 1e12   # 1조 이상은 금액 입력 오류일 가능성이 커서 TOP·마감 목록에서 뺌(건수에는 포함)
 
 
 def _bid_row(it, week):
@@ -490,6 +491,8 @@ def week_summary(mon, bids, pres):
 
     def normal(it):
         if "단가" in str(it.get("cntrctCnclsMthdNm") or ""):
+            return False
+        if bizone.item_amount(it) >= SUMMARY_MAX_AMOUNT:   # 2026-12-07 실제: 간병 용역 1조 7,800억(입력 오류로 보임)
             return False
         dl = _date(it.get("bidClseDt"))
         return not dl or (dl - mon).days <= LONG_DAYS
