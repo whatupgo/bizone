@@ -98,4 +98,17 @@ if (Test-Path $shorts) {   # 뉴스형(조달 위클리)으로 확정 2026-12-05
         Send-Note ("쇼츠 영상 만들기가 실패했어요.`n{0}`n`n기록: {1}" -f $tail, $log) "shorts"
     }
 }
+
+# 카드뉴스 '조달 위클리'(인스타그램 8장) — 이번 주 카드가 없을 때만 만듦(약 20초), 새로 만들면 텔레그램 (2026-12-07)
+$cards = Join-Path $here "..\cardnews\make.ps1"
+if (Test-Path $cards) {
+    Write-Log "카드뉴스 확인 시작"
+    $co = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $cards -Notify 2>&1 | ForEach-Object { "$_" } | Out-String
+    $cc = $LASTEXITCODE
+    Write-Log ("카드뉴스 끝 (종료코드 {0})`n{1}" -f $cc, $co.Trim())
+    if ($cc -ne 0) {
+        $tail = (($co.Trim() -split "`r?`n") | Select-Object -Last 3) -join "`n"
+        Send-Note ("카드뉴스 만들기가 실패했어요.`n{0}`n`n기록: {1}" -f $tail, $log) "cards"
+    }
+}
 exit 0

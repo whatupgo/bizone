@@ -474,6 +474,42 @@ def sitemap_xml(weeks):
 
 
 # ----------------------------------------------------------------------- 저장·목록
+SUMMARY_TOP = 10   # 카드뉴스 '조달 위클리'(PC dev/cardnews)용 그 주 전체 TOP·마감 임박 목록 길이
+
+
+def _bid_row(it, week):
+    sec = next((s["name"] for s in SECTORS if bizone.match(_pseudo(s, [it.get("_구분") or "용역"]), it, "bidNtceNm")), "")
+    return {"title": str(it.get("bidNtceNm") or "").strip(), "agency": str(it.get("dminsttNm") or it.get("ntceInsttNm") or "").strip(),
+            "amount": bizone.item_amount(it), "deadline": str(it.get("bidClseDt") or ""), "kind": it.get("_구분", ""), "sector": sec}
+
+
+def week_summary(mon, bids, pres):
+    """그 주 전체(업종 구분 없이) 숫자·최대 공고·발행 주(다음 월~금) 마감 공고·최대 사전규격 (2026-12-07 카드뉴스)
+    단가계약·마감이 LONG_DAYS 넘게 먼 공고는 TOP 에서 뺌(수년치 추정액이라 '이번 주 최대'로 보기 어려움)"""
+    week = mon.strftime("%Y%m%d")
+
+    def normal(it):
+        if "단가" in str(it.get("cntrctCnclsMthdNm") or ""):
+            return False
+        dl = _date(it.get("bidClseDt"))
+        return not dl or (dl - mon).days <= LONG_DAYS
+
+    b = sorted((it for it in bids if normal(it)), key=bizone.item_amount, reverse=True)
+    nmon, nfri = mon + datetime.timedelta(days=7), mon + datetime.timedelta(days=11)
+    due = [it for it in b if _date(it.get("bidClseDt")) and nmon <= _date(it.get("bidClseDt")) <= nfri]
+    p = sorted(pres, key=bizone.item_amount, reverse=True)
+    sec_pre = lambda it: next((s["name"] for s in SECTORS if bizone.match(_pseudo(s, [it.get("_구분") or "용역"]), it, "prdctClsfcNoNm")), "")
+    return {
+        "kinds": sorted({it.get("_구분") for it in bids + pres if it.get("_구분")}),
+        "bids": len(bids), "pre": len(pres),
+        "top": [_bid_row(it, week) for it in b[:SUMMARY_TOP]],
+        "due": [_bid_row(it, week) for it in due[:SUMMARY_TOP]],
+        "dueFrom": nmon.strftime("%Y-%m-%d"), "dueTo": nfri.strftime("%Y-%m-%d"),
+        "preTop": [{"title": str(it.get("prdctClsfcNoNm") or "").strip(), "agency": str(it.get("rlDminsttNm") or it.get("orderInsttNm") or "").strip(),
+                    "amount": bizone.item_amount(it), "deadline": str(it.get("opninRgstClseDt") or ""), "sector": sec_pre(it)} for it in p[:SUMMARY_TOP]],
+    }
+
+
 def _dir():
     return os.path.join(bizone.data_dir(), "weekly")
 
@@ -548,7 +584,7 @@ def generate(week=None, today=None, site=True):
     import report
     report._own(_dir(), bizone.data_dir())
     obj = {"week": wk, "made": datetime.datetime.now().strftime("%Y-%m-%d %H:%M"),
-           "source": {"bids": len(bids), "pre": len(pres)}, "posts": posts}
+           "source": {"bids": len(bids), "pre": len(pres)}, "summary": week_summary(mon, bids, pres), "posts": posts}
     bizone._jwrite(_week_path(wk), obj)
     report._own(_week_path(wk), bizone.data_dir())
     for old_name in sorted(n for n in os.listdir(_dir()) if re.match(r"^\d{8}\.json$", n))[:-KEEP_WEEKS]:
@@ -668,7 +704,12 @@ def bot_week(week=""):
         x["bids"] = [{k: b.get(k) for k in ("title", "agency", "amount", "deadline", "kind")} for b in (p.get("bids") or [])[:5]]
         x["pre"] = [{k: b.get(k) for k in ("title", "agency", "amount", "deadline")} for b in (p.get("pre") or [])[:3]]
         posts.append(x)
-    return {"week": posts[0]["week"], "label": posts[0]["label"], "year": posts[0]["year"], "period": posts[0]["period"], "posts": posts}
+    summary = w.get("summary")
+    if not summary:   # 2026-12-07 이전에 만든 주 — 원본에서 바로 계산
+        mon = datetime.datetime.strptime(posts[0]["week"], "%Y%m%d").date()
+        summary = week_summary(mon, *load_week(mon))
+    return {"week": posts[0]["week"], "label": posts[0]["label"], "year": posts[0]["year"], "period": posts[0]["period"],
+            "summary": summary, "posts": posts}
 
 
 if __name__ == "__main__":  # 로컬 시험: python weekly.py [YYYYMMDD]
