@@ -1646,8 +1646,9 @@ class TestWeekly(Base):
         far = {"_구분": "용역", "bidNtceNm": "단가 공고", "asignBdgtAmt": "9000000000", "bidClseDt": "2030-01-01 10:00:00"}
         ok = {"_구분": "용역", "bidNtceNm": "보통 공고", "asignBdgtAmt": "100000000", "bidClseDt": "2026-12-20 10:00:00"}
         unit = dict(ok, bidNtceNm="단가계약 공고", asignBdgtAmt="5000000000", cntrctCnclsMthdNm="제한경쟁(단가계약)")
-        s2 = weekly.week_summary(mon, [far, ok, unit], [])
-        self.assertEqual(([b["title"] for b in s2["top"]], s2["bids"], s2["due"]), (["보통 공고"], 3, []))
+        huge = dict(ok, bidNtceNm="입력 오류 공고", asignBdgtAmt="1780000000000")
+        s2 = weekly.week_summary(mon, [far, ok, unit, huge], [])
+        self.assertEqual(([b["title"] for b in s2["top"]], s2["bids"], s2["due"]), (["보통 공고"], 4, []))
         # 예전에 만든 주(summary 없음)도 쇼츠·카드뉴스 API 는 원본에서 계산해 줌
         obj = weekly.load_week_posts("20261130")
         del obj["summary"]
