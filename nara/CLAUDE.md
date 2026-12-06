@@ -165,6 +165,7 @@ python dev\seed.py --reset   # dev/data 초기화
   `bizone/cancels.xlsx`(`CANCEL_COLS`: 접수번호|해지신청일시|회원코드|사업명|사업자번호|이름|연락처|이메일|상태|해지일자|처리자|메모)에
   상태 '대기'로 추가. 불일치 404, 이미 대기·이미 해지면 state 로 알려 줌. 신청과 같은 IP 제한(`rate_ok`)
 - **관리자 페이지** `/nara/admin` (`admin.html`, STATIC 아님): 비로그인 → **302 `login?next=admin`** (2026-12-02 텔레그램 버튼에서
+- 관리자 화면 틀(2026-12-06 개편): 왼쪽 메뉴(운영·데이터·발송/연결 묶음, `.tab[data-tab]` + `data-desc` → 위 제목 줄 `#pgTitle`·`#pgDesc`), 회원 요약 카드는 회원 관리 안. 좁은 화면(860px 이하)은 메뉴가 위 가로 띠. 새 탭은 `.nav` 에 버튼 + 탭 처리 함수에 section 토글 추가
   열 수 있게 바꿈, 그 전엔 404로 숨김), 일반 사용자·`data/admin_ips.txt`(있을 때만) 밖 → 404, `X-Robots-Tag: noindex`.
   login.html 은 `next=admin` 만 허용(열린 리다이렉트 방지), 열자마자 `api/me` 로 이미 로그인됐으면 이동
   (다른 앱에서 연 첫 이동엔 SameSite=Strict 쿠키가 안 붙기 때문). 조회기 관리자 버튼 **👥 회원 관리**
