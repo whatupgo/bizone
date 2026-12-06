@@ -375,8 +375,13 @@ python dev\seed.py --reset   # dev/data 초기화
   운영 others_seen.json·안 쓰는 award_stats.db 는 `/bizone-data/backup/deploy-20261207-seenfix/` 로 옮김.
   ② 링크: LH 는 상세 화면 GET `ebid.lh.or.kr/<업무별 DetailListCmd>.dev?bidNum=&bidDegree=<2자리>&cstrtnJobGbCd=10|20|30|40` (`others.lh_url`, 차수 2자리 아니면 안 열림),
   국방전자조달 상세는 내부 코드(dprtCode·dcsnNumb)를 POST 해야 열려 **업무별 입찰공고 목록**(`DAPA_LIST`)으로.
-  ③ 개찰결과 연동은 보류 — LH 개찰(15159014)은 입찰업체별 줄(낙찰 표시 칸 없음), 방사청 입찰결과(15158417) 목록엔 낙찰업체가 없고 공고마다 *Detail 호출 필요.
-  실제 응답을 보고 낙찰자 판정 규칙을 정한 뒤 붙일 것
+  ③ **개찰결과 연동**(`others.collect_awards`, 같은 날 운영 실제 응답으로 규칙 확인 → 낙찰정보 목록에 더함, 나라장터 낙찰정보 API 가 등록돼 있을 때만):
+  LH 개찰(15159014 getOpenTenderopenList, openDtmStart/End)은 입찰업체별 줄·투찰금액 오름차순·상태 미심사|낙찰하한율미만|심사제외|예가초과뿐 →
+  **'미심사' 중 최저가 = 개찰 1순위(적격심사 전)**, 낙찰업체 칸에 `RANK1` " (개찰 1순위·심사 전)" 붙임(확정 낙찰자 아님, 하루 수천 줄 → 999건씩 여러 페이지).
+  방사청 입찰결과(15158417) 목록 bidResult 낙찰|순위확정|유찰 → 낙찰·순위확정만 업체 목록(*MnufList, 물품·용역 dcsNo·demandYear·iemNo·opengDate·orntCode /
+  공사 orntCode·cntrwkNo·ntatPlanDate=opengDate) 호출: 비고 bidxNote '낙찰' = 확정 낙찰자, 순위확정은 순위 1 + RANK1. 물품·용역 구분은 이름에 '용역' 있으면 용역.
+  others_seen.json 'a:<번호>-<차수>:<1순위|낙찰>' 로 처음 본 날만, 이미 넣은 결과는 업체 목록을 다시 안 부름(한 번에 최대 DAPA_AWARD_MAX 40). 앱 낙찰 링크는 `_출처` 있으면 bidNtceDtlUrl.
+  운영 첫 미리 돌려보기(12-07 08:58): LH 개찰결과 5 · 방위사업청 입찰결과 10, 경고 없음
 
 ## 지난 공고 보충 (`bizone.backfill`, 2026-12-07)
 - 저녁 예약 실행(main, --no-state 아님)마다 **원본 일 파일이 없는 지난날**을 그제부터 거꾸로 `BACKFILL_DAYS`(4)일씩, `BACKFILL_FROM`(2026-06-01)까지
