@@ -41,6 +41,19 @@ function Write-Log([string]$s) {
     [IO.File]::WriteAllLines($log, [string[]](@($old + ($line -split "`r?`n")) | Select-Object -Last 300), $utf8)
 }
 $tokFile = Join-Path $here "token.txt"
+
+function Invoke-Step([string]$file, [string[]]$extra = @()) {
+    # 하위 스크립트를 실행하고 출력은 파일로 받음 (2026-12-07) — 파이프(| Out-String)로 받으면 하위에서 새로 띄운
+    # playwright 데몬(naver 브라우저)이 출력 통로를 물려받아 영원히 안 닫혀 auto.ps1 이 멈췄음(12-07 08:09 실제 발생, 쇼츠까지 못 감)
+    $tmp = Join-Path $here ("_step_" + [IO.Path]::GetFileNameWithoutExtension($file) + ".txt")
+    $argLine = ('/d /c powershell.exe -NoProfile -ExecutionPolicy Bypass -File "{0}" {1} > "{2}" 2>&1' -f $file, ($extra -join " "), $tmp)
+    # Start-Process -Wait 는 자손 프로세스(데몬)까지 기다려서 안 씀 → 그 프로세스만 기다림
+    $si = New-Object Diagnostics.ProcessStartInfo "cmd.exe", $argLine
+    $si.UseShellExecute = $false; $si.CreateNoWindow = $true
+    $p = [Diagnostics.Process]::Start($si); $p.WaitForExit()
+    $text = if (Test-Path $tmp) { [IO.File]::ReadAllText($tmp, [Text.Encoding]::UTF8) } else { "" }
+    return @{ code = $p.ExitCode; out = $text }
+}
 function Send-Note([string]$text, [string]$key) {
     # 같은 문제(key)는 하루 한 번만 — 로그인할 때마다 같은 알림이 쌓이지 않게
     $stamp = Join-Path $here "_auto_notified.txt"
@@ -64,8 +77,8 @@ for ($i = 0; $i -lt 30 -and -not $up; $i++) {
 if (-not $up) { Write-Log "서버에 연결되지 않아 이번엔 건너뜀"; exit 0 }
 
 Write-Log "시작"
-$out = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $here "post.ps1") 2>&1 | ForEach-Object { "$_" } | Out-String
-$code = $LASTEXITCODE
+$r = Invoke-Step (Join-Path $here "post.ps1"); $out = $r.out
+$code = $r.code
 Write-Log ("post.ps1 끝 (종료코드 {0})`n{1}" -f $code, $out.Trim())
 
 $saved = @([regex]::Matches($out, "(?m)^\[(\d{8})\] (.+?) — 입찰공고") | ForEach-Object { $_.Groups[2].Value })
@@ -90,8 +103,8 @@ if ($left.Success -and -not $m.Success -and $code -eq 0) { Write-Log "새로 임
 $shorts = Join-Path $here "..\shorts\make.ps1"
 if (Test-Path $shorts) {   # 뉴스형(조달 위클리)으로 확정 2026-12-05
     Write-Log "쇼츠 영상 확인 시작"
-    $so = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $shorts -Notify 2>&1 | ForEach-Object { "$_" } | Out-String
-    $sc = $LASTEXITCODE
+    $r = Invoke-Step (Resolve-Path $shorts).Path @("-Notify"); $so = $r.out
+    $sc = $r.code
     Write-Log ("쇼츠 끝 (종료코드 {0})`n{1}" -f $sc, $so.Trim())
     if ($sc -ne 0) {
         $tail = (($so.Trim() -split "`r?`n") | Select-Object -Last 3) -join "`n"
@@ -103,8 +116,8 @@ if (Test-Path $shorts) {   # 뉴스형(조달 위클리)으로 확정 2026-12-05
 $cards = Join-Path $here "..\cardnews\make.ps1"
 if (Test-Path $cards) {
     Write-Log "카드뉴스 확인 시작"
-    $co = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $cards -Notify 2>&1 | ForEach-Object { "$_" } | Out-String
-    $cc = $LASTEXITCODE
+    $r = Invoke-Step (Resolve-Path $cards).Path @("-Notify"); $co = $r.out
+    $cc = $r.code
     Write-Log ("카드뉴스 끝 (종료코드 {0})`n{1}" -f $cc, $co.Trim())
     if ($cc -ne 0) {
         $tail = (($co.Trim() -split "`r?`n") | Select-Object -Last 3) -join "`n"
