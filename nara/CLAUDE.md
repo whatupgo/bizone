@@ -371,6 +371,21 @@ python dev\seed.py --reset   # dev/data 초기화
   API 목록(apis)에 있을 때만, 회원이 원하는 구분만 호출(회당 API별 1~2건). 실패는 경고만. 결과 `otherKinds`(automate.log·텔레그램 요약·관리자 미리 돌려보기)
   주간 글(weekly.load_week)은 `_출처` 있는 공고를 뺌(출처 문구가 '조달청 나라장터'). 낙찰(개찰) 결과는 아직 나라장터만
 - `core.parse_response` 가 이제 XML 전용 응답(LH·방위사업청, LH 는 EUC-KR → `decode_body`), 목록이 맨 위 `data[]`(창업진흥원, matchCount)·`item[]`(유통원) 인 JSON 도 해석
+- **2026-12-07 고침**: ① '처음 본 날' 기록은 **예약 실행만**(`record=scheduled`) — 일요일 관리자 미리 돌려보기가 기록해 월요일 08시 LH·방사청 0건이 됨.
+  운영 others_seen.json·안 쓰는 award_stats.db 는 `/bizone-data/backup/deploy-20261207-seenfix/` 로 옮김.
+  ② 링크: LH 는 상세 화면 GET `ebid.lh.or.kr/<업무별 DetailListCmd>.dev?bidNum=&bidDegree=<2자리>&cstrtnJobGbCd=10|20|30|40` (`others.lh_url`, 차수 2자리 아니면 안 열림),
+  국방전자조달 상세는 내부 코드(dprtCode·dcsnNumb)를 POST 해야 열려 **업무별 입찰공고 목록**(`DAPA_LIST`)으로.
+  ③ 개찰결과 연동은 보류 — LH 개찰(15159014)은 입찰업체별 줄(낙찰 표시 칸 없음), 방사청 입찰결과(15158417) 목록엔 낙찰업체가 없고 공고마다 *Detail 호출 필요.
+  실제 응답을 보고 낙찰자 판정 규칙을 정한 뒤 붙일 것
+
+## 지난 공고 보충 (`bizone.backfill`, 2026-12-07)
+- 저녁 예약 실행(main, --no-state 아님)마다 **원본 일 파일이 없는 지난날**을 그제부터 거꾸로 `BACKFILL_DAYS`(4)일씩, `BACKFILL_FROM`(2026-06-01)까지
+- 그날 0시~23:59 **전체 구분**(KINDS·PRE_KINDS) 입찰공고·사전규격 → `data/bids|prespec/<day>.json` (meta `backfill` 시각). 이미 있는 날은 절대 안 덮음
+- 회원 파일·메일·푸시는 안 만듦 — history.db(통계)가 다음 sync 에서 읽음. 결과는 automate.log 의 `backfill` ({days, left, error})
+
+## 관리자 화면 파일 나눔 (2026-12-07)
+- `admin.html`(뼈대) + `admin.css` + `admin.js`(회원 관리 등) + `admin-tools.js`(도구·설정). 순서 그대로 일반 `<script src>` 라 전역 함수 공유는 예전과 같음
+- `nara_app.ADMIN_ASSETS` — `/nara/<파일>`·`/nara/admin/<파일>` 모두 **관리자 로그인 + admin_ip_ok** 일 때만 200, 아니면 404. 배포 때 4개 함께 올릴 것
 
 ## 알려진 사항 / 개선 후보
 - `nara_app.py` 의 `NARA_DATA` 환경변수 지원은 로컬 개발용으로 추가됨(2026-11-30). NAS 동작은 동일
