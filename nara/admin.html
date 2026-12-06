@@ -1772,6 +1772,7 @@ async function autoRun(){
       <div class="kstate" style="font-size:13.5px">기간 ${fmtDt(r.period[0])} ~ ${fmtDt(r.period[1])}<br>입찰공고: ${kindsTxt(r.kinds) || "조회 없음"}
       ${Object.keys(r.preKinds || {}).length ? `<br>사전규격: ${kindsTxt(r.preKinds)}` : ""}
       ${Object.keys(r.awardKinds || {}).length ? `<br>낙찰정보(개찰): ${kindsTxt(r.awardKinds)}` : ""}
+      ${Object.keys(r.otherKinds || {}).length ? `<br>LH·방위사업청(오늘 새로 본 것): ${kindsTxt(r.otherKinds)}` : ""}
       <br>전체: <span class="files">${allLinks}</span>${r.moved ? ` · 지난 파일 ${r.moved}개 backup 으로 이동` : ""}</div>${warn}` +
       r.results.map(x => x.error
         ? `<div class="qerr" style="margin-top:8px"><b>${esc(x.code || "-")} ${esc(x.name)}</b> (${x.row}번째 회원): ${esc(x.error)}</div>`

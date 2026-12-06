@@ -592,6 +592,67 @@ class TestAutomate(Base):
         self.assertNotIn("award", r["results"][0])
         self.assertIn("bid", r["results"][0])
 
+    def test_lh_dapa_notices_join_member_files(self):
+        """LH·방위사업청 공고를 나라장터 칸으로 바꿔 같은 원본·회원 파일에 넣음, 다음 날엔 다시 안 넣음 (2026-12-06)"""
+        import datetime as dt
+        b, o = nara_app.bizone, nara_app.bizone.others
+        self.members([{"name": "bizone", "include": "정보화, 감리"}])
+        fake = self.fake_by_op(self.bids())
+        lh = [{"bidNum": "2604411", "bidDegree": "00", "cstrtnJobGbNm": "용역", "bidnmKor": "LH 정보화 감리 용역", "zoneHqCd": "경기본부",
+               "tndrbidRegDt": "20261201", "presmtPrc": "120000000", "fdmtlAmt": "130000000", "tndrdocAcptEndDtm": "2026/12/10 10:00",
+               "openDtm": "2026/12/10 11:00", "tndrCtrctMedCd": "제한경쟁", "sunjungNm": "적격심사", "bidKind": "일반공고"},
+              {"bidNum": "2604412", "bidDegree": "00", "cstrtnJobGbNm": "시설공사", "bidnmKor": "아파트 정보화 공사", "tndrbidRegDt": "20261201"}]
+        pre = [{"cstrtnJobGbNm": "용역", "gdsnm": "정보화 시스템 구축 용역", "revertDeptNm": "디지털혁신처", "assignBudgetAmt": "90000000",
+                "opinionRegEndDtm": "2026/12/09 18:00", "chpsnTelNum": "0550000000"}]
+        dapa = [{"bidNm": "27-K-정보화 유지보수 용역", "busiDivs": "용역", "demandYear": "2026", "pblancNo": "SFG0142", "pblancOdr": "1",
+                 "ornt": "제9181부대", "bsicExpt": "172790060", "pblancDate": "20261201", "biddocPresentnClosDt": "202612081000",
+                 "opengDt": "202612081030", "cntrctMth": "제한경쟁", "pblancSe": "일반공고", "g2bPblancNo": "X1"},
+                {"bidNm": "정보화 중복 공고", "busiDivs": "용역", "demandYear": "2026", "pblancNo": "AAA1", "pblancOdr": "1",
+                 "pblancDate": "20261201", "g2bPblancNo": "S1"}]                      # 나라장터에도 있는 공고(S1) → 뺌
+        calls = []
+
+        def oc(pk, op, params):
+            calls.append((pk, op, dict(params)))
+            return {o.LH_BID_OP: lh, o.LH_PRE_OP: pre, o.DAPA_OPS["domestic"]: dapa}.get(op, [])
+        apis = [PK, b.PRE_PK, o.LH_BID_PK, o.LH_PRE_PK, o.DAPA_BID_PK]
+        with mock.patch.object(nara_app, "_orig_call_api", fake), mock.patch.object(o, "_call", oc):
+            r = b.run(now=dt.datetime(2026, 12, 1, 20, 0), apis=apis)
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(r["otherKinds"], {"LH 입찰공고": 1, "방위사업청 입찰공고": 1, "LH 사전규격": 1})   # 공사는 회원이 안 받음
+        self.assertNotIn(o.DAPA_OPS["facility"], [c[1] for c in calls])                               # 공사 원하는 회원 없음 → 안 부름
+        self.assertEqual(dict(calls[0][2]), {"tndrbidRegDtStart": "20261130", "tndrbidRegDtEnd": "20261201"})
+        raw = b.read_raw("bids", "20261201", {})
+        got = {it["bidNtceNo"]: it for it in raw["items"]}
+        self.assertIn("LH2604411", got)
+        self.assertIn("D2B2026SFG0142", got)
+        self.assertNotIn("D2B2026AAA1", got)
+        x = got["LH2604411"]
+        self.assertEqual((x["_구분"], x["bidNtceOrd"], x["bidClseDt"], x["asignBdgtAmt"], x["ntceInsttNm"], x["bidNtceDtlUrl"]),
+                         ("용역", "000", "2026-12-10 10:00:00", "130000000", "한국토지주택공사 경기본부", o.LH_URL))
+        self.assertEqual(got["D2B2026SFG0142"]["bidClseDt"], "2026-12-08 10:00:00")
+        pres = b.read_raw("prespec", "20261201", {})["items"]
+        lp = [p for p in pres if p["bfSpecRgstNo"].startswith("LH")]
+        self.assertEqual((len(lp), lp[0]["opninRgstClseDt"], lp[0]["rcptDt"]), (1, "2026-12-09 18:00:00", "2026-12-01 20:00:00"))
+        self.assertEqual(r["results"][0]["bid"]["count"], 3)                                          # S1 + LH + 방위사업청
+        # 같은 날 다시 돌려도 그대로(누적), 다음 날엔 어제 본 공고를 '새 공고'로 다시 넣지 않음
+        with mock.patch.object(nara_app, "_orig_call_api", fake), mock.patch.object(o, "_call", oc):
+            r = b.run(now=dt.datetime(2026, 12, 1, 21, 0), apis=apis)
+            self.assertEqual(r["otherKinds"]["LH 입찰공고"], 1)
+            r = b.run(now=dt.datetime(2026, 12, 2, 20, 0), apis=apis)
+        self.assertEqual(r["otherKinds"], {})
+        # LH 가 실패해도 나라장터 수집은 정상, 경고만
+        def bad(pk, op, params):
+            raise RuntimeError("SERVICE ERROR")
+        with mock.patch.object(nara_app, "_orig_call_api", fake), mock.patch.object(o, "_call", bad):
+            r = b.run(now=dt.datetime(2026, 12, 3, 20, 0), apis=apis)
+        self.assertTrue(r["ok"])
+        self.assertTrue(any("LH 입찰공고 수집 실패" in w for w in r["warnings"]))
+        # API 목록에 없으면 부르지 않음
+        calls.clear()
+        with mock.patch.object(nara_app, "_orig_call_api", fake), mock.patch.object(o, "_call", oc):
+            b.run(now=dt.datetime(2026, 12, 4, 20, 0), apis=[PK])
+        self.assertEqual(calls, [])
+
     def test_prespec_skipped_when_not_registered(self):
         self.members([{"name": "bizone", "include": "정보화"}])
         fake = self.fake_by_op(self.bids())

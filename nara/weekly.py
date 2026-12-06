@@ -165,6 +165,8 @@ def load_week(mon):
                     continue
                 if "취소" in str(it.get("ntceKindNm") or ""):
                     continue
+                if it.get("_출처"):        # LH·방위사업청 공고(others.py)는 빼고 — 글의 출처 문구가 '조달청 나라장터'
+                    continue
                 key = (it.get("_구분"), it.get(id_key))
                 old = best.get(key)
                 if old is None or str(it.get("bidNtceOrd") or "") >= str(old.get("bidNtceOrd") or ""):

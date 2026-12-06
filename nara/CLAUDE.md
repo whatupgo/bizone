@@ -363,6 +363,13 @@ python dev\seed.py --reset   # dev/data 초기화
   LH 입찰공고 15159012 · 사전규격 15159011 · 개찰결과 15159014 · 예정가격 15159015 · 계약현황 15159010(bidNum 필수),
   방위사업청 입찰공고 15158416 · 입찰결과 15158417 · 조달계획 15158418, 창업진흥원 K-Startup 15125364, 중소벤처기업유통원 지원사업 15163956
 - 서부발전 입찰공고 15003821 은 data.go.kr 에 Swagger 명세가 없어(예전 방식) 등록 실패 — 붙이려면 명세를 손으로 만들어야 함
+- **회원 맞춤 수집에 연결**(`others.py`, 같은 날 사용자 요청): `bizone.run()` 이 나라장터 수집 뒤 `others.collect()` —
+  LH 입찰공고(getOpenBidInfo, 공고일 범위)·LH 사전규격(의견마감 오늘~30일, 이미 마감 뺌)·방위사업청 입찰공고(물품·용역 getDmstcCmpetBidPblancList,
+  공사 getFcltyCmpetBidPblancList, 공고일 범위)를 **나라장터 칸 이름으로 바꿔** bids·pres 목록에 더함 → 원본·회원 엑셀·매일 메일·앱·푸시·history 가 그대로 씀.
+  공고번호 `LH<bidNum>` / `D2B<연도><pblancNo>`, LH 사전규격 번호 `LH<sha1 10자>`(번호 칸이 없어 이름·부서·마감·예산으로), `_출처` LH|방위사업청, 링크 = 기관 첫 화면(ebid.lh.or.kr·d2b.go.kr).
+  날짜(일) 단위 조회라 `data/others_seen.json`(id → 처음 본 날, 120일)으로 **처음 본 날의 원본에만** 넣음. 방위사업청 공고 중 g2bPblancNo 가 이번 나라장터 공고번호와 같으면 뺌.
+  API 목록(apis)에 있을 때만, 회원이 원하는 구분만 호출(회당 API별 1~2건). 실패는 경고만. 결과 `otherKinds`(automate.log·텔레그램 요약·관리자 미리 돌려보기)
+  주간 글(weekly.load_week)은 `_출처` 있는 공고를 뺌(출처 문구가 '조달청 나라장터'). 낙찰(개찰) 결과는 아직 나라장터만
 - `core.parse_response` 가 이제 XML 전용 응답(LH·방위사업청, LH 는 EUC-KR → `decode_body`), 목록이 맨 위 `data[]`(창업진흥원, matchCount)·`item[]`(유통원) 인 JSON 도 해석
 
 ## 알려진 사항 / 개선 후보

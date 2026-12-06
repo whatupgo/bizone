@@ -37,6 +37,7 @@ from xml.sax.saxutils import escape
 import datadir  # noqa: F401  웹 밖 데이터 폴더(bizone-data) 우선 — 다른 import·FOLDER 계산보다 먼저
 import core
 import memberdb
+import others
 
 FOLDER = os.environ.get("NARA_PRESETS") or os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "bizone")
 MEMBERS_FILE = "members.xlsx"
@@ -1181,7 +1182,7 @@ def run(folder=None, now=None, scheduled=False, apis=None):
     if award_kinds and apis is not None and AWARD_PK not in apis:
         warns.append("낙찰정보서비스(%s)가 API 목록에 없어 낙찰정보는 건너뜀" % AWARD_PK)
         award_kinds = []
-    out = {"ok": True, "date": day, "period": [bgn_s, end_s], "kinds": {}, "preKinds": {}, "awardKinds": {},
+    out = {"ok": True, "date": day, "period": [bgn_s, end_s], "kinds": {}, "preKinds": {}, "awardKinds": {}, "otherKinds": {},
            "warnings": warns, "results": [], "moved": 0, "expired": [_expired_info(m) for m in expired]}
     bids, pres, awards = [], [], []
     try:
@@ -1201,6 +1202,16 @@ def run(folder=None, now=None, scheduled=False, apis=None):
         except RuntimeError as e:
             warns.append("낙찰정보 수집 실패 (건너뜀): %s" % e)
             award_kinds = []
+    # 조달청 밖 공고(LH·방위사업청) — 나라장터와 같은 칸으로 바꿔 더함, 실패해도 경고만 (2026-12-06)
+    try:
+        others.PK_HOOK = PK_HOOK
+        o_bids, o_pres, out["otherKinds"], w = others.collect(start, end, kinds, pre_kinds, apis, data_dir(), _jread, _jwrite, _mask, now,
+                                                              {str(it.get("bidNtceNo") or "") for it in bids})
+        bids += o_bids
+        pres += o_pres
+        warns += w
+    except Exception as e:      # 예상 못 한 오류여도 나라장터 수집은 살림
+        warns.append("LH·방위사업청 공고 수집 실패 (건너뜀): %s" % _mask(str(e)))
     bids.sort(key=lambda it: (str(it.get("bidClseDt") or "9999"), str(it.get("bidNtceNo") or "")))
     pres.sort(key=lambda it: (str(it.get("opninRgstClseDt") or "9999"), str(it.get("bfSpecRgstNo") or "")))
     awards.sort(key=lambda it: (str(it.get("rlOpengDt") or ""), str(it.get("bidNtceNo") or "")), reverse=True)  # 최근 개찰 먼저
@@ -1368,6 +1379,8 @@ def run_summary(line, test=False):
         out.append("수집 실패: %s" % (line.get("error") or "알 수 없음"))
     else:
         out.append("수집: 입찰공고 %d · 사전규격 %d · 낙찰 %d" % (total("kinds"), total("preKinds"), total("awardKinds")))
+        if line.get("otherKinds"):
+            out.append("LH·방위사업청: " + " · ".join("%s %d" % (k, v) for k, v in line["otherKinds"].items()))
         out.append("회원 %d명%s" % (len(results), " · 오류 %d명 (%s)" % (len(member_errs), ", ".join(r.get("code") or "?" for r in member_errs[:5]))
                                     if member_errs else ""))
     if test:
@@ -1409,7 +1422,7 @@ def _log_line(res, started, **extra):
     """automate.log 한 줄"""
     line = {"at": started.strftime("%Y-%m-%d %H:%M:%S"), "sec": round((datetime.datetime.now() - started).total_seconds(), 1),
             "ok": res.get("ok"), "error": res.get("error", ""), "period": res.get("period"), "kinds": res.get("kinds"),
-            "preKinds": res.get("preKinds"), "awardKinds": res.get("awardKinds"), "moved": res.get("moved"), "warnings": res.get("warnings"),
+            "preKinds": res.get("preKinds"), "awardKinds": res.get("awardKinds"), "otherKinds": res.get("otherKinds"), "moved": res.get("moved"), "warnings": res.get("warnings"),
             "results": [{"code": r.get("code"), "bid": (r.get("bid") or {}).get("count"), "pre": (r.get("pre") or {}).get("count"),
                          "award": (r.get("award") or {}).get("count"), "error": r.get("error")} for r in res.get("results", [])]}
     line.update(extra)
