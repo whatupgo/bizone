@@ -165,6 +165,12 @@ python dev\seed.py --reset   # dev/data 초기화
   `bizone/cancels.xlsx`(`CANCEL_COLS`: 접수번호|해지신청일시|회원코드|사업명|사업자번호|이름|연락처|이메일|상태|해지일자|처리자|메모)에
   상태 '대기'로 추가. 불일치 404, 이미 대기·이미 해지면 state 로 알려 줌. 신청과 같은 IP 제한(`rate_ok`)
 - **관리자 페이지** `/nara/admin` (`admin.html`, STATIC 아님): 비로그인 → **302 `login?next=admin`** (2026-12-02 텔레그램 버튼에서
+- **조회기 → 관리자 페이지로 합침**(2026-12-06 사용자 요청 "하나로 합쳐줘요"): 왼쪽 메뉴 '도구 · 설정' 묶음에
+  **API 조회**(`#pApi`, 예전 index.html 의 서비스·오퍼레이션·검색조건·결과표·상세·CSV, localStorage `nara.sel`/`nara.form.*` 그대로) ·
+  **자동 수집**(`#pAuto`, 결과 파일 목록 + POST `api/automate` 미리 돌려보기) · **API · 인증키**(`#pKeys`, key-status·key·add·remove·specs?refresh·usage) ·
+  **계정**(`#pAccounts`, users·users/add|delete|reset·password). JS 는 admin.html 맨 아래 별도 `<script>` IIFE(접두어 q·a·k·ac, 바깥 `get/post/esc/toast` 사용).
+  탭 처리는 `main > section` 중 `"p" + 탭이름(첫 글자 대문자)` 만 보이게(새 탭은 그 이름으로 section id 를 맞추면 됨).
+  `/nara/`·`index.html` GET: 관리자 로그인 + `admin_ip_ok` 면 **302 → admin**(로그인 후 기본 이동 './' 도 결국 관리자 페이지), 일반 사용자·허용 IP 밖은 예전 index.html 그대로
 - 관리자 화면 틀(2026-12-06 개편): 왼쪽 메뉴(운영·데이터·발송/연결 묶음, `.tab[data-tab]` + `data-desc` → 위 제목 줄 `#pgTitle`·`#pgDesc`), 회원 요약 카드는 회원 관리 안. 좁은 화면(860px 이하)은 메뉴가 위 가로 띠. 새 탭은 `.nav` 에 버튼 + 탭 처리 함수에 section 토글 추가
   열 수 있게 바꿈, 그 전엔 404로 숨김), 일반 사용자·`data/admin_ips.txt`(있을 때만) 밖 → 404, `X-Robots-Tag: noindex`.
   login.html 은 `next=admin` 만 허용(열린 리다이렉트 방지), 열자마자 `api/me` 로 이미 로그인됐으면 이동

@@ -934,11 +934,18 @@ class TestCancelAdmin(SignupBase):
         r = a.get("/nara/admin")
         self.assertEqual(r["status"], 200)
         self.assertIn("noindex", dict(r["headers"]).get("X-Robots-Tag", ""))
+        # 조회기(/nara/)는 관리자 페이지에 합침 → 관리자는 그리로, 일반 사용자는 예전 조회 화면
+        for p in ("/nara/", "/nara/index.html"):
+            r = a.get(p)
+            self.assertEqual((r["status"], dict(r["headers"])["Location"]), (302, "/nara/admin"))
+            self.assertEqual(u.get(p)["status"], 200)
+        self.assertEqual(Client().get("/nara/")["status"], 200)
         # 허용 IP 목록이 있으면 그 밖에서는 관리자도 404
         with open(nara_app.ADMIN_IPS, "w", encoding="utf-8") as f:
             f.write("192.168.0.0/24  # 집\n")
         try:
             self.assertEqual(a.get("/nara/admin")["status"], 404)              # 테스트 클라이언트 IP 127.0.0.1
+            self.assertEqual(a.get("/nara/")["status"], 200)                   # 관리자 페이지를 못 열면 예전 조회 화면
             self.assertEqual(a.get("/nara/api/admin/members")["status"], 404)
             a.ip = "192.168.0.7"
             self.assertEqual(a.get("/nara/admin")["status"], 200)

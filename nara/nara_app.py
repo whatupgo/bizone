@@ -989,6 +989,11 @@ def _route(r, sr):
         sr("301 Moved Permanently", [("Location", r.prefix)])
         return [b""]
     if r.method == "GET" and p in STATIC:
+        if STATIC[p] == "index.html":              # 조회기 기능은 관리자 페이지에 합침(2026-12-06) → 관리자는 그리로
+            me = session_user(r.cookies.get(COOKIE, ""))
+            if me and me["admin"] and admin_ip_ok(r.ip):
+                sr("302 Found", [("Location", r.prefix + "admin"), ("Content-Length", "0")] + SEC)
+                return [b""]
         return page(sr, STATIC[p])
     if p in ("admin", "admin/"):                    # 관리자 페이지
         me = session_user(r.cookies.get(COOKIE, ""))
