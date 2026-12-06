@@ -358,6 +358,13 @@ python dev\seed.py --reset   # dev/data 초기화
     발행 설정 `button[class*=publish_btn]`, 태그 `[class*=layer_publish] input[class*=tag_input]`, 카테고리 `button[class*=selectbox_button]` → `label[class*=radio_label]`,
     최종 발행 `button[class*=confirm_btn]`(누르지 않음). 클래스 뒤 해시는 바뀔 수 있어 `[class*=...]` 로 찾음
 
+## 조달청 밖 API 등록 (2026-12-06)
+- 사용자가 data.go.kr 에 활용신청한 다른 기관 API 10개를 운영 API 목록(apis.json)에 등록 — API 조회 탭에서 조회만(자동 수집·회원 알림엔 아직 안 씀):
+  LH 입찰공고 15159012 · 사전규격 15159011 · 개찰결과 15159014 · 예정가격 15159015 · 계약현황 15159010(bidNum 필수),
+  방위사업청 입찰공고 15158416 · 입찰결과 15158417 · 조달계획 15158418, 창업진흥원 K-Startup 15125364, 중소벤처기업유통원 지원사업 15163956
+- 서부발전 입찰공고 15003821 은 data.go.kr 에 Swagger 명세가 없어(예전 방식) 등록 실패 — 붙이려면 명세를 손으로 만들어야 함
+- `core.parse_response` 가 이제 XML 전용 응답(LH·방위사업청, LH 는 EUC-KR → `decode_body`), 목록이 맨 위 `data[]`(창업진흥원, matchCount)·`item[]`(유통원) 인 JSON 도 해석
+
 ## 알려진 사항 / 개선 후보
 - `nara_app.py` 의 `NARA_DATA` 환경변수 지원은 로컬 개발용으로 추가됨(2026-11-30). NAS 동작은 동일
 - `index.html` 연결 실패 메시지에 PC판 문구("server.py가 실행 중인지") 남아 있음
