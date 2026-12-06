@@ -570,6 +570,12 @@ def route(na, r, a):
         items, warn = notices(rec, days)
         return "200 OK", {"ok": True, "days": days, "items": items, "warning": warn,
                           "updated": max([x["received"] for x in items] + [""])}
+    if a == "agency" and r.method == "GET":       # 발주기관 통계 (agency.py) — 무료 요금제는 낙찰 경향·업체 잠김
+        name = " ".join(str(r.qs.get("name") or "").split())
+        if not name or len(name) > 80:
+            return "400 Bad Request", {"ok": False, "error": "기관 이름이 필요합니다."}
+        import agency
+        return "200 OK", agency.stats(name, bool(bizone.plan_limit(bizone._member(rec, 0)).get("results")))
     if a == "fcm" and r.method == "POST":
         tok = r.s("token")
         if tok and not re.fullmatch(r"[A-Za-z0-9_:\-]{20,300}", tok):

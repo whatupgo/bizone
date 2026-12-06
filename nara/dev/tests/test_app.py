@@ -456,6 +456,83 @@ class TestAppNotices(AppBase):
         self.assertIn("금액", r["json"]["warning"])
 
 
+class TestAgency(AppBase):
+    """발주기관 통계 — 낙찰 원본(awards) 집계 + 최근 입찰공고, 무료 요금제는 낙찰 경향·업체 잠김"""
+
+    def awards(self, kind, ym, days):
+        import gzip
+        d = os.path.join(TMP, "awards", kind)
+        os.makedirs(d, exist_ok=True)
+        with gzip.open(os.path.join(d, ym + ".json.gz"), "wt", encoding="utf-8") as f:
+            json.dump({"fetched": {k: "20261201" for k in days}, "days": days}, f, ensure_ascii=False)
+
+    def aw(self, no, inst, winner, amt, rate, n, day):
+        return {"bidNtceNo": no, "bidNtceOrd": "000", "bidNtceNm": "공고 " + no, "dminsttNm": inst, "bidwinnrNm": winner,
+                "bidwinnrBizno": {"갑": "111", "을": "222", "병": "333"}[winner], "sucsfbidAmt": str(amt),
+                "sucsfbidRate": str(rate), "prtcptCnum": str(n), "rlOpengDt": "%s-%s-%s 10:00:00" % (day[:4], day[4:6], day[6:])}
+
+    def setUp(self):
+        super().setUp()
+        import agency
+        agency._CACHE.clear()
+        self.addCleanup(agency._CACHE.clear)
+        self.awards("servc", "202610", {"20261005": [self.aw("A1", "가나시 정보과", "갑", 100, 88, 10, "20261005"),
+                                                     self.aw("A2", "가나시 정보과", "갑", 200, 90, 1, "20261005"),
+                                                     self.aw("A3", "다라청", "을", 50, 95, 3, "20261005")]})
+        self.awards("thng", "202611", {"20261103": [self.aw("A4", " 가나시  정보과", "병", 300, 86, 5, "20261103")]})
+
+    def tearDown(self):
+        import shutil
+        shutil.rmtree(os.path.join(TMP, "awards"), ignore_errors=True)
+        try:
+            os.remove(os.path.join(TMP, "agency_stats.json.gz"))
+        except OSError:
+            pass
+        super().tearDown()
+
+    def test_stats(self):
+        import agency
+        tok = self.login()
+        day = datetime.date.today().strftime("%Y%m%d")
+        self.raw(day, bids=[{"_구분": "용역", "bidNtceNo": "B1", "bidNtceOrd": "000", "bidNtceNm": "정보 시스템",
+                             "ntceInsttNm": "조달청", "dminsttNm": "가나시 정보과", "asignBdgtAmt": "70000000",
+                             "bidNtceDt": "2026-12-01 10:00:00", "bidClseDt": "2026-12-10 10:00:00"},
+                            {"_구분": "용역", "bidNtceNo": "B2", "bidNtceOrd": "000", "bidNtceNm": "다른 기관",
+                             "ntceInsttNm": "다라청", "dminsttNm": "다라청", "asignBdgtAmt": "1"}])
+        # 무료 요금제: 발주 규모·최근 공고만
+        r = self.api("GET", "agency?name=" + nara_app.quote("가나시 정보과"), tok)
+        self.assertEqual(r["status"], 200, r["json"])
+        j = r["json"]
+        self.assertTrue(j["found"] and j["locked"])
+        self.assertEqual((j["scale"]["count"], j["scale"]["amount"]), (3, 600))           # 이름 공백 정리해서 합침
+        self.assertEqual([(m["ym"], m["n"]) for m in j["scale"]["months"]], [("202610", 2), ("202611", 1)])
+        self.assertEqual([(k["cat"], k["n"]) for k in j["scale"]["kinds"]], [("용역", 2), ("물품", 1)])
+        self.assertEqual((j["bids"]["count"], j["bids"]["amount"], j["bids"]["items"][0]["title"]), (1, 70000000, "정보 시스템"))
+        self.assertNotIn("winners", j)
+        self.assertNotIn("award", j)
+        # 유료: 낙찰 경향·업체·최근 낙찰
+        rows = self.rows()
+        rows[0]["plan"] = "월간"
+        nara_app.bizone.save_member_rows(rows, self.dir)
+        j = self.api("GET", "agency?name=" + nara_app.quote("가나시 정보과"), tok)["json"]
+        self.assertFalse(j["locked"])
+        self.assertEqual((j["award"]["rateAvg"], j["award"]["rateMed"], j["award"]["biddersAvg"], j["award"]["solo"]),
+                         (88.0, 88.0, 5.3, 1))
+        self.assertEqual([(w["name"], w["n"], w["amount"]) for w in j["winners"]], [("갑", 2, 300), ("병", 1, 300)])
+        self.assertEqual(j["recentAwards"][0]["title"], "공고 A4")                          # 최근 개찰 먼저
+        self.assertTrue(os.path.isfile(os.path.join(TMP, "agency_stats.json.gz")))         # 집계 저장
+        # 원본이 바뀌면 다시 만듦
+        self.awards("thng", "202612", {"20261201": [self.aw("A5", "가나시 정보과", "병", 1, 80, 2, "20261201")]})
+        j = self.api("GET", "agency?name=" + nara_app.quote("가나시 정보과"), tok)["json"]
+        self.assertEqual(j["scale"]["count"], 4)
+        agency._CACHE.clear()                                                              # 저장본에서 읽어도 같음
+        self.assertEqual(agency.stats("가나시 정보과")["scale"]["count"], 4)
+        # 없는 기관·이름 없음
+        j = self.api("GET", "agency?name=" + nara_app.quote("없는 기관"), tok)["json"]
+        self.assertFalse(j["found"])
+        self.assertEqual(self.api("GET", "agency?name=", tok)["status"], 400)
+
+
 class TestMailConfig(SignupBase):
     def test_admin_save_and_status(self):
         c = self.admin()

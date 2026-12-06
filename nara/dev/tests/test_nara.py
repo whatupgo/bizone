@@ -1411,7 +1411,11 @@ class TestReport(Base):
         # 11월 30일 × (정보화 1 + 홈페이지 1, 청소 제외) = 60건, 우리 회사(가나정보) 30건
         self.assertEqual((s["count"], s["mine"], s["incomplete"]), (60, 30, False))
         sh = self.sheets(os.path.join(self.dir, "000001", "reports", fname))
-        self.assertEqual(list(sh), ["요약", "낙찰률 분포", "월별 추이", "낙찰업체 TOP", "수요기관 TOP", "낙찰 목록"])
+        self.assertEqual(list(sh), ["요약", "낙찰률 분포", "월별 추이", "낙찰업체 TOP", "수요기관 TOP", "주요 발주기관", "낙찰 목록"])
+        ag = sh["주요 발주기관"][2]                                                # 6~11월 183일 × 2건 (청소 제외 → 나군청 없음)
+        self.assertEqual(ag[1:4], ["가시청", "366", "23790000000"])
+        self.assertEqual(ag[7], "50")                                             # 단독응찰 비율 (홈페이지 건 1곳)
+        self.assertEqual(len(sh["주요 발주기관"]), 3)
         summ = {r[0]: r[1] for r in sh["요약"][2:] if len(r) == 2}
         self.assertEqual(summ["낙찰 건수"], "60건")
         self.assertEqual(summ["평균 낙찰률"], "91.85%")                            # (88.5+95.2)/2

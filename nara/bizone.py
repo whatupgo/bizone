@@ -1466,6 +1466,11 @@ def main(argv=None):
             rep = {"error": "낙찰정보서비스(%s)가 API 목록에 없음" % report.AWARD_PK}
     except Exception as e:
         rep = {"error": "%s: %s" % (type(e).__name__, _mask(str(e)))}
+    try:  # 발주기관 통계 집계 미리 만들어 두기 (앱 첫 요청이 느리지 않게)
+        import agency
+        agency.load()
+    except Exception:
+        pass
     sent = None
     if res.get("ok") and not args.no_state:
         try:  # 회원 메일: 오늘 맞춤 공고가 있는 회원에게 본문 + 합친 엑셀 첨부 (실패해도 자동화 결과에는 영향 없음)

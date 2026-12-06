@@ -7,7 +7,7 @@
   · 원본은 필요한 칸만 줄여서 data/awards/<구분>/YYYYMM.json.gz 에 날짜별로 보관 (KEEP_MONTHS 개월)
   · 한 번에 너무 많이 부르지 않게 호출 수 한도(budget) — 예약 실행이 매일 조금씩 모으고, 웹 요청은 조금만 보충
 - 리포트: 회원 조건(포함/제외/구분)에 맞는 낙찰 건으로 월간 통계 → bizone/<회원코드>/reports/YYYYMM_<코드>_report.xlsx
-  요약·낙찰률 분포·월별 추이(TREND_MONTHS)·낙찰업체 TOP·수요기관 TOP·낙찰 목록
+  요약·낙찰률 분포·월별 추이(TREND_MONTHS)·낙찰업체 TOP·수요기관 TOP·주요 발주기관(agency.report_rows)·낙찰 목록
 - 예약 실행(bizone.main) 이 매일 daily() 호출: 데이터 보충 + 매달 REPORT_DAY 일 이후 지난달 리포트를 '요금제=연간' 회원에게 생성
 """
 import calendar
@@ -372,6 +372,8 @@ def build(member, rec, ym, folder=None, today=None, budget=WEB_BUDGET):
         m = _add_month(m, 1)
     winners = [[i + 1, lbl, k, n, int(amt), _f(rt)] for i, (k, lbl, n, amt, rt) in enumerate(_rank(cur, "bidwinnrBizno", "bidwinnrNm"))]
     agencies = [[i + 1, k, n, int(amt), _f(rt)] for i, (k, _, n, amt, rt) in enumerate(_rank(cur, "dminsttNm"))]
+    import agency
+    agency_rows = agency.report_rows(rows)            # 최근 TREND_MONTHS 개월, 같은 조건
 
     sheets = [
         {"name": "요약", "title": title, "cols": [("항목", 22, "s"), ("내용", 70, "s")], "rows": summary, "filter": False},
@@ -386,6 +388,10 @@ def build(member, rec, ym, folder=None, today=None, budget=WEB_BUDGET):
         {"name": "수요기관 TOP", "title": "이번 달 발주가 많은 수요기관 (건수순, 최대 30곳)",
          "cols": [("순위", 6, "n"), ("수요기관", 32, "s"), ("건수", 8, "n"), ("낙찰금액 합계", 18, "n"),
                   ("평균 낙찰률(%)", 14, "n")], "rows": agencies},
+        {"name": "주요 발주기관", "title": "우리 조건 주요 발주기관 — 최근 %d개월 낙찰 기준 (건수순, 최대 15곳)" % TREND_MONTHS,
+         "cols": [("순위", 6, "n"), ("발주기관(수요기관)", 32, "s"), ("낙찰 건수", 10, "n"), ("낙찰금액 합계", 18, "n"),
+                  ("평균 낙찰률(%)", 14, "n"), ("중앙 낙찰률(%)", 14, "n"), ("평균 참가업체", 12, "n"),
+                  ("단독응찰 비율(%)", 15, "n"), ("최다 낙찰업체", 30, "s")], "rows": agency_rows},
         {"name": "낙찰 목록", "title": "이번 달 조건에 맞는 낙찰 %d건 (개찰일시 최신순)" % len(cur),
          "cols": [(t, w, f) for _, t, w, f in LIST_COLS], "rows": [[r.get(k, "") for k, _, _, _ in LIST_COLS] for r in cur]},
     ]
