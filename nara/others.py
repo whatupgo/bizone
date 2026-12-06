@@ -116,6 +116,137 @@ def dapa_bid(it):
             "bidNtceDtlUrl": DAPA_LIST.get(kind, DAPA_URL), "_g2b": str(it.get("g2bPblancNo") or "")}
 
 
+# ---------------------------------------------------------------- 개찰(낙찰) 결과 (2026-12-07, 실제 응답 보고 정함)
+LH_AWARD_PK, LH_AWARD_OP = "15159014", "getOpenTenderopenList"   # 입찰업체별 줄, 투찰금액 낮은 순. 낙찰 표시 칸 없음
+DAPA_AWARD_PK = "15158417"
+DAPA_AWARD_OPS = {"domestic": ("getDmstcCmpetBidResultList", "getDmstcCmpetBidResultMnufList"),
+                  "facility": ("getFcltyCmpetBidResultList", "getFcltyCmpetBidResultMnufList")}
+DAPA_AWARD_MAX = 40       # 한 번 실행에 업체 목록(MnufList) 부르는 한도 — 이미 넣은 결과는 다시 안 부름
+RANK1 = " (개찰 1순위·심사 전)"   # 확정 낙찰자가 아님을 낙찰업체 칸에 그대로 보임
+
+
+def _won(s):
+    d = re.sub(r"[^\d.]", "", str(s or ""))
+    return d.split(".")[0] if d else ""
+
+
+def lh_awards(rows):
+    """LH 개찰결과 줄들 → 공고별 1건. 상태 '미심사'(하한율미만·예가초과·심사제외 아님) 중 최저가 = 개찰 1순위(적격심사 전).
+    1순위가 없으면(전부 하한율 미만 등) 뺌. LH 는 이 API 로 확정 낙찰자를 알 수 없음"""
+    groups = {}
+    for it in rows:
+        no = re.sub(r"\D", "", str(it.get("bidNum") or ""))
+        if no:
+            groups.setdefault((no, str(it.get("bidDegree") or "")), []).append(it)
+    out = []
+    for (no, deg), g in groups.items():
+        g = sorted(g, key=lambda x: float(_won(x.get("decTndrAmt")) or 0))
+        top = next((x for x in g if str(x.get("vndrSccfBidStatusNm") or "").strip() == "미심사"), None)
+        if not top:
+            continue
+        f = g[0]
+        ord_ = re.sub(r"\D", "", deg) or "0"
+        out.append({"_출처": "LH", "_구분": lh_kind(f.get("cstrtnJobGbNm")), "_결과": "1순위",
+                    "bidNtceNo": "LH" + no, "bidNtceOrd": ord_.zfill(3)[-3:], "bidNtceNm": str(f.get("bidnmKor") or "").strip(),
+                    "dminsttNm": LH_NAME, "prtcptCnum": str(len(g)),
+                    "bidwinnrNm": str(top.get("tndrVndrNm") or "").strip() + RANK1, "bidwinnrBizno": re.sub(r"\D", "", str(top.get("taxregno") or "")),
+                    "bidwinnrCeoNm": "", "sucsfbidAmt": _won(top.get("decTndrAmt")), "sucsfbidRate": str(top.get("invtgtRate") or ""),
+                    "rlOpengDt": _dt(f.get("openDtm")), "fnlSucsfDate": "", "asignBdgtAmt": _won(f.get("designPrc")),
+                    "presmptPrce": _won(f.get("expectPrc")), "bidNtceDtlUrl": lh_url(f)})
+    return out
+
+
+def dapa_award(row, firms, facility):
+    """방위사업청 입찰결과 목록 1줄 + 그 공고 업체 목록 → 1건 (없으면 None).
+    결과 '낙찰' → 비고 '낙찰' 업체(확정), '순위확정' → 순위 1 업체(개찰 1순위·심사 전)"""
+    final = str(row.get("bidResult") or "") == "낙찰"
+    win = next((f for f in firms if str(f.get("bidxNote") or "").strip() == "낙찰"), None) if final else None
+    if not win:
+        win = next((f for f in firms if re.sub(r"\D", "", str(f.get("bidnRank") or "")).lstrip("0") == "1"), None)
+        final = False
+    if not win:
+        return None
+    year = re.sub(r"\D", "", str(row.get("demandYear") or row.get("opengDate") or ""))[:4]
+    no = re.sub(r"\W", "", str(row.get("pblancNo") or ""))
+    ord_ = re.sub(r"\D", "", str(row.get("pblancOdr") or "")) or "0"
+    name = str(row.get("cntrwkNm") or row.get("bidNm") or "").strip()
+    kind = "공사" if facility else ("용역" if "용역" in name else "물품")   # 물품·용역 목록엔 구분 칸이 없어 이름으로
+    unit = str(row.get("ornt") or "").strip()
+    return {"_출처": "방위사업청", "_구분": kind, "_결과": "낙찰" if final else "1순위",
+            "bidNtceNo": "D2B" + year + no, "bidNtceOrd": ord_.zfill(3)[-3:], "bidNtceNm": name, "dminsttNm": unit,
+            "prtcptCnum": str(len(firms)), "bidwinnrNm": str(win.get("mfkrName") or "").strip() + ("" if final else RANK1),
+            "bidwinnrBizno": re.sub(r"\D", "", str(win.get("bznsRgnb") or "")), "bidwinnrCeoNm": str(win.get("rptrKore") or "").strip(),
+            "sucsfbidAmt": _won(win.get("tbidAmnt")), "sucsfbidRate": str(win.get("bidnRate") or ""),
+            "rlOpengDt": _dt(row.get("opengDt") or row.get("opengDate")), "fnlSucsfDate": "",
+            "bidNtceDtlUrl": DAPA_LIST.get(kind, DAPA_URL)}
+
+
+def collect_awards(start, end, kinds, apis, data_dir, jread, jwrite, mask=lambda s: s, now=None, record=True):
+    """(개찰결과 목록, 건수 {'LH 개찰결과': n, '방위사업청 입찰결과': n}, 경고) — 나라장터 낙찰정보 칸으로.
+    같은 공고는 '1순위'·'낙찰' 상태마다 처음 본 날 한 번만 (others_seen.json 'a:' 키, 예약 실행만 기록)"""
+    now = now or datetime.datetime.now()
+    today = now.strftime("%Y%m%d")
+    d0, d1 = start.strftime("%Y%m%d"), end.strftime("%Y%m%d")
+    want = set(kinds or ())
+    has = (lambda pk: True) if apis is None else (lambda pk: pk in apis)
+    seen = jread(_seen_path(data_dir), {}) or {}
+    key = lambda it: "a:%s-%s:%s" % (it["bidNtceNo"], it["bidNtceOrd"], it["_결과"])
+    out, warns, called = [], [], False
+    if want and has(LH_AWARD_PK):
+        try:
+            got = [x for x in lh_awards(_call(LH_AWARD_PK, LH_AWARD_OP, {"openDtmStart": d0, "openDtmEnd": d1}))
+                   if x["_구분"] in want and x["bidNtceNm"]]
+            out += got
+            called = True
+        except Exception as e:
+            warns.append("LH 개찰결과 수집 실패 (건너뜀): %s" % mask(str(e)))
+    if want and has(DAPA_AWARD_PK):
+        budget = DAPA_AWARD_MAX
+        for part, (list_op, firm_op) in DAPA_AWARD_OPS.items():
+            facility = part == "facility"
+            if (facility and "공사" not in want) or (not facility and not (want & {"용역", "물품"})):
+                continue
+            try:
+                rows = _call(DAPA_AWARD_PK, list_op, {"opengDateBegin": d0, "opengDateEnd": d1})
+                called = True
+                for row in rows:
+                    res = str(row.get("bidResult") or "")
+                    if res not in ("낙찰", "순위확정"):
+                        continue
+                    year = re.sub(r"\D", "", str(row.get("demandYear") or row.get("opengDate") or ""))[:4]
+                    base = "a:D2B%s%s-%s:" % (year, re.sub(r"\W", "", str(row.get("pblancNo") or "")),
+                                             (re.sub(r"\D", "", str(row.get("pblancOdr") or "")) or "0").zfill(3)[-3:])
+                    if seen.get(base + ("낙찰" if res == "낙찰" else "1순위"), today) != today:
+                        continue                          # 예전에 넣은 결과 → 업체 목록 다시 안 부름
+                    if budget <= 0:
+                        warns.append("방위사업청 입찰결과: 한 번에 %d건까지만 조회 (나머지는 다음 실행)" % DAPA_AWARD_MAX)
+                        break
+                    budget -= 1
+                    p = ({"orntCode": row.get("orntCode"), "cntrwkNo": row.get("cntrwkNo"), "ntatPlanDate": row.get("opengDate")} if facility else
+                         {"dcsNo": row.get("dcsNo"), "demandYear": row.get("demandYear"), "iemNo": row.get("iemNo"),
+                          "opengDate": row.get("opengDate"), "orntCode": row.get("orntCode")})
+                    it = dapa_award(row, _call(DAPA_AWARD_PK, firm_op, p), facility)
+                    if it and it["_구분"] in want and it["bidNtceNm"]:
+                        out.append(it)
+            except Exception as e:
+                warns.append("방위사업청 입찰결과 수집 실패 (건너뜀): %s" % mask(str(e)))
+    uniq = {}
+    for it in out:
+        uniq.setdefault(key(it), it)
+    out = _first_seen(list(uniq.values()), key, seen, today)
+    counts = {}
+    for it in out:
+        k = "%s %s" % (it["_출처"], "개찰결과" if it["_출처"] == "LH" else "입찰결과")
+        counts[k] = counts.get(k, 0) + 1
+    if called and record:
+        limit = (now - datetime.timedelta(days=SEEN_KEEP_DAYS)).strftime("%Y%m%d")
+        try:
+            jwrite(_seen_path(data_dir), {k: v for k, v in seen.items() if v >= limit})
+        except OSError as e:
+            warns.append("기관 개찰결과 기록 저장 실패: %s" % e)
+    return out, counts, warns
+
+
 def _call(pk, op, params):
     if PK_HOOK:
         PK_HOOK(pk)

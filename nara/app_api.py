@@ -457,6 +457,7 @@ def notices(rec, days=DEFAULT_DAYS, today=None):
                         "method": "", "deadline": "", "opening": _t(it.get("rlOpengDt")), "posted": _t(it.get("rlOpengDt")),
                         "keywords": [h for h in hits if h != "*"], "received": it.get("_got") or idx["received"],
                         "url": bid_url.get((str(it.get("bidNtceNo", "")), str(it.get("bidNtceOrd", ""))))
+                               or (it.get("bidNtceDtlUrl") if it.get("_출처") else "")      # LH·방위사업청 낙찰은 기관 링크
                                or bid_link(it.get("bidNtceNo"), it.get("bidNtceOrd"))})
         res.sort(key=lambda x: (x["opening"], x["id"]), reverse=True)   # 최근 개찰 먼저
         out += got + res

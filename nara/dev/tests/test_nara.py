@@ -592,6 +592,66 @@ class TestAutomate(Base):
         self.assertNotIn("award", r["results"][0])
         self.assertIn("bid", r["results"][0])
 
+    def test_lh_dapa_awards(self):
+        """LH 개찰 1순위(심사 전)·방위사업청 낙찰/1순위 → 낙찰정보 칸, 넣은 결과는 다시 안 부름 (2026-12-07 실제 응답 모양)"""
+        import datetime as dt
+        o = nara_app.bizone.others
+        lh = [{"bidNum": "2604263", "bidDegree": "00", "cstrtnJobGbNm": "시설공사", "bidnmKor": "아파트 정보화 공사", "openDtm": "2026/12/04 11:00",
+               "designPrc": "180000000", "expectPrc": "177679000", "taxregno": "1", "tndrVndrNm": "하한미만(주)", "decTndrAmt": "158729450",
+               "invtgtRate": "88.111", "vndrSccfBidStatusNm": "낙찰하한율미만"},
+              {"bidNum": "2604263", "bidDegree": "00", "cstrtnJobGbNm": "시설공사", "bidnmKor": "아파트 정보화 공사", "openDtm": "2026/12/04 11:00",
+               "taxregno": "123-45-67890", "tndrVndrNm": "일순위건설", "decTndrAmt": "160000000", "invtgtRate": "90.05", "vndrSccfBidStatusNm": "미심사"},
+              {"bidNum": "2604263", "bidDegree": "00", "cstrtnJobGbNm": "시설공사", "bidnmKor": "아파트 정보화 공사", "openDtm": "2026/12/04 11:00",
+               "taxregno": "3", "tndrVndrNm": "이순위", "decTndrAmt": "161000000", "invtgtRate": "90.6", "vndrSccfBidStatusNm": "미심사"},
+              {"bidNum": "2604310", "bidDegree": "00", "cstrtnJobGbNm": "시설공사", "bidnmKor": "정보화 전부 하한 미만", "openDtm": "2026/12/04 11:00",
+               "tndrVndrNm": "x", "decTndrAmt": "1", "vndrSccfBidStatusNm": "낙찰하한율미만"}]
+        a = o.lh_awards(lh)
+        self.assertEqual(len(a), 1)
+        x = a[0]
+        self.assertEqual((x["bidNtceNo"], x["bidwinnrNm"], x["bidwinnrBizno"], x["sucsfbidAmt"], x["prtcptCnum"], x["rlOpengDt"], x["_구분"]),
+                         ("LH2604263", "일순위건설" + o.RANK1, "1234567890", "160000000", "3", "2026-12-04 11:00:00", "공사"))
+        dom = [{"bidNm": "26-정보화 설계용역", "bidResult": "낙찰", "dcsNo": "41553", "demandYear": "2026", "iemNo": "***", "opengDate": "20261204",
+                "opengDt": "202612041030", "ornt": "수도군단", "orntCode": "LPN", "pblancNo": "LPN0023", "pblancOdr": "1"},
+               {"bidNm": "26-정보화 싱크대 제조", "bidResult": "순위확정", "dcsNo": "50819", "demandYear": "2026", "iemNo": "***", "opengDate": "20261204",
+                "opengDt": "202612041100", "ornt": "공군", "orntCode": "HDG", "pblancNo": "HDG0030", "pblancOdr": "1"},
+               {"bidNm": "26-정보화 유찰", "bidResult": "유찰", "pblancNo": "X1", "demandYear": "2026"}]
+        firms = {"41553": [{"bidnRank": "", "bidnRate": "91.128", "bidxNote": "낙찰", "bidnRslt": "Y", "bznsRgnb": "3048106749",
+                            "mfkrName": "주식회사 경우크린텍", "rptrKore": "심상조", "tbidAmnt": "55000000"}, {"bidxNote": "", "mfkrName": "2등"}],
+                 "50819": [{"bidnRank": "01", "bidnRate": "90.011", "bidxNote": "1순위", "bznsRgnb": "5048173931", "mfkrName": "주식회사 디아이티",
+                            "rptrKore": "김동락", "tbidAmnt": "648149000"}]}
+        calls = []
+
+        def oc(pk, op, params):
+            calls.append(op)
+            if op == o.LH_AWARD_OP:
+                return lh
+            if op == o.DAPA_AWARD_OPS["domestic"][0]:
+                return dom
+            if op == o.DAPA_AWARD_OPS["domestic"][1]:
+                return firms[params["dcsNo"]]
+            return []
+        apis = [o.LH_AWARD_PK, o.DAPA_AWARD_PK]
+        day = dt.datetime(2026, 12, 4, 20, 0)
+        with mock.patch.object(o, "_call", oc):
+            aw, cnt, w = o.collect_awards(day, day, ["용역", "물품", "공사"], apis, TMP, nara_app.jread, nara_app.jwrite, now=day)
+            self.assertEqual((cnt, w), ({"LH 개찰결과": 1, "방위사업청 입찰결과": 2}, []))
+            got = {it["bidNtceNo"]: it for it in aw}
+            self.assertEqual((got["D2B2026LPN0023"]["bidwinnrNm"], got["D2B2026LPN0023"]["_구분"], got["D2B2026LPN0023"]["sucsfbidRate"]),
+                             ("주식회사 경우크린텍", "용역", "91.128"))                     # 확정 낙찰은 표시 없이
+            self.assertEqual((got["D2B2026HDG0030"]["bidwinnrNm"], got["D2B2026HDG0030"]["_구분"]), ("주식회사 디아이티" + o.RANK1, "물품"))
+            self.assertIn(o.DAPA_AWARD_OPS["facility"][0], calls)                         # 공사도 원함 → 시설공사 목록도 부름(빈 응답)
+            # 다음 날: 같은 결과는 업체 목록을 다시 부르지 않고, 원본에도 다시 안 넣음
+            calls.clear()
+            nxt = day + dt.timedelta(days=1)
+            aw, cnt, w = o.collect_awards(day, nxt, ["용역", "물품"], apis, TMP, nara_app.jread, nara_app.jwrite, now=nxt)
+            self.assertEqual((aw, cnt), ([], {}))
+            self.assertNotIn(o.DAPA_AWARD_OPS["domestic"][1], calls)
+            # 1순위였던 공고가 낙찰로 바뀌면 그때 한 번 더 (확정 낙찰자)
+            dom[1]["bidResult"] = "낙찰"
+            firms["50819"][0]["bidxNote"] = "낙찰"
+            aw, cnt, w = o.collect_awards(day, nxt, ["물품"], apis, TMP, nara_app.jread, nara_app.jwrite, now=nxt)
+            self.assertEqual([(x["bidNtceNo"], x["bidwinnrNm"]) for x in aw], [("D2B2026HDG0030", "주식회사 디아이티")])
+
     def test_backfill_fills_only_missing_past_days(self):
         """지난 공고 보충: 원본 없는 날만 최근부터 days 일씩, 있는 날은 그대로 (2026-12-07)"""
         import datetime as dt

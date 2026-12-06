@@ -1252,6 +1252,14 @@ def run(folder=None, now=None, scheduled=False, apis=None):
         warns += w
     except Exception as e:      # 예상 못 한 오류여도 나라장터 수집은 살림
         warns.append("LH·방위사업청 공고 수집 실패 (건너뜀): %s" % _mask(str(e)))
+    if award_kinds:             # LH 개찰 1순위·방위사업청 낙찰(1순위) → 낙찰정보에 더함 (2026-12-07)
+        try:
+            o_aw, oc, w = others.collect_awards(start, end, award_kinds, apis, data_dir(), _jread, _jwrite, _mask, now, record=scheduled)
+            awards += o_aw
+            out["otherKinds"].update(oc)
+            warns += w
+        except Exception as e:
+            warns.append("LH·방위사업청 개찰결과 수집 실패 (건너뜀): %s" % _mask(str(e)))
     bids.sort(key=lambda it: (str(it.get("bidClseDt") or "9999"), str(it.get("bidNtceNo") or "")))
     pres.sort(key=lambda it: (str(it.get("opninRgstClseDt") or "9999"), str(it.get("bfSpecRgstNo") or "")))
     awards.sort(key=lambda it: (str(it.get("rlOpengDt") or ""), str(it.get("bidNtceNo") or "")), reverse=True)  # 최근 개찰 먼저
