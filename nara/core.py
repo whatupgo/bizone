@@ -137,19 +137,68 @@ def call_api(base, op, params, key, page, rows):
     shown = f"{base}/{op}?serviceKey=****&" + urllib.parse.urlencode(q)
     try:
         with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=40) as r:
-            status, raw = r.status, r.read().decode("utf-8", "replace")
+            status, raw = r.status, decode_body(r.read())
     except urllib.error.HTTPError as e:
-        status, raw = e.code, e.read().decode("utf-8", "replace")
+        status, raw = e.code, decode_body(e.read())
     except Exception as e:  # 네트워크 오류
         return {"ok": False, "url": shown, "error": f"연결 실패: {e}"}
     raw = mask(raw, key)
     return parse_response(status, raw, shown)
 
 
+def decode_body(b):
+    """응답 바이트 → 문자열. LH 처럼 XML 선언이 EUC-KR 이면 cp949 로 읽는다"""
+    head = b[:200].decode("ascii", "replace").lower()
+    m = re.search(r"encoding=[\"']([\w-]+)", head)
+    enc = (m.group(1) if m and head.lstrip().startswith("<?xml") else "utf-8").lower()
+    if enc in ("euc-kr", "euckr", "ks_c_5601-1987", "cp949", "ms949"):
+        enc = "cp949"
+    try:
+        return b.decode(enc, "replace")
+    except LookupError:
+        return b.decode("utf-8", "replace")
+
+
+def _xml_items(raw):
+    """data.go.kr 표준 XML(response/header/body/items/item) → (header, body, items). 아니면 None"""
+    import xml.etree.ElementTree as ET
+    try:
+        root = ET.fromstring(re.sub(r"^\s*<\?xml[^>]*\?>", "", raw.strip()))
+    except ET.ParseError:
+        return None
+    if root.find("body") is None:
+        return None
+    txt = lambda e: "".join(e.itertext()).strip() if e is not None else ""
+    header = {c.tag: txt(c) for c in (root.find("header") if root.find("header") is not None else [])}
+    body = root.find("body")
+    meta = {c.tag: txt(c) for c in body if c.tag != "items"}
+    items = []
+    box = body.find("items")
+    for it in (box.findall("item") if box is not None else body.findall("item")):
+        items.append({c.tag: txt(c) for c in it})
+    return header, meta, items
+
+
+def _pick_items(j):
+    """나라장터와 다른 JSON 모양(목록이 data·item·items 에 바로 있는 경우)에서 목록 찾기"""
+    for k in ("items", "item", "data", "list"):
+        v = j.get(k)
+        if isinstance(v, dict):
+            v = v.get("item", [v])
+            v = [v] if isinstance(v, dict) else v
+        if isinstance(v, list):
+            return v
+    return None
+
+
 def parse_response(status, raw, shown):
     try:
         j = json.loads(raw)
     except ValueError:
+        x = _xml_items(raw) if "<body" in raw else None
+        if x:                       # JSON 을 안 주고 XML 로만 답하는 API (LH·방위사업청 등)
+            header, body, items = x
+            return _result(status, shown, raw, header, body, items)
         # data.go.kr 게이트웨이 오류는 XML/텍스트로 온다
         msg = " / ".join(
             t for t in re.findall(r"<(?:errMsg|returnAuthMsg|returnReasonCode|resultMsg|resultCode)>([^<]*)<", raw)
@@ -161,7 +210,10 @@ def parse_response(status, raw, shown):
         h = gw.get("cmmMsgHeader", {}) or {}
         msg = " / ".join(str(h[k]) for k in ("errMsg", "returnAuthMsg", "returnReasonCode") if h.get(k))
         return {"ok": False, "url": shown, "status": status, "error": msg or "서비스 오류", "hint": explain(raw), "raw": raw[:3000]}
-    resp = j.get("response")
+    resp = j.get("response") if isinstance(j, dict) else None
+    if not isinstance(resp, dict) and isinstance(j, dict) and "header" not in j and _pick_items(j) is not None             and not any(isinstance(v, dict) and "header" in v for v in j.values()):
+        # 목록이 맨 위에 바로 있는 JSON (창업진흥원 data[], 중소벤처유통원 item[] 등)
+        return _result(status, shown, raw, j, j, _pick_items(j))
     if not isinstance(resp, dict):
         # 'nkoneps.com.response.ResponseError' 처럼 다른 이름으로 감싼 응답(대개 오류)
         resp = next((v for v in j.values() if isinstance(v, dict) and "header" in v), j) if isinstance(j, dict) else {}
@@ -172,7 +224,6 @@ def parse_response(status, raw, shown):
                     "hint": explain(raw), "raw": raw[:3000]}
     header = resp.get("header", {}) or {}
     body = resp.get("body", {}) or {}
-    code = str(header.get("resultCode", ""))
     items = body.get("items", [])
     if isinstance(items, dict):
         items = items.get("item", [])
@@ -180,16 +231,30 @@ def parse_response(status, raw, shown):
         items = [items]
     if not isinstance(items, list):
         items = []
-    ok = code in ("00", "0", "", "03") and status == 200  # 03 = 데이터 없음
+    return _result(status, shown, raw, header, body, items)
+
+
+def _num(v):
+    try:
+        return int(float(str(v).replace(",", "")))
+    except (TypeError, ValueError):
+        return 0
+
+
+def _result(status, shown, raw, header, body, items):
+    code = str(header.get("resultCode", "") or "")
+    items = [it if isinstance(it, dict) else {"value": it} for it in items]
+    ok = code in ("00", "0", "000", "", "03", "INFO-000") and status == 200  # 03 = 데이터 없음
+    total = _num(body.get("matchCount") or body.get("totalCount") or body.get("totalCnt")) or len(items)  # matchCount = 조건에 맞는 수(창업진흥원)
     out = {
         "ok": ok,
         "url": shown,
         "status": status,
         "resultCode": code,
         "resultMsg": header.get("resultMsg", ""),
-        "totalCount": int(body.get("totalCount") or 0),
-        "pageNo": int(body.get("pageNo") or 0),
-        "numOfRows": int(body.get("numOfRows") or 0),
+        "totalCount": total,
+        "pageNo": _num(body.get("pageNo") or body.get("page")),
+        "numOfRows": _num(body.get("numOfRows") or body.get("perPage")),
         "items": items,
     }
     if not ok:

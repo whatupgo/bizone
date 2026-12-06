@@ -1853,6 +1853,20 @@ class TestParse(unittest.TestCase):
         self.assertIn("[07]", r["error"])
         self.assertIn("기간", r["hint"])
 
+    def test_other_agencies(self):
+        """LH·방위사업청(XML만, LH 는 EUC-KR)·창업진흥원(data[])·중소벤처유통원(item[]) 응답도 목록으로 (2026-12-06)"""
+        xml = ('<?xml version="1.0" encoding="EUC-KR"?>\r\n\t<response><header><resultCode>00</resultCode><resultMsg>NORMAL SERVICE</resultMsg></header>'
+               '<body><items><item><bidNum>1</bidNum><bidnmKor>시설 공사</bidnmKor></item><item><bidNum>2</bidNum></item></items>'
+               '<totalCount>12</totalCount><pageNo>1</pageNo><numOfRows>2</numOfRows></body></response>')
+        r = core.parse_response(200, core.decode_body(xml.encode("cp949")), "u")
+        self.assertTrue(r["ok"])
+        self.assertEqual((r["totalCount"], r["numOfRows"], r["items"][0]["bidnmKor"], len(r["items"])), (12, 2, "시설 공사", 2))
+        r = core.parse_response(200, '{"currentCount":1,"data":[{"a":1}],"matchCount":30,"page":1,"perPage":5,"totalCount":900}', "u")
+        self.assertEqual((r["ok"], r["totalCount"], r["numOfRows"], r["items"]), (True, 30, 5, [{"a": 1}]))
+        r = core.parse_response(200, '{"resultCode":"00","resultMsg":"ok","numOfRows":5,"pageNo":1,"totalCount":117,"item":[{"x":"1"}]}', "u")
+        self.assertEqual((r["ok"], r["totalCount"], r["items"]), (True, 117, [{"x": "1"}]))
+        self.assertEqual(core.decode_body('{"a":"한글"}'.encode("utf-8")), '{"a":"한글"}')
+
     def test_mask(self):
         k = "ab+c/d=="
         self.assertEqual(core.mask("x %s y %s" % (k, "ab%2Bc%2Fd%3D%3D"), k), "x **** y ****")
