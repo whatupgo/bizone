@@ -1206,7 +1206,7 @@ def run(folder=None, now=None, scheduled=False, apis=None):
     try:
         others.PK_HOOK = PK_HOOK
         o_bids, o_pres, out["otherKinds"], w = others.collect(start, end, kinds, pre_kinds, apis, data_dir(), _jread, _jwrite, _mask, now,
-                                                              {str(it.get("bidNtceNo") or "") for it in bids})
+                                                              {str(it.get("bidNtceNo") or "") for it in bids}, record=scheduled)
         bids += o_bids
         pres += o_pres
         warns += w

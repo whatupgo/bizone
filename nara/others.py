@@ -119,9 +119,11 @@ def _first_seen(items, id_of, seen, today):
     return out
 
 
-def collect(start, end, kinds, pre_kinds, apis, data_dir, jread, jwrite, mask=lambda s: s, now=None, g2b_nos=()):
+def collect(start, end, kinds, pre_kinds, apis, data_dir, jread, jwrite, mask=lambda s: s, now=None, g2b_nos=(), record=True):
     """(입찰공고 목록, 사전규격 목록, 건수 {'LH 입찰공고': n,…}, 경고) — 등록된 API(apis)만, 회원이 원하는 구분만
-    g2b_nos = 이번에 받은 나라장터 공고번호 → 방위사업청 공고 중 나라장터에도 올라온 것(g2bPblancNo)은 뺌"""
+    g2b_nos = 이번에 받은 나라장터 공고번호 → 방위사업청 공고 중 나라장터에도 올라온 것(g2bPblancNo)은 뺌
+    record = '처음 본 날' 기록 저장 — 예약 실행만. 관리자 '미리 돌려보기'가 저장하면 다음 예약 실행에서
+             그 공고가 '어제 본 것'으로 빠짐 (2026-12-07 실제 발생: 일요일 미리 돌려보기 → 월요일 0건)"""
     now = now or datetime.datetime.now()
     today = now.strftime("%Y%m%d")
     d0, d1 = start.strftime("%Y%m%d"), end.strftime("%Y%m%d")
@@ -179,7 +181,7 @@ def collect(start, end, kinds, pre_kinds, apis, data_dir, jread, jwrite, mask=la
     for it in pres:
         k = "%s 사전규격" % it["_출처"]
         counts[k] = counts.get(k, 0) + 1
-    if called:
+    if called and record:
         limit = (now - datetime.timedelta(days=SEEN_KEEP_DAYS)).strftime("%Y%m%d")
         try:
             jwrite(_seen_path(data_dir), {k: v for k, v in seen.items() if v >= limit})

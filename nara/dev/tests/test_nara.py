@@ -616,7 +616,10 @@ class TestAutomate(Base):
             return {o.LH_BID_OP: lh, o.LH_PRE_OP: pre, o.DAPA_OPS["domestic"]: dapa}.get(op, [])
         apis = [PK, b.PRE_PK, o.LH_BID_PK, o.LH_PRE_PK, o.DAPA_BID_PK]
         with mock.patch.object(nara_app, "_orig_call_api", fake), mock.patch.object(o, "_call", oc):
-            r = b.run(now=dt.datetime(2026, 12, 1, 20, 0), apis=apis)
+            r = b.run(now=dt.datetime(2026, 11, 30, 20, 0), apis=apis)           # 미리 돌려보기(예약 아님) → '처음 본 날' 기록 안 함
+            self.assertFalse(os.path.exists(os.path.join(TMP, o.SEEN_FILE)))
+            calls.clear()
+            r = b.run(now=dt.datetime(2026, 12, 1, 20, 0), apis=apis, scheduled=True)
         self.assertTrue(r["ok"], r)
         self.assertEqual(r["otherKinds"], {"LH 입찰공고": 1, "방위사업청 입찰공고": 1, "LH 사전규격": 1})   # 공사는 회원이 안 받음
         self.assertNotIn(o.DAPA_OPS["facility"], [c[1] for c in calls])                               # 공사 원하는 회원 없음 → 안 부름
@@ -636,9 +639,9 @@ class TestAutomate(Base):
         self.assertEqual(r["results"][0]["bid"]["count"], 3)                                          # S1 + LH + 방위사업청
         # 같은 날 다시 돌려도 그대로(누적), 다음 날엔 어제 본 공고를 '새 공고'로 다시 넣지 않음
         with mock.patch.object(nara_app, "_orig_call_api", fake), mock.patch.object(o, "_call", oc):
-            r = b.run(now=dt.datetime(2026, 12, 1, 21, 0), apis=apis)
+            r = b.run(now=dt.datetime(2026, 12, 1, 21, 0), apis=apis, scheduled=True)
             self.assertEqual(r["otherKinds"]["LH 입찰공고"], 1)
-            r = b.run(now=dt.datetime(2026, 12, 2, 20, 0), apis=apis)
+            r = b.run(now=dt.datetime(2026, 12, 2, 20, 0), apis=apis, scheduled=True)
         self.assertEqual(r["otherKinds"], {})
         # LH 가 실패해도 나라장터 수집은 정상, 경고만
         def bad(pk, op, params):
@@ -1624,6 +1627,30 @@ class TestWeekly(Base):
         self.assertGreater(len(ET.fromstring(sm)), 1)                # 올바른 XML
         with self.assertRaises(ValueError):
             weekly.generate("20990105")
+
+    def test_week_summary(self):
+        """카드뉴스용 그 주 전체 요약: 업종 구분 없는 건수·최대 공고·다음 주 마감·최대 사전규격 (2026-12-07)"""
+        import weekly
+        self.raw()
+        weekly.generate("20261130", site=False)
+        s = weekly.load_week_posts("20261130")["summary"]
+        self.assertEqual((s["bids"], s["pre"], s["kinds"]), (4, 1, ["용역"]))   # 취소·다른 주 빼고, 차수는 최신 하나
+        self.assertEqual([b["title"] for b in s["top"]][:2], ["정보시스템 유지보수", "본관 청소 용역(정정)"])
+        self.assertEqual((s["top"][0]["sector"], s["top"][1]["sector"]), ("정보화·SW", "청소·미화"))
+        self.assertEqual((s["dueFrom"], s["dueTo"], len(s["due"])), ("2026-12-07", "2026-12-11", 4))  # 마감 12-10 → 발행 주 안
+        self.assertEqual((s["preTop"][0]["title"], s["preTop"][0]["sector"]), ("청사 미화 용역", "청소·미화"))
+        # 단가계약·마감이 아주 먼 공고는 TOP 에서 뺌
+        mon = __import__("datetime").date(2026, 11, 30)
+        far = {"_구분": "용역", "bidNtceNm": "단가 공고", "asignBdgtAmt": "9000000000", "bidClseDt": "2030-01-01 10:00:00"}
+        ok = {"_구분": "용역", "bidNtceNm": "보통 공고", "asignBdgtAmt": "100000000", "bidClseDt": "2026-12-20 10:00:00"}
+        unit = dict(ok, bidNtceNm="단가계약 공고", asignBdgtAmt="5000000000", cntrctCnclsMthdNm="제한경쟁(단가계약)")
+        s2 = weekly.week_summary(mon, [far, ok, unit], [])
+        self.assertEqual(([b["title"] for b in s2["top"]], s2["bids"], s2["due"]), (["보통 공고"], 3, []))
+        # 예전에 만든 주(summary 없음)도 쇼츠·카드뉴스 API 는 원본에서 계산해 줌
+        obj = weekly.load_week_posts("20261130")
+        del obj["summary"]
+        weekly.bizone._jwrite(weekly._week_path("20261130"), obj)
+        self.assertEqual(weekly.bot_week("20261130")["summary"]["bids"], 4)
 
     def test_admin_api_and_posted(self):
         self.raw()
