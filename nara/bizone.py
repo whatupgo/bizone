@@ -16,7 +16,7 @@ bizone 자동화 — 그날 올라온 입찰공고·사전규격·낙찰정보 '
   bizone/<회원코드>/YYYYMMDD_<회원코드>_pre.xlsx   사전규격 (등록번호·품명·의견마감·규격문서 …, 열 구성이 다름)
   bizone/<회원코드>/YYYYMMDD_<회원코드>_award.xlsx 낙찰정보 (같은 기간에 '개찰'된 건 · 낙찰업체·낙찰금액·낙찰률 …)
   bizone/_all/YYYYMMDD_all.xlsx, YYYYMMDD_pre_all.xlsx, YYYYMMDD_award_all.xlsx   받은 전체
-  원본 JSON: data/bids/, data/prespec/, data/award/ YYYYMMDD.json (비공개, 90일)
+  원본 JSON: data/bids/, data/prespec/, data/award/ YYYYMMDD.json (비공개, 최근 RAW_PLAIN_DAYS 일은 그대로, 그 전은 .json.gz 로 압축해 영구 보관)
   저장 전에 각 폴더의 지난 날짜 파일을 backup/ 으로 옮김 → 폴더에는 오늘 파일만 (3종 모두)
   낙찰정보(AWARD_PK)가 API 목록에 없거나 조회에 실패하면 낙찰정보만 건너뜀(경고)
 
@@ -1022,12 +1022,59 @@ def move_old(folder, keep):
     return n
 
 
+RAW_PLAIN_DAYS = 90   # 원본 일 파일: 최근 이만큼은 .json 그대로, 그 전은 .json.gz 로 압축 (2026-12-06 — 지우지 않고 영구 보관, 과거 통계용)
+
+
+def raw_path(sub, day):
+    """data/<sub>/<day>.json 또는 압축본 .json.gz (없으면 .json 경로)"""
+    p = os.path.join(data_dir(), sub, day + ".json")
+    return p if os.path.exists(p) or not os.path.exists(p + ".gz") else p + ".gz"
+
+
+def read_raw(sub, day, default=None):
+    """원본 일 파일 읽기 (압축본도)"""
+    p = raw_path(sub, day)
+    if not p.endswith(".gz"):
+        return _jread(p, default)
+    import gzip
+    try:
+        with gzip.open(p, "rt", encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return default
+
+
+def compress_old(d, keep=None):
+    """폴더 d 의 YYYYMMDD.json 중 최근 keep 개를 뺀 나머지를 .json.gz 로 압축 (원본은 압축이 끝난 뒤 지움) → 압축한 수"""
+    import gzip
+    keep = RAW_PLAIN_DAYS if keep is None else keep
+    try:
+        names = sorted(n for n in os.listdir(d) if re.fullmatch(r"\d{8}\.json", n))
+    except OSError:
+        return 0
+    n = 0
+    for old in names[:-keep] if keep else names:
+        src = os.path.join(d, old)
+        tmp = src + ".gz.tmp"
+        try:
+            with open(src, "rb") as fi, gzip.open(tmp, "wb", compresslevel=6) as fo:
+                fo.write(fi.read())
+            os.replace(tmp, src + ".gz")
+            os.remove(src)
+            n += 1
+        except OSError:
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+    return n
+
+
 def _save_raw(sub, day, items, meta):
     d = os.path.join(data_dir(), sub)
     os.makedirs(d, exist_ok=True)
     _jwrite(os.path.join(d, day + ".json"), dict(meta, items=items))
-    for old in sorted(n for n in os.listdir(d) if n.endswith(".json"))[:-90]:  # 원본은 90일치만 보관
-        os.remove(os.path.join(d, old))
+    compress_old(d)   # 예전엔 90일 지난 원본을 지웠음 → 이제 압축해서 영구 보관
 
 
 # ======================================================================= 수집
@@ -1398,6 +1445,13 @@ def _main_hourly(nara_app, data, started, no_state=False):
             push["errors"] = push["errors"][:3]
         except Exception as e:
             push = {"error": "%s: %s" % (type(e).__name__, _mask(str(e)))}
+    hist = None
+    if res.get("ok"):
+        try:  # 수집 이력 DB 에 오늘 원본 반영 (바뀐 파일만)
+            import history
+            hist = history.sync()
+        except Exception as e:
+            hist = {"error": "%s: %s" % (type(e).__name__, _mask(str(e)))}
     wk = None
     if not no_state:
         try:  # 주간 글: 지난주 원본만 씀 → 오늘 수집이 실패해도 만듦. 이미 만든 주면 바로 끝(weekly_state.json)
@@ -1405,7 +1459,7 @@ def _main_hourly(nara_app, data, started, no_state=False):
             wk = weekly.scheduled()
         except Exception as e:
             wk = {"error": "%s: %s" % (type(e).__name__, _mask(str(e)))}
-    line = _log_line(res, started, mode="hourly", push=push, **({"weekly": wk} if wk else {}))
+    line = _log_line(res, started, mode="hourly", push=push, history=hist, **({"weekly": wk} if wk else {}))
     _append_log(data, line)
     bad = (not res.get("ok")) or any(r.get("error") for r in line["results"]) or (push or {}).get("errors") \
         or ((push or {}).get("error") and (push or {}).get("error") != "앱 푸시 미설정") or (wk or {}).get("error")
@@ -1466,11 +1520,12 @@ def main(argv=None):
             rep = {"error": "낙찰정보서비스(%s)가 API 목록에 없음" % report.AWARD_PK}
     except Exception as e:
         rep = {"error": "%s: %s" % (type(e).__name__, _mask(str(e)))}
-    try:  # 발주기관 통계 집계 미리 만들어 두기 (앱 첫 요청이 느리지 않게)
+    hist = None
+    try:  # 수집 이력 DB(history.db)에 바뀐 원본만 반영 — 입찰공고·사전규격·낙찰 (앱 통계 첫 요청이 느리지 않게)
         import agency
-        agency.load()
-    except Exception:
-        pass
+        hist = agency.load()
+    except Exception as e:
+        hist = {"error": "%s: %s" % (type(e).__name__, _mask(str(e)))}
     sent = None
     if res.get("ok") and not args.no_state:
         try:  # 회원 메일: 오늘 맞춤 공고가 있는 회원에게 본문 + 합친 엑셀 첨부 (실패해도 자동화 결과에는 영향 없음)
@@ -1494,7 +1549,7 @@ def main(argv=None):
             wk = weekly.scheduled()
         except Exception as e:
             wk = {"error": "%s: %s" % (type(e).__name__, _mask(str(e)))}
-    line = _log_line(res, started, report=rep, mail=sent, push=push, weekly=wk)
+    line = _log_line(res, started, report=rep, mail=sent, push=push, weekly=wk, history=hist)
     _append_log(data, line)
     try:  # 실행 결과를 관리자 텔레그램으로 (PC 없이도 매일 확인 — 2026-12-03 메일이 조용히 안 나간 일 이후)
         import telegram

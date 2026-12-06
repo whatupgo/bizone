@@ -473,9 +473,9 @@ class TestAgency(AppBase):
 
     def setUp(self):
         super().setUp()
-        import agency
-        agency._CHECKED.clear()
-        self.addCleanup(agency._CHECKED.clear)
+        import history
+        history.reset_cache()
+        self.addCleanup(history.reset_cache)
         self.awards("servc", "202610", {"20261005": [self.aw("A1", "가나시 정보과", "갑", 100, 88, 10, "20261005"),
                                                      self.aw("A2", "가나시 정보과", "갑", 200, 90, 1, "20261005"),
                                                      self.aw("A3", "다라청", "을", 50, 95, 3, "20261005")]})
@@ -484,7 +484,7 @@ class TestAgency(AppBase):
     def tearDown(self):
         import shutil
         shutil.rmtree(os.path.join(TMP, "awards"), ignore_errors=True)
-        for n in ("award_stats.db",):
+        for n in ("history.db",):
             try:
                 os.remove(os.path.join(TMP, n))
             except OSError:
@@ -521,12 +521,13 @@ class TestAgency(AppBase):
                          (88.0, 88.0, 5.3, 1))
         self.assertEqual([(w["name"], w["n"], w["amount"]) for w in j["winners"]], [("갑", 2, 300), ("병", 1, 300)])
         self.assertEqual(j["recentAwards"][0]["title"], "공고 A4")                          # 최근 개찰 먼저
-        self.assertTrue(os.path.isfile(os.path.join(TMP, "award_stats.db")))               # 집계 DB
+        self.assertTrue(os.path.isfile(os.path.join(TMP, "history.db")))                   # 이력 DB
         # 원본이 바뀌면 다시 만듦
         self.awards("thng", "202612", {"20261201": [self.aw("A5", "가나시 정보과", "병", 1, 80, 2, "20261201")]})
         j = self.api("GET", "agency?name=" + nara_app.quote("가나시 정보과"), tok)["json"]
         self.assertEqual(j["scale"]["count"], 4)
-        agency._CHECKED.clear()                                                            # 저장본에서 읽어도 같음
+        import history
+        history.reset_cache()                                                              # 저장본에서 읽어도 같음
         self.assertEqual(agency.stats("가나시 정보과")["scale"]["count"], 4)
         # 없는 기관·이름 없음
         j = self.api("GET", "agency?name=" + nara_app.quote("없는 기관"), tok)["json"]
@@ -571,6 +572,45 @@ class TestAgency(AppBase):
         self.assertEqual(len(agency.search("공고 A", "title")["items"]), 4)
         self.assertEqual(agency.search("%%", "title")["items"], [])                 # % 는 와일드카드 아님
         self.assertFalse(agency.search("가", "agency")["ok"])
+
+    def test_history(self):
+        """수집 이력 DB — 바뀐 파일만 반영, 압축해도 같은 줄, 원본이 지워져도 DB 는 남음, 공고 검색·월별 추이"""
+        import agency
+        import history
+        bid = lambda no, ord_, title, inst, amt, dt: {"_구분": "용역", "bidNtceNo": no, "bidNtceOrd": ord_, "bidNtceNm": title,
+                                                      "ntceInsttNm": inst, "dminsttNm": inst, "asignBdgtAmt": str(amt),
+                                                      "bidNtceDt": dt, "bidClseDt": "2026-12-20 10:00:00"}
+        self.raw("20260901", bids=[bid("H1", "000", "옛 정보화 사업", "가나시 정보과", 100, "2026-09-01 09:00:00")],
+                 pres=[{"_구분": "용역", "bfSpecRgstNo": "P1", "prdctClsfcNoNm": "옛 사전규격", "rlDminsttNm": "다라청",
+                        "asignBdgtAmt": "50", "rcptDt": "2026-09-01 10:00:00"}])
+        self.raw("20260902", bids=[bid("H1", "001", "옛 정보화 사업 (정정)", "가나시 정보과", 120, "2026-09-02 09:00:00"),
+                                   bid("H1", "000", "옛 정보화 사업", "가나시 정보과", 100, "2026-09-01 09:00:00")])
+        r = history.sync()
+        self.assertEqual(r["files"], 2 + 2 + 2)                                            # bids 2 · prespec 2(빈 날 포함) · awards 2
+        self.assertEqual(history.sync()["files"], 0)                                       # 바뀐 것 없음
+        con = history.connect(("notice",))
+        try:
+            self.assertEqual(con.execute("SELECT COUNT(*) FROM notice WHERE kind='bid'").fetchone()[0], 2)   # 같은 번호·차수는 한 줄
+            self.assertEqual(con.execute("SELECT ym FROM notice WHERE kind='pre'").fetchone()[0], "202609")
+        finally:
+            con.close()
+        # 90일 지난 원본은 압축 → 같은 줄 그대로, 읽기도 됨
+        self.assertEqual(nara_app.bizone.compress_old(os.path.join(TMP, "bids"), keep=0), 2)
+        self.assertTrue(os.path.isfile(os.path.join(TMP, "bids", "20260901.json.gz")))
+        self.assertEqual(nara_app.bizone.read_raw("bids", "20260901")["items"][0]["bidNtceNo"], "H1")
+        history.sync()
+        s = agency.search("정보화", "notice")
+        self.assertEqual([(x["no"], x["amount"]) for x in s["items"]], [("H1-001", 120), ("H1-000", 100)])
+        # 원본이 없어져도(예전 보관 기간 삭제 등) DB 줄은 남음
+        import shutil
+        shutil.rmtree(os.path.join(TMP, "awards", "thng"))
+        history.reset_cache()
+        self.assertEqual(agency.stats("가나시 정보과", all_time=True)["scale"]["count"], 3)
+        d = agency.data_status()
+        self.assertEqual((d["db"]["bids"], d["db"]["pres"], d["db"]["rows"]), (2, 1, 4))
+        t = {x["ym"]: x for x in d["db"]["trend"]}
+        self.assertEqual((t["202609"]["bid"], t["202609"]["bidAmt"], t["202609"]["pre"], t["202610"]["award"]), (2, 220, 1, 3))
+        self.assertIn("영구", {x["path"]: x for x in d["sources"]}["data/bids"]["keep"])
 
     def test_result_winner_bizno(self):
         """개찰결과 공고에 낙찰업체 사업자번호 (앱 → 업체 통계)"""

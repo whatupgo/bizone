@@ -4,7 +4,7 @@
 
 - 데이터: 조달청 낙찰정보서비스(15129397) '낙찰된 목록 현황' — 조회구분 2 = 개찰일시 기준, 한 번에 7일까지
   · 개찰 뒤 며칠 지나 낙찰이 확정되는 건이 있어, 개찰일로부터 SETTLE_DAYS 가 지나기 전에 받은 날은 다시 받는다
-  · 원본은 필요한 칸만 줄여서 data/awards/<구분>/YYYYMM.json.gz 에 날짜별로 보관 (KEEP_MONTHS 개월)
+  · 원본은 필요한 칸만 줄여서 data/awards/<구분>/YYYYMM.json.gz 에 날짜별로 보관 (영구 보관, KEEP_MONTHS)
   · 한 번에 너무 많이 부르지 않게 호출 수 한도(budget) — 예약 실행이 매일 조금씩 모으고, 웹 요청은 조금만 보충
 - 리포트: 회원 조건(포함/제외/구분)에 맞는 낙찰 건으로 월간 통계 → bizone/<회원코드>/reports/YYYYMM_<코드>_report.xlsx
   요약·낙찰률 분포·월별 추이(TREND_MONTHS)·낙찰업체 TOP·수요기관 TOP·주요 발주기관(agency.report_rows)·낙찰 목록
@@ -27,7 +27,7 @@ KEEP = ("bidNtceNo", "bidNtceOrd", "bidClsfcNo", "rbidNo", "bidNtceNm", "prtcptC
 SETTLE_DAYS = 14        # 개찰 후 이만큼 지나서 받은 날만 '확정'으로 보고 다시 받지 않음
 CHUNK_DAYS = 7          # API 한 번 조회 기간 한도
 TREND_MONTHS = 6        # 월별 추이에 넣을 개월 수 (리포트 달 포함)
-KEEP_MONTHS = 13        # 원본 보관 개월
+KEEP_MONTHS = 0         # 원본 보관 개월 (0 = 지우지 않음, 2026-12-06 — 과거 통계용 영구 보관. 예전 13)
 REPORT_DAY = 5          # 매달 이 날 이후 첫 예약 실행에서 지난달 리포트 생성
 DAILY_BUDGET = 100      # 예약 실행 1회 데이터 보충 호출 한도 (낙찰정보서비스 하루 1,000건, 실측 페이지당 ~5초)
 WEB_BUDGET = 5          # 관리자 '리포트 만들기' 때 보충 한도 — 7일 구간 하나(용역 ~5페이지, ~30초)만. 나머지는 예약 실행이 모음
@@ -89,8 +89,9 @@ def _save_month(kind, ym, data):
         json.dump(data, f, ensure_ascii=False, separators=(",", ":"))
     os.replace(tmp, p)
     _own(p, bizone.data_dir())
-    for old in sorted(n for n in os.listdir(bizone._fs(d)) if n.endswith(b".json.gz"))[:-KEEP_MONTHS]:
-        os.remove(os.path.join(bizone._fs(d), old))
+    if KEEP_MONTHS:
+        for old in sorted(n for n in os.listdir(bizone._fs(d)) if n.endswith(b".json.gz"))[:-KEEP_MONTHS]:
+            os.remove(os.path.join(bizone._fs(d), old))
 
 
 def _ymd(d):

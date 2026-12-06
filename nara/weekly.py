@@ -158,7 +158,7 @@ def load_week(mon):
     for sub, date_key, id_key in (("bids", "bidNtceDt", "bidNtceNo"), ("prespec", "rcptDt", "bfSpecRgstNo")):
         best = {}
         for day in days:
-            d = bizone._jread(os.path.join(bizone.data_dir(), sub, day + ".json"), {})
+            d = bizone.read_raw(sub, day, {})
             for it in d.get("items") or []:
                 dt = _date(it.get(date_key))
                 if not dt or not (mon <= dt <= sun):

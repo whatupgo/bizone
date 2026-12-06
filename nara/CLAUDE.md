@@ -270,9 +270,20 @@ python dev\seed.py --reset   # dev/data 초기화
 - 관리자 회원 관리: 상태 **⏸ 무료 만료**(`_expired`/`_freeUntil`), 통계 칸·필터, 필터가 무료 만료일 때 **💬 모두에게 문자**, 회원 창 **💬 문자 보내기**
 - 자동 발송은 없음(관리자가 눌러서 보냄). 전환 권유 문자는 광고성일 수 있어 (광고)·수신거부 표기 안내를 화면에 둠
 
+## 수집 원본 영구 보관 + 수집 이력 DB (`history.py`, 2026-12-06) — 사용자 요청 "과거 통계를 보려면 지우면 안 됨"
+- 예전: 일 원본(bids·prespec·award) 90일, 낙찰 월 원본 13개월 뒤 **삭제**. 이제 **지우지 않음** —
+  일 원본은 최근 `bizone.RAW_PLAIN_DAYS`(90) 개만 .json, 그 전은 `compress_old` 가 `.json.gz` 로 압축(약 1/10). 낙찰 월 원본은 `report.KEEP_MONTHS = 0`(영구)
+  일 원본 읽기는 `bizone.read_raw(sub, day)`/`raw_path`(압축본도) — weekly 가 씀. app_api·daily_mail 은 최근 며칠만 읽어 .json 그대로
+- `data/history.db`(SQLite): `notice`(kind bid|pre, PK 공고번호·차수 → 같은 공고는 한 줄, 공고일 기준 ym) · `aw`(최종 낙찰, agency 통계) · `files`(원본별 sig) · meta(synced)
+  `sync()` = 바뀐 원본 파일만 그 파일 줄을 지우고 다시 넣음(BEGIN IMMEDIATE 안에서 sig 재확인 → 여러 프로세스 안전), **원본이 없어져도 줄은 남음**. src 는 확장자 없는 이름이라 압축돼도 같은 원본
+  WAL 안 씀(uWSGI root·예약 실행 데이터 주인이 함께 써서 -wal/-shm 권한 문제) → 기본 저널 + timeout 30
+  호출: 매시간·저녁 예약 실행 끝(`history.sync()`/`agency.load()`, automate.log 의 `history`) · 앱·관리자 통계 요청은 `connect(("aw",))`(낙찰 원본 목록 stat 만, 바뀐 게 없으면 DB 안 엶)
+- 관리자 🗄 데이터 현황: 카드(입찰공고·사전규격 이력 / 낙찰 이력 / 기관·업체 / 금액), 원본 표(압축 수), **월별 수집 추이**(최근 24개월 `db.trend`), 이력 조회에 **📢 입찰공고·사전규격**(search kind `notice`, 공고명·기관) 추가, 기관·업체 상세는 전체 기간
+- 남은 일: 수집 시작(2026-12-01) 전 공고 소급(API별 하루 1,000건 한도 → 며칠에 나눠), NAS 외부 백업(Hyper Backup — 사용자)
+
 ## 안드로이드 앱 API (`app_api.py`, 2026-12-02) — 앱 코드는 `D:\projects\bizone-app`
 - **발주기관·낙찰업체 통계**(2026-12-06, `agency.py`): `GET app/agency?name=` · `GET app/company?bizno=|name=|mine=1`(mine = 로그인한 회사).
-  낙찰 원본 `data/awards/*/YYYYMM.json.gz` 를 `data/award_stats.db`(SQLite, agency·bizno·winner 색인)에 한 줄씩 넣고, 원본 이름·수정 시각·크기(sig, meta 표)가 바뀌면 통째로 다시 만듦(임시 파일 → 바꿔치기). 요청마다 그 기관·업체 줄만 읽어 계산.
+  낙찰 원본 `data/awards/*/YYYYMM.json.gz` → 수집 이력 DB `data/history.db` 의 aw 표(아래 '수집 이력 DB', 예전 `award_stats.db` 통째 재생성은 12-06 폐기 — 운영에 남은 파일은 안 씀). 요청마다 그 기관·업체 줄만 읽어 계산. 앱은 최근 TREND_MONTHS+1 달만(ym 조건), 관리자 `?all=1` 은 전체 기간.
   ※ 처음엔 기관·업체별 집계를 메모리(json.gz)에 들었는데 실측 규모(7만4천 건·기관 9,756·업체 3만2천)로 프로세스당 100MB 넘어서 버림. 예약 실행(bizone.main)이 report.daily 뒤 `agency.load()` 로 미리 만듦.
   기관 응답: scale(월별·구분) · bids(앱 공고 사본 최근 MAX_DAYS 일) · award(낙찰률 평균·중앙·분포, 참가업체, 단독응찰) · winners TOP10(bizno 포함) · recentAwards 5 — 무료는 뒤 셋 빼고 locked.
   업체 응답: scale · award · agencies TOP10 · recentAwards — **월간·연간 전용**(무료는 locked 만). 사업자번호 없으면 이름이 같은 업체 중 낙찰 많은 곳. 최종 낙찰 목록뿐이라 참가 횟수·승률 없음.
