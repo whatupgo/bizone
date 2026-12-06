@@ -360,7 +360,7 @@ async function run(){
     r._ms = Math.round(performance.now() - t0);
     LAST = r; SORT = {col:null, dir:1}; render(); loadUsage();
   } catch (e) {
-    $("#result").innerHTML = `<div class="err-box">프로그램 서버와 연결이 끊겼습니다: ${esc(String(e))}\nserver.py가 실행 중인지 확인하세요.</div>`;
+    $("#result").innerHTML = `<div class="err-box">서버와 연결이 끊겼습니다: ${esc(String(e))}\n잠시 후 다시 시도하거나 새로고침해 주세요.</div>`;
   } finally { btn.disabled = false; btn.textContent = "조회 실행"; }
 }
 

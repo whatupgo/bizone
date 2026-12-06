@@ -68,6 +68,8 @@ SIGNUP_MAX = 3000                                       # members.xlsx 최대 �
 SIGNUP_RATE_N, SIGNUP_RATE_SEC = 5, 600                 # IP당 10분 5회
 EMAIL_RE = re.compile(r"^[A-Za-z0-9._%+\-]+@[A-Za-z0-9\-]+(\.[A-Za-z0-9\-]+)*\.[A-Za-z]{2,}$")
 STATIC = {"": "index.html", "index.html": "index.html", "login": "login.html", "login.html": "login.html"}
+ADMIN_ASSETS = {"admin.css": "text/css; charset=utf-8", "admin.js": "text/javascript; charset=utf-8",
+                "admin-tools.js": "text/javascript; charset=utf-8"}
 _TLOCK = threading.Lock()
 
 os.makedirs(os.path.join(DATA, "specs"), exist_ok=True)
@@ -995,6 +997,16 @@ def _route(r, sr):
                 sr("302 Found", [("Location", r.prefix + "admin"), ("Content-Length", "0")] + SEC)
                 return [b""]
         return page(sr, STATIC[p])
+    asset = p[6:] if p.startswith("admin/") else p
+    if asset in ADMIN_ASSETS:                       # 관리자 화면의 CSS·JS (2026-12-07 admin.html 에서 나눔) — 관리자만
+        me = session_user(r.cookies.get(COOKIE, ""))
+        if r.method != "GET" or not admin_ip_ok(r.ip) or not me or not me["admin"]:
+            return fail(sr, "없는 주소입니다.", "404 Not Found")
+        with open(os.path.join(HERE, asset), "rb") as f:
+            body = f.read()
+        sr("200 OK", [("Content-Type", ADMIN_ASSETS[asset]), ("Content-Length", str(len(body))), ("Cache-Control", "no-cache"),
+                      ("X-Robots-Tag", "noindex, nofollow")] + SEC)
+        return [body]
     if p in ("admin", "admin/"):                    # 관리자 페이지
         me = session_user(r.cookies.get(COOKIE, ""))
         if r.method != "GET" or not admin_ip_ok(r.ip) or (me and not me["admin"]):

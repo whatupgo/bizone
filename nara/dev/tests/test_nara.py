@@ -1018,6 +1018,15 @@ class TestCancelAdmin(SignupBase):
         r = a.get("/nara/admin")
         self.assertEqual(r["status"], 200)
         self.assertIn("noindex", dict(r["headers"]).get("X-Robots-Tag", ""))
+        # 나눈 CSS·JS (2026-12-07): 화면이 부르는 파일이 모두 있고, 관리자만 받음
+        for name in re.findall(r'(?:href|src)="(admin[\w-]*\.(?:css|js))"', r["body"].decode("utf-8")):
+            for path in ("/nara/" + name, "/nara/admin/" + name):
+                g = a.get(path)
+                self.assertEqual((g["status"], dict(g["headers"])["Content-Type"].split(";")[0]),
+                                 (200, "text/css" if name.endswith(".css") else "text/javascript"), path)
+            self.assertEqual(u.get("/nara/" + name)["status"], 404)
+            self.assertEqual(Client().get("/nara/" + name)["status"], 404)
+        self.assertEqual(len(re.findall(r'(?:href|src)="admin', r["body"].decode("utf-8"))), 3)
         # 조회기(/nara/)는 관리자 페이지에 합침 → 관리자는 그리로, 일반 사용자는 예전 조회 화면
         for p in ("/nara/", "/nara/index.html"):
             r = a.get(p)
