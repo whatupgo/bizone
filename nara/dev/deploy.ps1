@@ -7,7 +7,7 @@
 # 올리는 파일은 코드·화면뿐. nara/data(계정·인증키·세션), nara/dev, __pycache__ 는 절대 올리지 않는다.
 param([switch]$Mark, [switch]$Check, [switch]$SkipTests)
 . "$PSScriptRoot\_python.ps1"
-$SITE = 'https://blog.bizone.dscloud.biz'
+$SITE = 'https://blog.wonpick.dscloud.biz'
 $STATE = Join-Path $DEV '.deployed.json'
 
 function Get-DeployFiles {

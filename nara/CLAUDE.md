@@ -1,8 +1,11 @@
 # 나라장터 OpenAPI 조회기 (nara)
 
 조달청 나라장터 OpenAPI(data.go.kr)를 조회하는 로그인 기반 웹서비스.
-운영: https://blog.bizone.dscloud.biz/nara/ — 집 Synology NAS, Web Station + uWSGI, **Python 3.9.14**.
+운영: https://blog.wonpick.dscloud.biz/nara/ — 집 Synology NAS, Web Station + uWSGI, **Python 3.9.14**.
 로컬 `D:\projects\web` 은 NAS `web` 공유 폴더의 사본이다 (자동 동기화 아님).
+**2026-12-06 원픽(WONPICK) 리브랜딩 + 주소 이전**: Synology DDNS `bizone.dscloud.biz` → `wonpick.dscloud.biz`(옛 이름은 반납, 리다이렉트 없음).
+가상 호스트 3개 = `wonpick.dscloud.biz`(web/home) · `blog.wonpick.dscloud.biz`(web/blog) · `app.wonpick.dscloud.biz`(web/app, 가나안 페이지),
+인증서 Let's Encrypt `*.wonpick.dscloud.biz`. 신청 CORS 는 옛 주소 출처도 당분간 허용. 화면·문구의 이름은 '원픽', 코드 식별자·파일 이름(bizone.py 등)은 그대로.
 
 ## 구조
 
@@ -146,8 +149,8 @@ python dev\seed.py --reset   # dev/data 초기화
 - 로컬: `python dev\bizone_export.py [--folder 경로]` (상태 기록 안 함, 사용량 카운트 안 됨, 실제 API 사용)
 - git 제외: 결과 폴더·`members.xlsx`·txt (고객 정보). `bizone/README.txt` 만 커밋
 ## Bizone 홈페이지 사전 신청 (2026-12-01)
-- 홈페이지 `https://bizone.dscloud.biz/` (NAS `/web/home/index.html` — 2026-12-04부터 bizone.dscloud.biz 문서 루트가 `web/home`, 그 폴더엔 공개 파일만. 원본 `D:\projects\web\bizone-home`, 정적 nginx라 파이썬 없음)
-  의 사전 신청 폼이 **다른 도메인**인 `https://blog.bizone.dscloud.biz/nara/api/signup` 으로 POST (CORS)
+- 홈페이지 `https://wonpick.dscloud.biz/` (NAS `/web/home/index.html` — 2026-12-04부터 wonpick.dscloud.biz 문서 루트가 `web/home`, 그 폴더엔 공개 파일만. 원본 `D:\projects\web\bizone-home`, 정적 nginx라 파이썬 없음)
+  의 사전 신청 폼이 **다른 도메인**인 `https://blog.wonpick.dscloud.biz/nara/api/signup` 으로 POST (CORS)
 - `api/signup`: 로그인 없이. `SIGNUP_ORIGINS` 출처만(그 외·Origin 없음 403), OPTIONS 프리플라이트 204,
   POST 는 `X-Requested-With: nara` 필수. 사업명·사업자번호(검증번호)·이름·연락처·이메일·포함(필수)·제외·구분(용역/물품/공사 체크박스 여러 개 → "용역, 공사")·`consent: true` 검증,
   숨은 칸 `company_url` 채우면 저장 안 함(봇), IP당 10분 5회(`data/signup_rate.json`)
@@ -246,7 +249,7 @@ python dev\seed.py --reset   # dev/data 초기화
 ## 이용기간·연장신청 (2026-12-02)
 - members.xlsx **이용종료일**(`until`, 요금제 뒤) = 월간·연간의 마지막 이용일. `bizone.stop_date(m)`: 무료 → 입력일자+1개월, 유료 → 이용종료일+1일
   (비어 있으면 None = 계속 발송). `free_expired(m)` 은 이름과 달리 무료·유료 공통 만료 판정 → `run()` 에서 빼고 `notify_expired`(코드|중지일 기준 1회)
-- 홈페이지 푸터 **연장신청**(또는 `https://bizone.dscloud.biz/#renew`, 만료 문자 기본 문구에 링크) → `POST api/renew {bizno, phone, plan 월간|연간}`
+- 홈페이지 푸터 **연장신청**(또는 `https://wonpick.dscloud.biz/#renew`, 만료 문자 기본 문구에 링크) → `POST api/renew {bizno, phone, plan 월간|연간}`
   (CORS·rate_ok 는 신청·해지와 같음, 회원 일치 필요, 해지 회원은 400, 같은 회원 대기 건은 요금제만 갱신) → `bizone/renewals.xlsx` 대기 + 텔레그램
 - 관리자 **🔄 연장 신청** 탭: `GET api/admin/renewals`(지금 요금제·중지일·승인 시 기간 `_newPeriod`), `renewals/approve|reject {no, memo}`
   승인 = `renew_period`(유료 기간이 남았으면 그 다음 날부터) → members 요금제·이용종료일·**갱신일자**(승인한 날)·사용 Y, renewals 이용기간·처리자·처리일시
