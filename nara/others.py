@@ -23,6 +23,13 @@ LH_BID_OP, LH_PRE_OP = "getOpenBidInfo", "getOpenAdvcinfoReqList"
 DAPA_OPS = {"domestic": "getDmstcCmpetBidPblancList", "facility": "getFcltyCmpetBidPblancList"}  # 물품·용역 / 시설공사
 LH_URL = "https://ebid.lh.or.kr/"
 DAPA_URL = "https://www.d2b.go.kr/"
+# LH 공고 상세 (2026-12-07 확인: GET 으로 열림, 차수는 꼭 2자리 '00')
+LH_DETAIL = {"10": "ebid.et.tp.cmd.BidConstructDetailListCmd.dev", "20": "ebid.et.tp.cmd.BidsrvcsDetailListCmd.dev",
+             "30": "ebid.et.tp.cmd.BidgdsDetailListCmd.dev", "40": "ebid.et.tp.cmd.BidctrctgdsDetailListCmd.dev"}
+# 국방전자조달 상세는 내부 코드(발주기관·결정번호)를 POST 해야 열려 바로 갈 수 없음 → 업무별 입찰공고 목록으로
+DAPA_LIST = {"물품": DAPA_URL + "pdb/bid/goodsBidAnnounceList.do?key=129",
+             "용역": DAPA_URL + "psb/bid/serviceBidAnnounceList.do?key=137",
+             "공사": DAPA_URL + "peb/bid/announceList.do?key=541"}
 LH_NAME = "한국토지주택공사"
 SPEC_DAYS = 30            # LH 사전규격: 의견마감이 이 날 수 안에 있는 것
 SEEN_FILE = "others_seen.json"
@@ -51,6 +58,19 @@ def lh_kind(name):
     return ""
 
 
+def lh_url(it):
+    """LH 입찰공고 상세 주소 (업무코드 10 시설공사·20 용역·30 물품·40 지급자재)"""
+    no = re.sub(r"\D", "", str(it.get("bidNum") or ""))
+    if not no:
+        return LH_URL
+    code = re.sub(r"\D", "", str(it.get("cstrtnJobGbCd") or ""))
+    if code not in LH_DETAIL:
+        n = str(it.get("cstrtnJobGbNm") or "")
+        code = "20" if "용역" in n else "40" if "자재" in n else "30" if ("물품" in n or "구매" in n) else "10"
+    deg = (re.sub(r"\D", "", str(it.get("bidDegree") or "")) or "0").zfill(2)[-2:]
+    return "%s%s?bidNum=%s&bidDegree=%s&cstrtnJobGbCd=%s" % (LH_URL, LH_DETAIL[code], no, deg, code)
+
+
 def lh_bid(it):
     no = re.sub(r"\W", "", str(it.get("bidNum") or ""))
     ord_ = re.sub(r"\D", "", str(it.get("bidDegree") or "")) or "0"
@@ -63,7 +83,7 @@ def lh_bid(it):
             "asignBdgtAmt": str(it.get("fdmtlAmt") or it.get("designPrc") or ""), "presmptPrce": str(it.get("presmtPrc") or ""),
             "bidNtceDt": _dt(it.get("tndrbidRegDt")), "bidClseDt": _dt(it.get("tndrdocAcptEndDtm")), "opengDt": _dt(it.get("openDtm")),
             "cntrctCnclsMthdNm": method, "ntceKindNm": str(it.get("bidKind") or ""),
-            "bidNtceDtlUrl": LH_URL, "orgUpmuNm": str(it.get("cstrtnJobGbNm") or "")}
+            "bidNtceDtlUrl": lh_url(it), "orgUpmuNm": str(it.get("cstrtnJobGbNm") or "")}
 
 
 def lh_pre(it, now):
@@ -93,7 +113,7 @@ def dapa_bid(it):
             "ntceInsttNm": unit, "dminsttNm": unit, "asignBdgtAmt": amt, "presmptPrce": "",
             "bidNtceDt": _dt(it.get("pblancDate")), "bidClseDt": _dt(it.get("biddocPresentnClosDt")), "opengDt": _dt(it.get("opengDt")),
             "cntrctCnclsMthdNm": str(it.get("cntrctMth") or ""), "ntceKindNm": str(it.get("pblancSe") or ""),
-            "bidNtceDtlUrl": DAPA_URL, "_g2b": str(it.get("g2bPblancNo") or "")}
+            "bidNtceDtlUrl": DAPA_LIST.get(kind, DAPA_URL), "_g2b": str(it.get("g2bPblancNo") or "")}
 
 
 def _call(pk, op, params):

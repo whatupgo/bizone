@@ -631,8 +631,10 @@ class TestAutomate(Base):
         self.assertNotIn("D2B2026AAA1", got)
         x = got["LH2604411"]
         self.assertEqual((x["_구분"], x["bidNtceOrd"], x["bidClseDt"], x["asignBdgtAmt"], x["ntceInsttNm"], x["bidNtceDtlUrl"]),
-                         ("용역", "000", "2026-12-10 10:00:00", "130000000", "한국토지주택공사 경기본부", o.LH_URL))
+                         ("용역", "000", "2026-12-10 10:00:00", "130000000", "한국토지주택공사 경기본부",
+                          o.LH_URL + "ebid.et.tp.cmd.BidsrvcsDetailListCmd.dev?bidNum=2604411&bidDegree=00&cstrtnJobGbCd=20"))
         self.assertEqual(got["D2B2026SFG0142"]["bidClseDt"], "2026-12-08 10:00:00")
+        self.assertEqual(got["D2B2026SFG0142"]["bidNtceDtlUrl"], o.DAPA_LIST["용역"])              # 상세는 POST 전용 → 업무별 목록
         pres = b.read_raw("prespec", "20261201", {})["items"]
         lp = [p for p in pres if p["bfSpecRgstNo"].startswith("LH")]
         self.assertEqual((len(lp), lp[0]["opninRgstClseDt"], lp[0]["rcptDt"]), (1, "2026-12-09 18:00:00", "2026-12-01 20:00:00"))
