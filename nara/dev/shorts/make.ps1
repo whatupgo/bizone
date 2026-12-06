@@ -7,7 +7,7 @@
 # 데이터: 운영 서버 api/blogbot/week (토큰 = ..\naver_blog\token.txt). 화면: template-news.html(뉴스형 '조달 위클리', 기본 — 2026-12-05 사용자 선택)
 #   · template.html(카드형, -Template template.html). 렌더: render.js (Chrome 헤드리스 + ffmpeg)
 # 음악: 이 폴더에 bgm.mp3 를 두면 깔림(저작권 무료 음원만). 없으면 무음 — 쇼츠·틱톡 앱에서 올릴 때 사운드를 고르는 것을 권장
-param([string]$Week = "", [string]$Only = "", [string]$Template = "", [switch]$Force, [switch]$Notify, [string]$Api = "https://blog.bizone.dscloud.biz/nara/api")
+param([string]$Week = "", [string]$Only = "", [string]$Template = "", [switch]$Force, [switch]$Notify, [string]$Api = "https://blog.wonpick.dscloud.biz/nara/api")
 
 $ErrorActionPreference = "Stop"
 $here = $PSScriptRoot
@@ -63,7 +63,7 @@ foreach ($p in $W.posts) {
         ("· 새 입찰공고 {0:N0}건 · 사전규격 {1:N0}건 · 총 {2}원 규모" -f $c.bids, $c.pre, (Format-Won $c.total)), "", "금액 TOP 3")
     $k = 0
     foreach ($b in @($p.bids | Select-Object -First 3)) { $k++; $lines += ("{0}. {1} — {2} · {3}원" -f $k, $b.title, $b.agency, (Format-Won $b.amount)) }
-    $lines += @("", "우리 업종 공고만 매일 아침 받아보세요 → https://bizone.dscloud.biz",
+    $lines += @("", "우리 업종 공고만 매일 아침 받아보세요 → https://wonpick.dscloud.biz",
         "※ 원픽은 조달청·나라장터와 무관한 민간 서비스입니다. 공고 내용은 반드시 나라장터 원문으로 확인하세요.", "", ($tags -join " "))
     [IO.File]::WriteAllText((Join-Path $dir "$name.txt"), ($lines -join "`r`n"), $utf8)
     if ((Test-Path $mp4) -and -not $Force) { Write-Host "있음: $name.mp4"; continue }

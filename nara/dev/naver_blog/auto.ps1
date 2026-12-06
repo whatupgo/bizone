@@ -6,7 +6,7 @@
 #   - 새 글이 없으면 조용히 끝 (발행 확인·기록만 함)
 #   기록: auto.log (최근 300줄)
 #   등록: .\auto.ps1 -Install   /  해제: .\auto.ps1 -Uninstall   /  지금 한 번: .\auto.ps1
-param([switch]$Install, [switch]$Uninstall, [int]$DelaySec = 0, [string]$Api = "https://blog.bizone.dscloud.biz/nara/api")
+param([switch]$Install, [switch]$Uninstall, [int]$DelaySec = 0, [string]$Api = "https://blog.wonpick.dscloud.biz/nara/api")
 
 $here = $PSScriptRoot
 $taskName = "Bizone 블로그 임시저장"

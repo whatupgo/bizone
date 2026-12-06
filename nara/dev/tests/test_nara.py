@@ -742,7 +742,7 @@ class TestAutomate(Base):
         self.assertIn("bizone 홍길동님", m["html"])
         self.assertIn("&lt;정보화&gt; 전략계획(ISP) 수립", m["html"])
         self.assertIn("조달청·나라장터와 무관", m["html"])
-        self.assertRegex(m["html"], r'<a href="https://bizone\.dscloud\.biz/"[^>]*><img src="https://bizone\.dscloud\.biz/mail-logo\.png"')
+        self.assertRegex(m["html"], r'<a href="https://wonpick.dscloud.biz/"[^>]*><img src="https://wonpick.dscloud.biz/mail-logo\.png"')
         (name, data, ctype), = m["att"]
         self.assertEqual(name, "원픽_맞춤조달정보_20261203.xlsx")
         self.assertTrue(data.startswith(b"PK") and "spreadsheetml" in ctype)
@@ -800,7 +800,7 @@ class TestAutomate(Base):
 
 
 class SignupBase(Base):
-    ORIGIN = {"Origin": "https://bizone.dscloud.biz"}
+    ORIGIN = {"Origin": "https://wonpick.dscloud.biz"}
     BIZ1, BIZ2 = "123-45-67891", "1111111119"    # 검증번호가 맞는 가짜 사업자번호
 
     def setUp(self):
@@ -829,7 +829,7 @@ class TestSignup(SignupBase):
         r = Client().req("OPTIONS", "/nara/api/signup", headers=self.ORIGIN)
         self.assertEqual(r["status"], 204)
         h = dict(r["headers"])
-        self.assertEqual(h["Access-Control-Allow-Origin"], "https://bizone.dscloud.biz")
+        self.assertEqual(h["Access-Control-Allow-Origin"], "https://wonpick.dscloud.biz")
         self.assertIn("X-Requested-With", h["Access-Control-Allow-Headers"])
         r = self.sign({}, headers={"Origin": "https://evil.example"})
         self.assertEqual(r["status"], 403)
@@ -842,7 +842,7 @@ class TestSignup(SignupBase):
         r = self.sign({"email": "Kim@Example.com", "include": " 정보화 ,유지보수,,정보화\n 홈페이지 ", "exclude": "청소, 경비"})
         self.assertEqual(r["status"], 200, r["json"])
         self.assertEqual((r["json"]["ok"], r["json"]["already"], r["json"]["code"]), (True, False, "000001"))
-        self.assertEqual(dict(r["headers"])["Access-Control-Allow-Origin"], "https://bizone.dscloud.biz")
+        self.assertEqual(dict(r["headers"])["Access-Control-Allow-Origin"], "https://wonpick.dscloud.biz")
         (row,) = self.rows()
         self.assertEqual({k: row[k] for k in ("code", "name", "bizno", "person", "phone", "email", "include", "exclude",
                                                "kinds", "pre", "active")},
@@ -910,7 +910,7 @@ class TestCancelAdmin(SignupBase):
         self.assertEqual(self.cancel({"bizno": self.BIZ2, "phone": "01012345678"})["status"], 404)
         r = self.cancel({"bizno": "1234567891", "phone": "010 1234 5678"})
         self.assertEqual((r["status"], r["json"]["state"], r["json"]["no"]), (200, "requested", 1))
-        self.assertEqual(dict(r["headers"])["Access-Control-Allow-Origin"], "https://bizone.dscloud.biz")
+        self.assertEqual(dict(r["headers"])["Access-Control-Allow-Origin"], "https://wonpick.dscloud.biz")
         self.assertEqual(self.cancel({"bizno": self.BIZ1, "phone": "01012345678"})["json"]["state"], "pending")
         (c,) = nara_app.bizone.cancel_rows(self.dir)
         self.assertEqual((c["no"], c["code"], c["name"], c["bizno"], c["status"], c["cancel_date"]),
@@ -1206,7 +1206,7 @@ class TestTelegram(SignupBase):
         self.assertEqual((sent["method"], sent["params"]["chat_id"]), ("sendMessage", 555))
         self.assertNotIn("reply_markup", sent["params"])                                 # 시험 환경 주소는 http → 버튼 없음
         with mock.patch.object(nara_app.telegram, "_call", fake):                        # 운영(https) 주소면 버튼
-            nara_app.telegram.send("x", "https://blog.bizone.dscloud.biz/nara/admin")
+            nara_app.telegram.send("x", "https://blog.wonpick.dscloud.biz/nara/admin")
         self.assertIn("관리자 페이지", fake.calls[-1]["params"]["reply_markup"])
         self.assertTrue(a.post("/nara/api/admin/telegram/disconnect")["json"]["ok"])
         self.assertFalse(a.get("/nara/api/admin/telegram")["json"]["connected"])
@@ -1532,21 +1532,21 @@ class TestWeekly(Base):
         self.assertIn("20261130-clean.html", names)
         with open(os.path.join(site, "20261130-clean.html"), encoding="utf-8") as f:
             page = f.read()
-        self.assertIn('<link rel="canonical" href="https://bizone.dscloud.biz/weekly/20261130-clean.html">', page)
+        self.assertIn('<link rel="canonical" href="https://wonpick.dscloud.biz/weekly/20261130-clean.html">', page)
         self.assertNotIn("<b>환경미화", page)
         # 검색엔진용: 대표 이미지·기사 구조화 데이터(JSON 으로 읽힘)
-        self.assertIn('<meta property="og:image" content="https://bizone.dscloud.biz/og-image.png">', page)
+        self.assertIn('<meta property="og:image" content="https://wonpick.dscloud.biz/og-image.png">', page)
         self.assertIn('<meta property="og:type" content="article">', page)
         ld = json.loads(re.search(r'<script type="application/ld\+json">(.*?)</script>', page).group(1))
         self.assertEqual(ld["@type"], "NewsArticle")
         self.assertEqual(ld["datePublished"], "2026-12-07")
-        self.assertEqual(ld["mainEntityOfPage"], "https://bizone.dscloud.biz/weekly/20261130-clean.html")
+        self.assertEqual(ld["mainEntityOfPage"], "https://wonpick.dscloud.biz/weekly/20261130-clean.html")
         with open(os.path.join(site, "index.html"), encoding="utf-8") as f:
             self.assertIn('href="20261130-clean.html"', f.read())
         with open(os.path.join(site, "sitemap.xml"), encoding="utf-8") as f:
             sm = f.read()
-        self.assertIn("<loc>https://bizone.dscloud.biz/weekly/</loc>", sm)
-        self.assertIn("<loc>https://bizone.dscloud.biz/weekly/20261130-clean.html</loc>", sm)
+        self.assertIn("<loc>https://wonpick.dscloud.biz/weekly/</loc>", sm)
+        self.assertIn("<loc>https://wonpick.dscloud.biz/weekly/20261130-clean.html</loc>", sm)
         self.assertNotIn("20261130-clean.html.", sm)
         import xml.etree.ElementTree as ET
         self.assertGreater(len(ET.fromstring(sm)), 1)                # 올바른 XML

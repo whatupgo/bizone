@@ -514,7 +514,7 @@ async function showSignups(){
   const rows = r.members, cols = [["code","회원코드"],["joined","입력일자"],["name","사업명"],["bizno","사업자번호"],["person","이름"],
     ["phone","연락처"],["email","이메일"],["include","포함"],["exclude","제외"],["kinds","구분"],["active","사용"]];
   $("#result").innerHTML = `<div class="card"><h2>회원 신청 목록 <span style="font-weight:400;font-size:12px">(${rows.length}건 · members.xlsx)</span></h2>
-    <div class="hint">bizone.dscloud.biz 홈페이지 신청이 members.xlsx 에 자동으로 추가됩니다 · 개인정보 — 서비스 제공 목적 외 사용 금지 ·
+    <div class="hint">wonpick.dscloud.biz 홈페이지 신청이 members.xlsx 에 자동으로 추가됩니다 · 개인정보 — 서비스 제공 목적 외 사용 금지 ·
       수정·삭제는 <a href="${fileUrl("", "members.xlsx")}">members.xlsx 내려받기</a> 후 엑셀에서 고쳐 File Station 으로 다시 올리세요</div>` +
     (rows.length ? `<div style="overflow:auto"><table style="margin-top:10px;width:100%"><thead><tr>${cols.map(c => `<th>${c[1]}</th>`).join("")}</tr></thead><tbody>` +
       rows.map(x => `<tr>${cols.map(c => `<td>${esc(x[c[0]])}</td>`).join("")}</tr>`).join("") + `</tbody></table></div>`

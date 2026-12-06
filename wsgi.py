@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-blog.bizone.dscloud.biz — 파이썬 웹서비스 (Synology Web Station + uWSGI, Python 3.9)
+blog.wonpick.dscloud.biz — 파이썬 웹서비스 (Synology Web Station + uWSGI, Python 3.9)
 
 Web Station 설정
   가상 호스트 → Backend → 스크립트 언어: Python (Default Profile, Python 3.9)
@@ -66,7 +66,7 @@ def read_json_body(environ, limit=100_000):
 def api_health(environ):
     return {
         "ok": True,
-        "service": "blog.bizone.dscloud.biz",
+        "service": "blog.wonpick.dscloud.biz",
         "python": platform.python_version(),
         "server": environ.get("SERVER_SOFTWARE", ""),
         "uptime_sec": int(time.time() - STARTED),

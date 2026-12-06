@@ -17,7 +17,7 @@ import zipfile
 import bizone
 
 BRAND, INK, MUTED, LINE, SOFT, ZEBRA, HOT = "5B47F0", "140F3D", "6B6890", "E6E4F2", "F1EFFF", "FAF9FF", "FF5A5F"
-HOME = "https://bizone.dscloud.biz/"
+HOME = "https://wonpick.dscloud.biz/"
 LOGO = HOME + "mail-logo.png"   # 홈페이지에 올린 로고(360x88, 원본 bizone-home/mail-logo-src.html) — 누르면 홈페이지
 STATE_FILE = "mail_daily.json"
 URGENT_DAYS = 3
@@ -444,7 +444,7 @@ def build_mail(rec, m, got, today, stop=None):
         '<span style="color:#6B6890">받는 조건 · %s</span></div>'
         '</td></tr>'
         '<tr><td style="padding:18px 28px;border-top:1px solid #E6E4F2;font-size:11px;line-height:1.6;color:#6B6890">'
-        '조건 변경·해지는 <a href="%s" style="color:#5B47F0">bizone.dscloud.biz</a> 에서 할 수 있어요. '
+        '조건 변경·해지는 <a href="%s" style="color:#5B47F0">wonpick.dscloud.biz</a> 에서 할 수 있어요. '
         '이 메일은 원픽 서비스 신청 회원에게 매일 저녁 발송됩니다.<br>'
         '원픽 조달정보 알림은 조달청·나라장터와 무관한 민간 서비스이며, 공고 내용은 반드시 나라장터 원문으로 확인하세요.'
         '</td></tr></table></td></tr></table></body></html>'

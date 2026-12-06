@@ -12,7 +12,7 @@
 # 발행한 글은 다음 실행(또는 -Check) 때 RSS 로 확인해 관리자 '📝 주간 글' 탭에 '블로그 올림'+주소로 기록된다.
 # 준비: token.txt (관리자 페이지 '📝 주간 글' → 🤖 자동 입력 토큰), 네이버 로그인 (처음 한 번, 열린 창에서 직접 · '로그인 상태 유지' 켜기)
 # 최종 '발행' 버튼은 이 스크립트가 누르지 않는다. 임시저장 글은 나만 보임.
-param([switch]$One, [switch]$Check, [switch]$Peek, [switch]$Force, [int]$Max = 9, [string]$Category = "", [string]$Api = "https://blog.bizone.dscloud.biz/nara/api")
+param([switch]$One, [switch]$Check, [switch]$Peek, [switch]$Force, [int]$Max = 9, [string]$Category = "", [string]$Api = "https://blog.wonpick.dscloud.biz/nara/api")
 
 $ErrorActionPreference = "Stop"
 $here = $PSScriptRoot

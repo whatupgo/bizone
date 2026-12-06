@@ -302,7 +302,7 @@ class TestAppNotices(AppBase):
                                         "asignBdgtAmt": "5000000000", "opninRgstClseDt": fut(2)}])
         self.raw(d1, bids=[self.bid("T11", "공고 11", amt="120000000", close=fut(12))], end=d1 + "2001")   # 같은 공고 중복 없음
         self.raw(old, bids=[self.bid("OLD", "오래된 큰 공고", amt="8000000000", close=fut(30))])          # 최근 3일 밖
-        r = Client().get("/nara/api/public/top", headers={"Origin": "https://bizone.dscloud.biz"})
+        r = Client().get("/nara/api/public/top", headers={"Origin": "https://wonpick.dscloud.biz"})
         self.assertEqual(r["status"], 200, r["json"])
         items = r["json"]["items"]
         self.assertEqual(len(items), 10)
@@ -314,7 +314,7 @@ class TestAppNotices(AppBase):
         self.assertIn("29일 남은 공고", [x["title"] for x in items])
         self.assertNotIn("오래된", json.dumps(items, ensure_ascii=False))
         self.assertNotIn("big", json.dumps(items))
-        self.assertIn(("Access-Control-Allow-Origin", "https://bizone.dscloud.biz"), r["headers"])
+        self.assertIn(("Access-Control-Allow-Origin", "https://wonpick.dscloud.biz"), r["headers"])
         h = dict(r["headers"])                                                   # 보안 헤더 (HSTS 포함)
         self.assertEqual((h.get("Strict-Transport-Security"), h.get("X-Content-Type-Options"), h.get("X-Frame-Options")),
                          ("max-age=31536000", "nosniff", "DENY"))

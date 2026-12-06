@@ -60,7 +60,8 @@ USAGE = os.path.join(DATA, "usage.json")
 FAILS = os.path.join(DATA, "fails.json")
 # 원픽 홈페이지 신청 → bizone/members.xlsx (개인정보 — 웹 공개 금지, blog wsgi.py 가 bizone 폴더 차단)
 SIGNUP_RATE = os.path.join(DATA, "signup_rate.json")
-SIGNUP_ORIGINS = {"https://bizone.dscloud.biz", "http://bizone.dscloud.biz",
+SIGNUP_ORIGINS = {"https://wonpick.dscloud.biz", "http://wonpick.dscloud.biz",
+                  "https://bizone.dscloud.biz", "http://bizone.dscloud.biz",   # 옛 주소 (2026-12-06 wonpick 으로 이전)
                   "http://127.0.0.1:8792", "http://localhost:8792"}   # 뒤 둘은 로컬 미리보기
 SIGNUP_KINDS = ("용역", "물품", "공사")                 # 홈페이지 체크박스 (여러 개 선택 → "용역, 물품")
 SIGNUP_MAX = 3000                                       # members.xlsx 최대 줄 수 (넘으면 접수 중단)
