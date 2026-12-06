@@ -270,6 +270,7 @@ python dev\seed.py --reset   # dev/data 초기화
 - 자동 발송은 없음(관리자가 눌러서 보냄). 전환 권유 문자는 광고성일 수 있어 (광고)·수신거부 표기 안내를 화면에 둠
 
 ## 안드로이드 앱 API (`app_api.py`, 2026-12-02) — 앱 코드는 `D:\projects\bizone-app`
+- **발주기관 통계**(2026-12-06, `agency.py`): `GET app/agency?name=` — 낙찰 원본 `data/awards/*/YYYYMM.json.gz` 를 기관(dminsttNm, 공백 정리 후 같은 이름)별로 집계해 `data/agency_stats.json.gz`(원본 수정 시각·크기 sig 가 바뀌면 다시 만듦)+프로세스 메모리에 둠. 예약 실행(bizone.main)이 report.daily 뒤 `agency.load()` 로 미리 만듦. 응답: scale(월별·구분 건수·금액) · bids(앱 공고 사본 최근 MAX_DAYS 일, 수요/공고기관 같은 이름) · award(낙찰률 평균·중앙·분포, 참가업체, 단독응찰)·winners TOP10·recentAwards 5 — 무료 요금제(results=False)는 뒤 셋 빼고 locked. 연간 리포트에 '주요 발주기관' 시트(회원 조건 최근 6개월, `agency.report_rows`). 12-06 기준 원본은 용역·물품 2026-06~ (공사 없음), 기관 9,756곳·74,159건
 - **공고별 받은 시각 `_got`**(2026-12-04): 매시간 수집이 그날 원본을 통째로 다시 써서 앱 카드 시각이 모두 마지막 수집 시각으로 바뀌던 문제 →
   `_day_index` 가 다시 만들 때 이전 사본의 `_got` 을 이어받고 새 공고만 이번 수집 시각(`_stamp_got`). 이전 사본에 `_got` 이 없으면 게시 시각으로 짐작.
   `push_new` 첫 줄에서 `_day_index(today)` 를 불러 매 수집마다 사본 갱신(FCM 미설정이어도). 항목의 `received` = `_got`
