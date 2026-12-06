@@ -470,6 +470,17 @@ class TestMailConfig(SignupBase):
         c.post("/nara/api/admin/mail/save", {"host": "smtp.example.com", "port": 465, "security": "ssl",
                                              "user": "me@example.com", "password": "", "from_addr": "me@example.com"})
         self.assertEqual(mail.load()["password"], "s3cret-pw")                  # 비우면 유지
+        c.post("/nara/api/admin/mail/save", {"host": "smtp.example.com", "port": 465, "security": "ssl",
+                                             "user": "Me@Example.com ", "password": "", "from_addr": "me@example.com"})
+        self.assertEqual(mail.load()["password"], "s3cret-pw")                  # 대소문자·공백만 달라도 유지
+        r = c.post("/nara/api/admin/mail/save", {"host": "smtp.example.com", "port": 465, "security": "ssl",
+                                                 "user": "other@example.com", "password": "", "from_addr": "me@example.com"})
+        self.assertEqual(r["status"], 400)                                       # 아이디 바뀌고 비밀번호 비면 거절
+        self.assertEqual(mail.load()["password"], "s3cret-pw")                  # 기존 비밀번호 그대로
+        mail.save(dict(mail.load(), password=""))
+        with self.assertRaises(mail.MailError) as e:
+            mail.send("to@example.com", "제목", "본문")
+        self.assertIn("비밀번호", str(e.exception))                              # 비밀번호 없으면 분명한 안내
         for bad in ({"host": "x"}, {"port": 0}, {"security": "tls13"}, {"from_addr": "nope"}):
             body = dict({"host": "smtp.example.com", "port": 465, "security": "ssl", "from_addr": "me@example.com"}, **bad)
             self.assertEqual(c.post("/nara/api/admin/mail/save", body)["status"], 400)

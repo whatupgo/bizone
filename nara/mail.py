@@ -84,8 +84,11 @@ def set_config(body):
         return "보안 방식은 ssl / starttls / none 중 하나입니다."
     if not EMAIL_RE.match(from_addr):
         return "보내는 사람 메일 주소를 확인하세요."
+    same_user = user.lower() == str(old.get("user", "")).strip().lower()
+    if not pw and user and old.get("password") and not same_user:   # 아이디가 바뀌었는데 비밀번호 칸이 비면 조용히 지우지 않음
+        return "아이디(메일 계정)를 바꾸면 비밀번호도 다시 입력하세요."      # (2026-12-06 브라우저 자동 채움 등으로 비밀번호가 지워져 발송 실패)
     d = {"host": host, "port": port, "security": sec, "user": user, "from_addr": from_addr, "from_name": from_name,
-         "password": pw if pw else (old.get("password", "") if user == old.get("user") else "")}
+         "password": pw if pw else (old.get("password", "") if same_user else "")}
     for k in ("last_sent", "last_error", "daily_on"):
         if old.get(k):
             d[k] = old[k]
@@ -137,6 +140,8 @@ def send(to, subject, text, html=None, attachments=None):
         raise MailError("메일 발송이 아직 설정되지 않았습니다.")
     if not EMAIL_RE.match(str(to or "")):
         raise MailError("받는 사람 메일 주소가 올바르지 않습니다.")
+    if d.get("user") and not d.get("password"):
+        raise MailError("메일 비밀번호(앱 비밀번호)가 저장돼 있지 않습니다. 관리자 ✉️ 메일 발송 탭에서 다시 입력해 저장하세요.")
     msg = build_message(text, html, attachments)
     msg["Subject"] = str(Header(subject, "utf-8"))
     msg["From"] = formataddr((str(Header(d.get("from_name") or "원픽", "utf-8")), d["from_addr"]))
