@@ -573,6 +573,16 @@ def admin_api(r, a, me):
                           "coverage": {k: {"got": g, "total": t} for k, (g, t) in cov.items()},
                           "since": t0.isoformat(), "state": bizone._jread(report._state_path(), {}),
                           "reportDay": report.REPORT_DAY, "trendMonths": report.TREND_MONTHS}
+    if a in ("data", "stats/search", "stats/agency", "stats/company") and r.method == "GET":   # 🗄 데이터 현황·통계 검색 (agency.py)
+        import agency
+        if a == "data":
+            return "200 OK", agency.data_status()
+        if a == "stats/search":
+            res = agency.search(r.qs.get("q", ""), r.qs.get("kind", "agency"))
+            return ("200 OK" if res["ok"] else "400 Bad Request"), res
+        if a == "stats/agency":
+            return "200 OK", agency.stats(r.qs.get("name", ""), True)
+        return "200 OK", agency.company_stats(r.qs.get("bizno", ""), r.qs.get("name", ""), True)
     if a == "telegram" and r.method == "GET":      # 텔레그램 알림 연결 상태
         return "200 OK", dict(telegram.status(), ok=True)
     if a == "mail" and r.method == "GET":          # 메일 발송(SMTP) 설정 상태 — 비밀번호는 안 내려감

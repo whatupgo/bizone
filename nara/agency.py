@@ -303,3 +303,78 @@ def report_rows(rows, top=15):
                     report._f(x["solo"] * 100.0 / x["bn"] if x["bn"] else None, 1),
                     ("%s (%d건)" % topw) if topw[0] else ""])
     return out
+
+
+# ======================================================================= 관리자 '🗄 데이터 현황'
+SOURCES = (   # (이름, data/ 아래 폴더, 파일 이름 규칙, 보관)
+    ("입찰공고 원본", "bids", r"(\d{8})\.json", "90일"),
+    ("사전규격 원본", "prespec", r"(\d{8})\.json", "90일"),
+    ("개찰결과 원본(매일)", "award", r"(\d{8})\.json", "90일"),
+    ("낙찰 원본 · 용역(월별)", "awards/servc", r"(\d{6})\.json\.gz", "13개월"),
+    ("낙찰 원본 · 물품(월별)", "awards/thng", r"(\d{6})\.json\.gz", "13개월"),
+    ("낙찰 원본 · 공사(월별)", "awards/cnstwk", r"(\d{6})\.json\.gz", "13개월"),
+    ("앱 공고 사본", "app_index", r"(\d{8})\.json", "14일"),
+)
+
+
+def data_status():
+    """API 로 받아 저장해 둔 데이터 현황 + 통계 DB"""
+    out = []
+    for label, sub, pat, keep in SOURCES:
+        d = os.path.join(bizone.data_dir(), sub)
+        try:
+            names = sorted(n for n in os.listdir(d) if re.fullmatch(pat, n))
+        except OSError:
+            names = []
+        size = sum(os.path.getsize(os.path.join(d, n)) for n in names)
+        last = max((os.path.getmtime(os.path.join(d, n)) for n in names), default=0)
+        out.append({"label": label, "path": "data/" + sub, "keep": keep, "files": len(names),
+                    "first": re.match(pat, names[0]).group(1) if names else "",
+                    "last": re.match(pat, names[-1]).group(1) if names else "", "size": size,
+                    "updated": datetime.datetime.fromtimestamp(last).strftime("%Y-%m-%d %H:%M") if last else ""})
+    db = {"path": "data/award_stats.db", "ok": False}
+    try:
+        con = _connect()
+        try:
+            months, built = _meta(con)
+            n, na, nc, amt = con.execute("SELECT COUNT(*), COUNT(DISTINCT agency), COUNT(DISTINCT bizno), SUM(amt) FROM aw").fetchone()
+            kinds = con.execute("SELECT kind, COUNT(*) FROM aw GROUP BY kind").fetchall()
+            allm = json.loads(dict(con.execute("SELECT k, v FROM meta").fetchall()).get("months") or "[]")
+        finally:
+            con.close()
+        db.update(ok=True, rows=n, agencies=na, companies=nc, amount=amt or 0, built=built, months=allm,
+                  kinds=dict(kinds), size=os.path.getsize(_path()))
+    except (sqlite3.Error, OSError) as e:
+        db["error"] = "%s: %s" % (type(e).__name__, e)
+    return {"ok": True, "sources": out, "db": db}
+
+
+def _like(q):
+    """LIKE 패턴 (! 로 %·_ 그대로 찾기)"""
+    return "%" + q.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%"
+
+
+def search(q, kind, limit=30):
+    """관리자 검색 — kind: agency(기관 이름 일부) / company(업체 이름 일부·사업자번호) / title(공고명 일부 → 낙찰 목록)"""
+    q = norm(q)[:60]
+    if len(q) < 2:
+        return {"ok": False, "error": "두 글자 이상 입력하세요."}
+    con = _connect()
+    try:
+        if kind == "agency":
+            rows = con.execute("SELECT agency, COUNT(*), SUM(amt) FROM aw WHERE agency LIKE ? ESCAPE '!' "
+                               "GROUP BY agency ORDER BY 2 DESC LIMIT ?", (_like(q), limit)).fetchall()
+            items = [{"key": a, "name": a, "n": n, "amount": s or 0} for a, n, s in rows]
+        elif kind == "company":
+            digits = _biz(q)
+            rows = con.execute("SELECT bizno, MAX(winner), COUNT(*), SUM(amt) FROM aw WHERE winner LIKE ? ESCAPE '!' OR bizno = ? "
+                               "GROUP BY bizno ORDER BY 3 DESC LIMIT ?", (_like(q), digits or "-", limit)).fetchall()
+            items = [{"key": b, "bizno": b if b.isdigit() else "", "name": w, "n": n, "amount": s or 0} for b, w, n, s in rows]
+        else:
+            rows = con.execute("SELECT %s FROM aw WHERE title LIKE ? ESCAPE '!' ORDER BY opened DESC LIMIT ?" % COLS,
+                               (_like(q), limit * 3)).fetchall()
+            items = [{"opening": r[2], "cat": r[0], "title": r[3], "agency": r[4], "bizno": r[5] if r[5].isdigit() else "",
+                      "winner": r[6], "amount": r[7] or None, "rate": _r(r[8], 3), "bidders": r[9]} for r in rows]
+    finally:
+        con.close()
+    return {"ok": True, "kind": kind, "q": q, "items": items}

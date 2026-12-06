@@ -276,6 +276,7 @@ python dev\seed.py --reset   # dev/data 초기화
   기관 응답: scale(월별·구분) · bids(앱 공고 사본 최근 MAX_DAYS 일) · award(낙찰률 평균·중앙·분포, 참가업체, 단독응찰) · winners TOP10(bizno 포함) · recentAwards 5 — 무료는 뒤 셋 빼고 locked.
   업체 응답: scale · award · agencies TOP10 · recentAwards — **월간·연간 전용**(무료는 locked 만). 사업자번호 없으면 이름이 같은 업체 중 낙찰 많은 곳. 최종 낙찰 목록뿐이라 참가 횟수·승률 없음.
   개찰결과 notices 에 `winnerBizno`(app_index 사본 `INDEX_V` 올려 다시 만듦). 연간 리포트 '주요 발주기관' 시트(`agency.report_rows`). 12-06 원본은 용역·물품 2026-06~ (공사 없음)
+- **관리자 🗄 데이터 현황 탭**(2026-12-06): `GET api/admin/data`(`agency.data_status` — 원본 폴더별 보관기간·파일 수·날짜 범위·크기·마지막 저장, 통계 DB 줄 수·기관·업체·금액) · `GET api/admin/stats/search?q=&kind=agency|company|title`(`agency.search`, LIKE `ESCAPE '!'`, 30건) · `stats/agency?name=` · `stats/company?bizno=|name=`(요금제 상관없이 전체). 화면은 왼쪽 검색 결과, 오른쪽 기관(보라)/업체(청록) 상세, 서로 오가는 링크. 원본은 파일(보관기간 지나면 자동 삭제), 통계 DB 는 원본에서 다시 만드는 사본
 - **공고별 받은 시각 `_got`**(2026-12-04): 매시간 수집이 그날 원본을 통째로 다시 써서 앱 카드 시각이 모두 마지막 수집 시각으로 바뀌던 문제 →
   `_day_index` 가 다시 만들 때 이전 사본의 `_got` 을 이어받고 새 공고만 이번 수집 시각(`_stamp_got`). 이전 사본에 `_got` 이 없으면 게시 시각으로 짐작.
   `push_new` 첫 줄에서 `_day_index(today)` 를 불러 매 수집마다 사본 갱신(FCM 미설정이어도). 항목의 `received` = `_got`

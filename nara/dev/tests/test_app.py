@@ -557,6 +557,21 @@ class TestAgency(AppBase):
         j = q("mine=1")["json"]
         self.assertEqual((j["found"], j["bizno"]), (False, nara_app.app_api._digits(self.BIZ1)))
 
+    def test_admin_data(self):
+        """관리자 🗄 데이터 현황 — 저장 현황·통계 DB 숫자·검색 (%·_ 는 글자 그대로)"""
+        import agency
+        d = agency.data_status()
+        src = {s["path"]: s for s in d["sources"]}
+        self.assertEqual((src["data/awards/servc"]["files"], src["data/awards/servc"]["first"]), (1, "202610"))
+        self.assertEqual(src["data/awards/cnstwk"]["files"], 0)
+        self.assertEqual((d["db"]["rows"], d["db"]["agencies"], d["db"]["companies"]), (4, 2, 3))
+        s = agency.search("가나시", "agency")
+        self.assertEqual([(x["name"], x["n"]) for x in s["items"]], [("가나시 정보과", 3)])
+        self.assertEqual([x["bizno"] for x in agency.search("222", "company")["items"]], ["222"])
+        self.assertEqual(len(agency.search("공고 A", "title")["items"]), 4)
+        self.assertEqual(agency.search("%%", "title")["items"], [])                 # % 는 와일드카드 아님
+        self.assertFalse(agency.search("가", "agency")["ok"])
+
     def test_result_winner_bizno(self):
         """개찰결과 공고에 낙찰업체 사업자번호 (앱 → 업체 통계)"""
         tok = self.login()

@@ -92,6 +92,22 @@ td.kw{min-width:170px;max-width:280px;color:var(--ink2)}
 .files a{display:inline-block;margin:2px 8px 2px 0;color:var(--brand);font-weight:700;text-decoration:none}
 .files a:hover{text-decoration:underline}
 .hint{color:var(--muted);font-size:12.5px;margin-top:10px}
+.dgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:12px}
+.dcard{background:#fff;border:1px solid var(--line);border-radius:14px;padding:14px 16px}
+.dcard span{color:var(--muted);font-size:12.5px;font-weight:600}.dcard b{display:block;font-size:22px;margin-top:2px}
+.dsplit{display:grid;grid-template-columns:minmax(320px,2fr) 3fr;gap:12px;align-items:start}
+.dpanel{background:#fff;border:1px solid var(--line);border-radius:16px;padding:16px 18px;min-height:200px}
+.dpanel h3{font-size:16px;margin-bottom:2px}.dpanel h4{font-size:13.5px;margin:16px 0 6px;color:var(--ink2)}
+.dpanel.co{border-top:4px solid #0B8F72}.dpanel.ag{border-top:4px solid var(--brand)}
+.dpanel table{min-width:0;font-size:13px}.dpanel td,.dpanel th{padding:6px 8px}
+.mbar{display:flex;align-items:flex-end;gap:6px;height:90px;margin-top:6px}
+.mbar div{flex:1;text-align:center;font-size:11px;color:var(--muted)}
+.mbar i{display:block;background:var(--brand);border-radius:5px 5px 0 0;margin:2px auto 3px;width:70%}
+.dpanel.co .mbar i{background:#0B8F72}
+.dres tr{cursor:pointer}
+.kpill{font-size:11px;font-weight:800;border-radius:99px;padding:2px 8px;margin-right:6px}
+.kpill.ag{background:var(--soft);color:var(--brand)}.kpill.co{background:#E3F8F1;color:#0B8F72}
+@media (max-width:1000px){.dgrid{grid-template-columns:repeat(2,1fr)}.dsplit{grid-template-columns:1fr}}
 dialog{border:0;border-radius:20px;padding:0;width:min(760px,calc(100% - 24px));max-height:calc(100% - 24px);margin:auto;box-shadow:0 30px 80px rgba(20,15,61,.35)}
 dialog::backdrop{background:rgba(20,15,61,.5)}
 .dlg-h{padding:18px 22px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px}
@@ -143,6 +159,7 @@ dialog::backdrop{background:rgba(20,15,61,.5)}
     <button class="tab" role="tab" aria-selected="false" data-tab="renewals">🔄 연장 신청 <span class="badge" id="renewBadge" hidden>0</span></button>
     <button class="tab" role="tab" aria-selected="false" data-tab="cancels">🚪 해지 신청 <span class="badge" id="waitBadge" hidden>0</span></button>
     <button class="tab" role="tab" aria-selected="false" data-tab="reports">📊 낙찰 리포트</button>
+    <button class="tab" role="tab" aria-selected="false" data-tab="data">🗄 데이터 현황</button>
     <button class="tab" role="tab" aria-selected="false" data-tab="weekly">📝 주간 글 <span class="badge" id="weeklyBadge" hidden>0</span></button>
     <button class="tab" role="tab" aria-selected="false" data-tab="notify">🔔 텔레그램 알림 <span class="badge" id="notifyBadge" hidden>!</span></button>
     <button class="tab" role="tab" aria-selected="false" data-tab="mail">✉️ 메일 발송 <span class="badge" id="mailBadge" hidden>!</span></button>
@@ -200,6 +217,21 @@ dialog::backdrop{background:rgba(20,15,61,.5)}
     <p class="hint">연간 회원은 매달 <b id="rDay">5</b>일 이후 저녁 자동 실행 때 지난달 리포트가 저절로 만들어집니다. '만들기'는 지금 바로 만들거나 다시 만들 때 씁니다(같은 달 파일은 덮어씀, 30초쯤 걸릴 수 있음).
       수집이 덜 된 날은 리포트 요약에 표시되고, 매일 저녁 자동으로 채워집니다.<br>
       리포트는 회원 조건(포함·제외·구분)에 맞는 낙찰 건으로 요약·낙찰률 분포·월별 추이·낙찰업체 TOP·수요기관 TOP·낙찰 목록을 담습니다. 회원에게는 내려받아 메일로 보내 주세요.</p>
+  </section>
+
+  <section id="pData" hidden>
+    <div class="dgrid" id="dCards"></div>
+    <div class="tablewrap" style="max-height:none;margin-bottom:6px"><table style="min-width:820px"><thead><tr><th>저장 데이터</th><th>위치</th><th>보관</th><th>파일</th><th>기간</th><th>크기</th><th>마지막 저장</th></tr></thead><tbody id="dSrc"></tbody></table></div>
+    <p class="hint" id="dHint" style="margin-bottom:18px"></p>
+    <div class="tools">
+      <select id="dKind"><option value="agency">🏛 발주기관 이름</option><option value="company">🏆 낙찰업체 이름·사업자번호</option><option value="title">📄 공고명 (낙찰 목록)</option></select>
+      <input type="search" id="dQ" placeholder="두 글자 이상 — 예: 교통공사, 정보통신, 123-45-67890, CCTV">
+      <button class="btn primary" id="dGo">조회</button>
+    </div>
+    <div class="dsplit">
+      <div class="tablewrap dres" style="max-height:620px"><table style="min-width:0"><thead id="dHead"></thead><tbody id="dBody"><tr><td class="empty">기관·업체·공고명으로 조회하세요</td></tr></tbody></table></div>
+      <div class="dpanel" id="dDetail"><div class="empty">왼쪽에서 기관이나 업체를 누르면 앱과 같은 통계를 보여 줍니다 (요금제 제한 없이 전부)</div></div>
+    </div>
   </section>
 
   <section id="pWeekly" hidden>
@@ -666,6 +698,88 @@ $("#rBody").onclick = async e => {
   } finally { btn.disabled = false; btn.textContent = "리포트 만들기"; }
 };
 
+/* ---------- 🗄 데이터 현황 (agency.py) ---------- */
+const nf = n => (n ?? 0).toLocaleString("ko-KR");
+const wonK = w => { w = +w || 0; const e = Math.floor(w / 1e8), m = Math.floor(w % 1e8 / 1e4);
+  return e ? `${nf(e)}억${m ? " " + nf(m) + "만" : ""}원` : m ? `${nf(m)}만원` : `${nf(w)}원`; };
+const kb = b => b > 1048576 ? (b / 1048576).toFixed(1) + "MB" : Math.max(1, Math.round(b / 1024)) + "KB";
+const dYmd = s => s.length === 8 ? `${s.slice(0,4)}.${s.slice(4,6)}.${s.slice(6)}` : s.length === 6 ? `${s.slice(0,4)}.${s.slice(4)}` : s;
+async function loadData(){
+  const r = await get("api/admin/data");
+  if (!r.ok) { $("#dCards").innerHTML = `<div class="msg err">${esc(r.error || "불러오지 못했습니다")}</div>`; return; }
+  const db = r.db;
+  $("#dCards").innerHTML = db.ok ? [["낙찰 건수 (통계 DB)", nf(db.rows) + "건"], ["발주기관", nf(db.agencies) + "곳"], ["낙찰업체", nf(db.companies) + "곳"],
+    ["낙찰금액 합계", wonK(db.amount)]].map(([k, v]) => `<div class="dcard"><span>${k}</span><b>${v}</b></div>`).join("")
+    : `<div class="msg err">통계 DB 오류: ${esc(db.error || "")}</div>`;
+  $("#dSrc").innerHTML = r.sources.map(s => `<tr style="cursor:default"><td class="nowrap"><b>${esc(s.label)}</b></td><td class="nowrap" style="color:var(--muted)">${esc(s.path)}</td>
+    <td>${esc(s.keep)}</td><td>${s.files ? nf(s.files) + "개" : '<span style="color:var(--hot)">없음</span>'}</td>
+    <td class="nowrap">${s.files ? dYmd(s.first) + " ~ " + dYmd(s.last) : "-"}</td><td>${s.files ? kb(s.size) : "-"}</td><td class="nowrap">${esc(s.updated || "-")}</td></tr>`).join("")
+    + (db.ok ? `<tr style="cursor:default;background:#FAF9FF"><td><b>통계 DB (위 낙찰 원본으로 만듦)</b></td><td style="color:var(--muted)">${esc(db.path)}</td><td>원본 따라</td>
+      <td>${nf(db.rows)}줄</td><td class="nowrap">${db.months.length ? dYmd(db.months[0]) + " ~ " + dYmd(db.months.at(-1)) : "-"}</td><td>${kb(db.size)}</td><td>${esc(db.built)}</td></tr>` : "");
+  $("#dHint").innerHTML = "조달청 API 로 받은 원본은 위 폴더에 파일로 저장되고(웹 밖 bizone-data, 보관 기간이 지나면 자동 삭제), 통계 DB 는 낙찰 원본이 바뀔 때마다 자동으로 다시 만듭니다."
+    + (db.ok ? ` 구분별: ${Object.entries(db.kinds).map(([k, n]) => esc(k) + " " + nf(n) + "건").join(" · ")}` : "");
+}
+let DKIND = "agency";
+async function dSearch(){
+  const q = $("#dQ").value.trim(), kind = $("#dKind").value;
+  if (q.length < 2) { toast("두 글자 이상 입력하세요"); return; }
+  $("#dBody").innerHTML = `<tr><td class="empty">조회 중…</td></tr>`;
+  const r = await get(`api/admin/stats/search?kind=${kind}&q=${encodeURIComponent(q)}`);
+  DKIND = kind;
+  if (!r.ok) { $("#dBody").innerHTML = `<tr><td class="empty">${esc(r.error)}</td></tr>`; return; }
+  if (kind === "title") {
+    $("#dHead").innerHTML = "<tr><th>개찰일</th><th>공고명</th><th>발주기관</th><th>낙찰업체</th><th>낙찰금액</th><th>낙찰률</th></tr>";
+    $("#dBody").innerHTML = r.items.map(x => `<tr><td class="nowrap">${esc(x.opening.slice(0,10))}</td><td>${esc(x.title)}</td>
+      <td><a href="#" data-ag="${esc(x.agency)}">${esc(x.agency)}</a></td><td><a href="#" data-co="${esc(x.bizno)}" data-nm="${esc(x.winner)}">${esc(x.winner)}</a></td>
+      <td class="nowrap">${x.amount ? wonK(x.amount) : "-"}</td><td>${x.rate ?? "-"}</td></tr>`).join("") || `<tr><td class="empty" colspan="6">없습니다</td></tr>`;
+    return;
+  }
+  $("#dHead").innerHTML = `<tr><th>${kind === "agency" ? "발주기관" : "낙찰업체"}</th>${kind === "company" ? "<th>사업자번호</th>" : ""}<th>낙찰</th><th>금액</th></tr>`;
+  $("#dBody").innerHTML = r.items.map(x => `<tr ${kind === "agency" ? `data-ag="${esc(x.key)}"` : `data-co="${esc(x.bizno)}" data-nm="${esc(x.name)}"`}>
+    <td>${esc(x.name)}</td>${kind === "company" ? `<td class="nowrap">${esc(x.bizno.replace(/^(\d{3})(\d{2})(\d{5})$/, "$1-$2-$3"))}</td>` : ""}
+    <td class="nowrap">${nf(x.n)}건</td><td class="nowrap">${wonK(x.amount)}</td></tr>`).join("") || `<tr><td class="empty" colspan="4">없습니다</td></tr>`;
+}
+$("#dGo").onclick = dSearch;
+$("#dQ").onkeydown = e => { if (e.key === "Enter") dSearch(); };
+$("#dBody").onclick = e => {
+  const el = e.target.closest("[data-ag],[data-co]"); if (!el) return;
+  e.preventDefault();
+  if (el.dataset.ag !== undefined) dAgency(el.dataset.ag); else dCompany(el.dataset.co, el.dataset.nm);
+};
+$("#dDetail").onclick = e => {
+  const el = e.target.closest("[data-ag],[data-co]"); if (!el) return;
+  e.preventDefault();
+  if (el.dataset.ag !== undefined) dAgency(el.dataset.ag); else dCompany(el.dataset.co, el.dataset.nm);
+};
+function dStats(s, other){
+  if (!s.scale) return '<div class="empty">낙찰 기록이 없습니다</div>';
+  const sc = s.scale, a = s.award || {}, max = Math.max(1, ...sc.months.map(m => m.n));
+  const top = (other === "co" ? s.winners : s.agencies) || [];
+  return `<div class="dgrid" style="grid-template-columns:repeat(4,1fr)">
+      ${[["낙찰", nf(sc.count) + "건"], ["금액", wonK(sc.amount)], ["평균 낙찰률", a.rateAvg != null ? a.rateAvg + "%" : "-"], ["단독응찰", a.soloPct != null ? a.soloPct + "% (" + a.solo + "건)" : "-"]]
+        .map(([k, v]) => `<div class="dcard"><span>${k}</span><b style="font-size:17px">${v}</b></div>`).join("")}</div>
+    <div style="color:var(--muted);font-size:12.5px">중앙 낙찰률 ${a.rateMed ?? "-"}% · 평균 참가업체 ${a.biddersAvg ?? "-"}곳 · ${sc.kinds.map(k => esc(k.cat) + " " + nf(k.n) + "건").join(" · ")}</div>
+    <h4>월별 낙찰</h4><div class="mbar">${sc.months.map(m => `<div>${m.n}<i style="height:${Math.round(60 * m.n / max) + 1}px"></i>${+m.ym.slice(4)}월</div>`).join("")}</div>
+    <h4>${other === "co" ? "주요 낙찰업체 (누르면 업체 통계)" : "주로 따낸 발주기관 (누르면 기관 통계)"}</h4>
+    <table><tbody>${top.map((w, i) => `<tr><td>${i + 1}</td><td><a href="#" ${other === "co" ? `data-co="${esc(w.bizno || "")}" data-nm="${esc(w.name)}"` : `data-ag="${esc(w.key)}"`}>${esc(w.name)}</a></td>
+      <td class="nowrap">${nf(w.n)}건</td><td class="nowrap">${wonK(w.amount)}</td><td>${w.rate ?? "-"}%</td></tr>`).join("")}</tbody></table>
+    <h4>최근 낙찰</h4>
+    <table><tbody>${(s.recentAwards || []).map(x => `<tr><td class="nowrap">${esc(x.opening.slice(0,10))}</td><td>${esc(x.title)}</td>
+      <td>${esc(other === "co" ? x.winner : x.agency)}</td><td class="nowrap">${x.amount ? wonK(x.amount) : "-"}</td><td>${x.rate ?? "-"}%</td></tr>`).join("")}</tbody></table>`;
+}
+async function dAgency(name){
+  const p = $("#dDetail"); p.className = "dpanel ag"; p.innerHTML = '<div class="empty">불러오는 중…</div>';
+  const s = await get("api/admin/stats/agency?name=" + encodeURIComponent(name));
+  p.innerHTML = `<span class="kpill ag">🏛 발주기관</span><h3 style="display:inline">${esc(s.name)}</h3>
+    <div style="color:var(--muted);font-size:12.5px;margin:4px 0 10px">최근 ${s.bids.days}일 입찰공고 ${nf(s.bids.count)}건 · ${wonK(s.bids.amount)} · 통계 DB ${esc(s.built)}</div>${dStats(s, "co")}`;
+}
+async function dCompany(bizno, name){
+  const p = $("#dDetail"); p.className = "dpanel co"; p.innerHTML = '<div class="empty">불러오는 중…</div>';
+  const s = await get(`api/admin/stats/company?bizno=${encodeURIComponent(bizno || "")}&name=${encodeURIComponent(name || "")}`);
+  p.innerHTML = `<span class="kpill co">🏆 낙찰업체</span><h3 style="display:inline">${esc(s.name)}</h3>
+    <div style="color:var(--muted);font-size:12.5px;margin:4px 0 10px">${esc((s.bizno || "").replace(/^(\d{3})(\d{2})(\d{5})$/, "$1-$2-$3")) || "사업자번호 없음"} · 통계 DB ${esc(s.built)}</div>${dStats(s, "ag")}`;
+}
+
 /* ---------- 주간 글 ---------- */
 let WEEKLY = null, WCUR = null;
 async function loadWeekly(keep){
@@ -975,6 +1089,8 @@ document.querySelectorAll(".tab").forEach(t => t.onclick = () => {
   $("#pReports").hidden = t.dataset.tab !== "reports"; $("#pWeekly").hidden = t.dataset.tab !== "weekly"; $("#pNotify").hidden = t.dataset.tab !== "notify";
   $("#pMail").hidden = t.dataset.tab !== "mail"; $("#pSms").hidden = t.dataset.tab !== "sms";
   $("#pPush").hidden = t.dataset.tab !== "push"; $("#pRenewals").hidden = t.dataset.tab !== "renewals";
+  $("#pData").hidden = t.dataset.tab !== "data";
+  if (t.dataset.tab === "data") loadData();
   if (t.dataset.tab === "renewals") loadRenewals();
   if (t.dataset.tab === "push") loadPush();
   if (t.dataset.tab === "sms") loadSms();
