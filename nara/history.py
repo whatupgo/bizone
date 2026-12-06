@@ -22,7 +22,7 @@ import time
 import bizone
 import report
 
-VERSION = 1
+VERSION = 2              # 2: notice.url · aw.no 칸 추가 (관리자 '수집 정보 조회') → 원본 다시 반영
 NOTICE_DIRS = (("bid", "bids"), ("pre", "prespec"))
 AWARD_DIRS = (("용역", "servc"), ("물품", "thng"), ("공사", "cnstwk"))
 _SEEN = {}              # what → (마지막으로 반영한 원본 sig 묶음, 시각) — 같으면 DB 를 열지 않음
@@ -31,15 +31,16 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT);
 CREATE TABLE IF NOT EXISTS files (src TEXT PRIMARY KEY, sig TEXT, rows INTEGER, synced TEXT);
 CREATE TABLE IF NOT EXISTS aw (src TEXT, kind TEXT, ym TEXT, opened TEXT, title TEXT, agency TEXT, bizno TEXT, winner TEXT,
-                               amt INTEGER, rate REAL, bidders INTEGER);
+                               amt INTEGER, rate REAL, bidders INTEGER, no TEXT);
 CREATE INDEX IF NOT EXISTS aw_src ON aw(src);
 CREATE INDEX IF NOT EXISTS aw_ym ON aw(ym);
 CREATE INDEX IF NOT EXISTS aw_agency ON aw(agency);
 CREATE INDEX IF NOT EXISTS aw_bizno ON aw(bizno);
 CREATE INDEX IF NOT EXISTS aw_winner ON aw(winner);
+CREATE INDEX IF NOT EXISTS aw_opened ON aw(opened);
 CREATE TABLE IF NOT EXISTS notice (kind TEXT, no TEXT, ord TEXT, src TEXT, day TEXT, ym TEXT, cat TEXT, title TEXT,
                                    inst TEXT, dminst TEXT, amount INTEGER, posted TEXT, deadline TEXT, method TEXT, ntce TEXT,
-                                   PRIMARY KEY (kind, no, ord));
+                                   url TEXT, PRIMARY KEY (kind, no, ord));
 CREATE INDEX IF NOT EXISTS notice_src ON notice(src);
 CREATE INDEX IF NOT EXISTS notice_ym ON notice(ym);
 CREATE INDEX IF NOT EXISTS notice_dminst ON notice(dminst);
@@ -133,7 +134,8 @@ def award_rows(src, kind, data, ym):
             rows.append((src, kind, (_biz(opened) or day)[:6] or ym, opened, norm(it.get("bidNtceNm"))[:120],
                          norm(it.get("dminsttNm"))[:80], _biz(it.get("bidwinnrBizno"))[:13] or ("~" + winner),
                          winner, int(_f(it.get("sucsfbidAmt")) or 0), _f(it.get("sucsfbidRate")),
-                         int(bidders) if bidders else None))
+                         int(bidders) if bidders else None,
+                         "-".join(x for x in (str(it.get("bidNtceNo") or "").strip(), str(it.get("bidNtceOrd") or "").strip()) if x)))
     return rows
 
 
@@ -144,16 +146,18 @@ def notice_rows(src, kind, data, day):
             no, ord_ = str(it.get("bidNtceNo") or "").strip(), str(it.get("bidNtceOrd") or "").strip()
             title, inst, dminst = it.get("bidNtceNm"), it.get("ntceInsttNm"), it.get("dminsttNm")
             posted, deadline, method = _t(it.get("bidNtceDt")), _t(it.get("bidClseDt")), it.get("cntrctCnclsMthdNm")
+            url = str(it.get("bidNtceDtlUrl") or "")
         else:
             no, ord_ = str(it.get("bfSpecRgstNo") or "").strip(), ""
             title, inst, dminst = it.get("prdctClsfcNoNm"), it.get("orderInsttNm"), it.get("rlDminsttNm")
             posted, deadline, method = _t(it.get("rcptDt")), _t(it.get("opninRgstClseDt")), ""
+            url = str(it.get("specDocFileUrl1") or "")
         if not no:
             continue
         ym = _biz(posted)[:6] or day[:6]
         rows[(no, ord_)] = (kind, no, ord_, src, day, ym, str(it.get("_구분") or ""), norm(title)[:200], norm(inst)[:80],
                             norm(dminst or inst)[:80], bizone.item_amount(it) or None, posted, deadline,
-                            norm(method)[:40], norm(it.get("ntceKindNm"))[:20])
+                            norm(method)[:40], norm(it.get("ntceKindNm"))[:20], url[:400] if url.startswith("https://") else "")
     return list(rows.values())
 
 
@@ -166,8 +170,19 @@ def _open():
         report._own(p, bizone.data_dir())
     con.executescript(SCHEMA)
     v = con.execute("SELECT v FROM meta WHERE k='version'").fetchone()
-    if not v:
-        con.execute("INSERT OR REPLACE INTO meta VALUES ('version', ?)", (str(VERSION),))
+    if not v or int(v[0]) < VERSION:
+        con.execute("BEGIN IMMEDIATE")
+        try:
+            for table, col in (("aw", "no"), ("notice", "url")):       # 예전 DB 에 새 칸 (줄 끝에 붙음 — 새 DB 도 같은 순서)
+                if col not in [r[1] for r in con.execute("PRAGMA table_info(%s)" % table)]:
+                    con.execute("ALTER TABLE %s ADD COLUMN %s TEXT" % (table, col))
+            if v:
+                con.execute("DELETE FROM files")                         # 남아 있는 원본은 다시 반영해 새 칸 채움
+            con.execute("INSERT OR REPLACE INTO meta VALUES ('version', ?)", (str(VERSION),))
+            con.execute("COMMIT")
+        except Exception:
+            con.execute("ROLLBACK")
+            raise
     return con
 
 
@@ -206,10 +221,10 @@ def sync(what=("aw", "notice"), force=False):
                     continue
                 if typ == "aw":
                     con.execute("DELETE FROM aw WHERE src=?", (src,))
-                    con.executemany("INSERT INTO aw VALUES (?,?,?,?,?,?,?,?,?,?,?)", rows)
+                    con.executemany("INSERT INTO aw VALUES (?,?,?,?,?,?,?,?,?,?,?,?)", rows)
                 else:
                     con.execute("DELETE FROM notice WHERE src=?", (src,))
-                    con.executemany("INSERT OR REPLACE INTO notice VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", rows)
+                    con.executemany("INSERT OR REPLACE INTO notice VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", rows)
                 now = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
                 con.execute("INSERT OR REPLACE INTO files VALUES (?,?,?,?)", (src, sig, len(rows), now))
                 con.execute("INSERT OR REPLACE INTO meta VALUES ('synced', ?)", (now,))
@@ -241,3 +256,112 @@ def months(con, table="aw"):
 
 def reset_cache():
     _SEEN.clear()
+
+
+# ----------------------------------------------------------------------- 관리자 '수집 정보 조회'
+PAGE = 50
+EXPORT_MAX = 5000
+CATS = ("용역", "물품", "공사")
+
+
+def _like(q):
+    return "%" + q.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%"
+
+
+def _date(v):
+    d = re.sub(r"\D", "", str(v or ""))[:8]
+    return "%s-%s-%s" % (d[:4], d[4:6], d[6:8]) if len(d) == 8 else ""
+
+
+def _int(v):
+    try:
+        return max(0, int(str(v).replace(",", "")))
+    except (TypeError, ValueError):
+        return 0
+
+
+def query(f, export=False):
+    """조건 조회. f = {kind: bid|pre|award, from, to (YYYY-MM-DD), cat, q, min, max, sort: new|old|amount|deadline, page}
+    → {total, amount, page, pages, items[]}. export=True 면 첫 EXPORT_MAX 줄 전부"""
+    kind = f.get("kind") if f.get("kind") in ("bid", "pre", "award") else "bid"
+    frm, to = _date(f.get("from")), _date(f.get("to"))
+    cat = f.get("cat") if f.get("cat") in CATS else ""
+    q = norm(f.get("q"))[:60]
+    amin, amax = _int(f.get("min")), _int(f.get("max"))
+    sort = f.get("sort") or "new"
+    if kind == "award":
+        date_col, amt_col, table = "opened", "amt", "aw"
+        cols = "kind, opened, '', title, agency, '', amt, no, '', winner, rate, bidders, bizno"
+        where, args = [], []
+        if cat:
+            where.append("kind=?"); args.append(cat)
+        if q:
+            where.append("(title LIKE ?1x ESCAPE '!' OR agency LIKE ?1x ESCAPE '!' OR winner LIKE ?1x ESCAPE '!')")
+    else:
+        date_col, amt_col, table = "posted", "amount", "notice"
+        cols = "cat, posted, deadline, title, dminst, inst, amount, no || CASE WHEN ord != '' THEN '-' || ord ELSE '' END, url, method, ntce, NULL, ''"
+        where, args = ["kind=?"], [kind]
+        if cat:
+            where.append("cat=?"); args.append(cat)
+        if q:
+            where.append("(title LIKE ?1x ESCAPE '!' OR dminst LIKE ?1x ESCAPE '!' OR inst LIKE ?1x ESCAPE '!')")
+    if q:   # 같은 패턴 세 번 → 자리표시 셋
+        where[-1] = where[-1].replace("?1x", "?")
+        args += [_like(q)] * 3
+    if frm:
+        where.append("%s >= ?" % date_col); args.append(frm)
+    if to:
+        where.append("%s < ?" % date_col); args.append(to + "~")       # 그날 끝까지 ('~' 는 숫자·공백보다 큼)
+    if amin:
+        where.append("%s >= ?" % amt_col); args.append(amin)
+    if amax:
+        where.append("%s <= ?" % amt_col); args.append(amax)
+    order = {"old": "%s ASC" % date_col, "amount": "%s DESC" % amt_col,
+             "deadline": "(deadline = '') ASC, deadline ASC" if kind != "award" else "%s DESC" % date_col}.get(sort, "%s DESC" % date_col)
+    w = (" WHERE " + " AND ".join(where)) if where else ""
+    con = connect(("aw", "notice"))
+    try:
+        total, amount = con.execute("SELECT COUNT(*), SUM(%s) FROM %s%s" % (amt_col, table, w), args).fetchone()
+        size = EXPORT_MAX if export else PAGE
+        pages = max(1, (total + PAGE - 1) // PAGE)
+        page = 1 if export else min(max(1, _int(f.get("page")) or 1), pages)
+        rows = con.execute("SELECT %s FROM %s%s ORDER BY %s, rowid DESC LIMIT ? OFFSET ?" % (cols, table, w, order),
+                           args + [size, (page - 1) * PAGE]).fetchall()
+    finally:
+        con.close()
+    items = []
+    for r in rows:
+        x = {"cat": r[0], "date": r[1], "deadline": r[2], "title": r[3], "agency": r[4] or r[5], "inst": r[5], "amount": r[6] or None,
+             "no": r[7] or "", "url": r[8] or ""}
+        if kind == "award":
+            x.update(winner=r[9], rate=r[10], bidders=r[11], bizno=r[12] if str(r[12]).isdigit() else "")
+        else:
+            x.update(method=r[9], ntce=r[10])
+        items.append(x)
+    return {"ok": True, "kind": kind, "total": total, "amount": amount or 0, "page": page, "pages": pages, "size": PAGE,
+            "filters": {"from": frm, "to": to, "cat": cat, "q": q, "min": amin, "max": amax, "sort": sort}, "items": items}
+
+
+def export_sheet(res):
+    """query(export=True) 결과 → bizone.write_xlsx 시트"""
+    kind = res["kind"]
+    if kind == "award":
+        cols = [("개찰일시", 17, "s"), ("구분", 7, "s"), ("공고번호", 18, "s"), ("공고명", 60, "s"), ("발주기관", 28, "s"),
+                ("낙찰업체", 24, "s"), ("사업자번호", 13, "s"), ("낙찰금액", 15, "n"), ("낙찰률", 9, "s"), ("참가업체", 9, "n")]
+        rows = [[x["date"], x["cat"], x["no"], x["title"], x["agency"], x["winner"], x["bizno"], x["amount"] or "",
+                 "" if x["rate"] is None else x["rate"], x["bidders"] or ""] for x in res["items"]]
+        name = "낙찰"
+    else:
+        pre = kind == "pre"
+        cols = [("접수일시" if pre else "공고일시", 17, "s"), ("구분", 7, "s"), ("등록번호" if pre else "공고번호", 20, "s"),
+                ("품명" if pre else "공고명", 60, "s"), ("수요기관", 28, "s"), ("공고기관", 24, "s"), ("금액", 15, "n"),
+                ("의견마감" if pre else "입찰마감", 17, "s")] + ([] if pre else [("계약방법", 16, "s"), ("공고종류", 10, "s")]) \
+            + [("규격서" if pre else "나라장터", 10, "u")]
+        rows = [[x["date"], x["cat"], x["no"], x["title"], x["agency"], x["inst"], x["amount"] or "", x["deadline"]]
+                + ([] if pre else [x["method"], x["ntce"]]) + [x["url"]] for x in res["items"]]
+        name = "사전규격" if pre else "입찰공고"
+    fl = res["filters"]
+    title = "원픽 수집 정보 · %s · %s ~ %s%s · %s건%s" % (
+        name, fl["from"] or "처음", fl["to"] or "지금", (" · '%s'" % fl["q"]) if fl["q"] else "", format(res["total"], ","),
+        (" (앞 %s건만)" % format(EXPORT_MAX, ",")) if res["total"] > EXPORT_MAX else "")
+    return name, [{"name": name, "title": title, "cols": cols, "rows": rows}]

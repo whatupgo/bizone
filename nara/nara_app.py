@@ -573,6 +573,9 @@ def admin_api(r, a, me):
                           "coverage": {k: {"got": g, "total": t} for k, (g, t) in cov.items()},
                           "since": t0.isoformat(), "state": bizone._jread(report._state_path(), {}),
                           "reportDay": report.REPORT_DAY, "trendMonths": report.TREND_MONTHS}
+    if a == "collected" and r.method == "GET":     # 🔎 수집 정보 조회 (history.py — 입찰공고·사전규격·낙찰 이력, 조건·쪽)
+        import history
+        return "200 OK", history.query(r.qs)
     if a in ("data", "stats/search", "stats/agency", "stats/company") and r.method == "GET":   # 🗄 데이터 현황·통계 검색 (agency.py)
         import agency
         if a == "data":
@@ -1180,6 +1183,28 @@ def _route(r, sr):
             sr("200 OK", [("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
                           ("Content-Length", str(len(body))),
                           ("Content-Disposition", "attachment; filename=\"%s\"" % f)] + SEC)
+            return [body]
+        if a == "admin/collected/xlsx":            # 수집 정보 조회 결과 엑셀 (지금 조건, 최대 EXPORT_MAX 줄)
+            import history
+            import tempfile
+            res = history.query(r.qs, export=True)
+            name, sheets = history.export_sheet(res)
+            fd, tmp = tempfile.mkstemp(suffix=".xlsx")
+            os.close(fd)
+            try:
+                bizone.write_xlsx(tmp, sheets)
+                with open(tmp, "rb") as fh:
+                    body = fh.read()
+            finally:
+                try:
+                    os.remove(tmp)
+                except OSError:
+                    pass
+            fn = "wonpick_%s_%s.xlsx" % (res["kind"], now_str()[:10].replace("-", ""))
+            dl = "원픽_수집정보_%s_%s.xlsx" % (name, now_str()[:10].replace("-", ""))
+            sr("200 OK", [("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
+                          ("Content-Length", str(len(body))),
+                          ("Content-Disposition", "attachment; filename=\"%s\"; filename*=UTF-8''%s" % (fn, quote(dl)))] + SEC)
             return [body]
         status, obj = admin_api(r, a[6:], me)
         return reply(sr, obj, status)

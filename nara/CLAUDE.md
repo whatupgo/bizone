@@ -279,6 +279,9 @@ python dev\seed.py --reset   # dev/data 초기화
   WAL 안 씀(uWSGI root·예약 실행 데이터 주인이 함께 써서 -wal/-shm 권한 문제) → 기본 저널 + timeout 30
   호출: 매시간·저녁 예약 실행 끝(`history.sync()`/`agency.load()`, automate.log 의 `history`) · 앱·관리자 통계 요청은 `connect(("aw",))`(낙찰 원본 목록 stat 만, 바뀐 게 없으면 DB 안 엶)
 - 관리자 🗄 데이터 현황: 카드(입찰공고·사전규격 이력 / 낙찰 이력 / 기관·업체 / 금액), 원본 표(압축 수), **월별 수집 추이**(최근 24개월 `db.trend`), 이력 조회에 **📢 입찰공고·사전규격**(search kind `notice`, 공고명·기관) 추가, 기관·업체 상세는 전체 기간
+- 관리자 **수집 정보 조회** 탭(`data-tab="browse"`, 2026-12-06 사용자 요청): `GET api/admin/collected?kind=bid|pre|award&from=&to=&cat=&q=&min=&max=&sort=new|old|amount|deadline&page=`
+  (`history.query`, 50건씩, 합계 건수·금액) · `GET api/admin/collected/xlsx?…`(같은 조건 최대 `EXPORT_MAX` 5,000건, `export_sheet` → write_xlsx 임시 파일).
+  공고명 = 나라장터 링크(notice.url, https 만), 기관·낙찰업체 누르면 데이터 현황 통계. VERSION 2 에서 notice.url·aw.no 칸 추가 — 예전 DB 는 ALTER 후 files 비워 남은 원본 다시 반영
 - 남은 일: 수집 시작(2026-12-01) 전 공고 소급(API별 하루 1,000건 한도 → 며칠에 나눠), NAS 외부 백업(Hyper Backup — 사용자)
 
 ## 안드로이드 앱 API (`app_api.py`, 2026-12-02) — 앱 코드는 `D:\projects\bizone-app`

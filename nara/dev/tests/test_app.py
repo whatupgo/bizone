@@ -612,6 +612,37 @@ class TestAgency(AppBase):
         self.assertEqual((t["202609"]["bid"], t["202609"]["bidAmt"], t["202609"]["pre"], t["202610"]["award"]), (2, 220, 1, 3))
         self.assertIn("영구", {x["path"]: x for x in d["sources"]}["data/bids"]["keep"])
 
+    def test_collected_query(self):
+        """관리자 수집 정보 조회 — 종류·기간·구분·검색어·금액·정렬·쪽, 엑셀 내려받기"""
+        import history
+        bid = lambda no, title, cat, amt, dt, url="https://www.g2b.go.kr/x": {
+            "_구분": cat, "bidNtceNo": no, "bidNtceOrd": "000", "bidNtceNm": title, "ntceInsttNm": "조달청", "dminsttNm": "가나시",
+            "asignBdgtAmt": str(amt), "bidNtceDt": dt, "bidClseDt": "2026-12-20 10:00:00", "bidNtceDtlUrl": url, "ntceKindNm": "등록공고"}
+        self.raw("20261201", bids=[bid("Q1", "정보 시스템 구축", "용역", 300000000, "2026-12-01 09:00:00"),
+                                   bid("Q2", "청소 용역", "용역", 50000000, "2026-12-01 10:00:00", url="javascript:x"),
+                                   bid("Q3", "노트북 구매", "물품", 20000000, "2026-11-28 10:00:00")])
+        q = lambda **f: history.query(dict({"kind": "bid"}, **f))
+        r = q()
+        self.assertEqual((r["total"], r["amount"], [x["no"] for x in r["items"]]), (3, 370000000, ["Q2-000", "Q1-000", "Q3-000"]))
+        self.assertEqual(r["items"][1]["url"], "https://www.g2b.go.kr/x")
+        self.assertEqual(r["items"][0]["url"], "")                                          # https 아닌 링크는 버림
+        self.assertEqual(q(cat="물품")["total"], 1)
+        self.assertEqual(q(**{"from": "2026-12-01", "to": "2026-12-01"})["total"], 2)       # 그날 끝까지
+        self.assertEqual(q(q="정보")["total"], 1)
+        self.assertEqual(q(q="가나시")["total"], 3)                                          # 기관 이름
+        self.assertEqual(q(min="100000000")["total"], 1)
+        self.assertEqual(q(sort="amount")["items"][0]["no"], "Q1-000")
+        self.assertEqual(q(kind="award", q="갑")["total"], 2)                               # 낙찰은 낙찰업체도
+        self.assertEqual(q(kind="award", cat="물품")["items"][0]["winner"], "병")
+        # 엑셀 (관리자 API 경로는 로컬 서버에서 확인)
+        name, sheets = history.export_sheet(history.query({"kind": "bid"}, export=True))
+        self.assertEqual((name, len(sheets[0]["rows"]), sheets[0]["cols"][-1][0]), ("입찰공고", 3, "나라장터"))
+        name, sheets = history.export_sheet(history.query({"kind": "award"}, export=True))
+        self.assertEqual((name, len(sheets[0]["rows"])), ("낙찰", 4))
+        p = os.path.join(TMP, "x.xlsx")
+        nara_app.bizone.write_xlsx(p, sheets)
+        self.assertTrue(os.path.getsize(p) > 0)
+
     def test_result_winner_bizno(self):
         """개찰결과 공고에 낙찰업체 사업자번호 (앱 → 업체 통계)"""
         tok = self.login()
