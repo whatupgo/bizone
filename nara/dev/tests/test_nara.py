@@ -592,6 +592,22 @@ class TestAutomate(Base):
         self.assertNotIn("award", r["results"][0])
         self.assertIn("bid", r["results"][0])
 
+    def test_backfill_fills_only_missing_past_days(self):
+        """지난 공고 보충: 원본 없는 날만 최근부터 days 일씩, 있는 날은 그대로 (2026-12-07)"""
+        import datetime as dt
+        b = nara_app.bizone
+        b._save_raw("bids", "20261203", [{"bidNtceNo": "KEEP"}], {"period": ["x", "y"]})
+        with mock.patch.object(nara_app, "_orig_call_api", self.fake_by_op(self.bids())):
+            r = b.backfill(now=dt.datetime(2026, 12, 6, 21, 0), apis=[PK, b.PRE_PK], days=2, floor="20261201")
+        self.assertEqual((r["days"], r["left"], r.get("error")), (["20261204", "20261202"], 1, None))
+        self.assertEqual(b.read_raw("bids", "20261203")["items"], [{"bidNtceNo": "KEEP"}])        # 있던 날은 안 건드림
+        got = b.read_raw("bids", "20261204")
+        self.assertEqual(got["period"], ["202612040000", "202612042359"])
+        self.assertTrue(got["items"] and got["backfill"])
+        self.assertTrue(os.path.exists(b.raw_path("prespec", "20261202")))
+        self.assertFalse(os.path.exists(b.raw_path("bids", "20261205")))                           # 어제는 매시간 수집 몫
+        self.assertEqual(b.backfill(apis=["x"])["error"][:7], "입찰공고정보서")
+
     def test_lh_dapa_notices_join_member_files(self):
         """LH·방위사업청 공고를 나라장터 칸으로 바꿔 같은 원본·회원 파일에 넣음, 다음 날엔 다시 안 넣음 (2026-12-06)"""
         import datetime as dt
@@ -724,7 +740,8 @@ class TestAutomate(Base):
     def test_cli_scheduler(self):
         self.members([{"name": "bizone", "include": "정보화"}])
         fake = self.fake_by_op(self.bids())
-        with mock.patch.object(nara_app, "_orig_call_api", fake), mock.patch("builtins.print"):
+        with mock.patch.object(nara_app, "_orig_call_api", fake), mock.patch("builtins.print"), \
+                mock.patch.object(nara_app.bizone, "BACKFILL_FROM", "29990101"):     # 지난 공고 보충은 따로 시험
             code = nara_app.bizone.main([])
         self.assertEqual(code, 0)
         self.assertEqual(len(fake.calls), 1)                            # 사전규격 API 미등록(기본 테스트 설정) → 입찰공고만
@@ -734,6 +751,7 @@ class TestAutomate(Base):
             line = json.loads(f.read().splitlines()[-1])
         self.assertTrue(line["ok"])
         self.assertEqual(line["results"][0], {"code": "000001", "bid": 1, "pre": None, "award": None, "error": None})
+        self.assertEqual(line["backfill"], {"days": [], "left": 0})
         self.assertIn("last", nara_app.bizone.load_state())
         self.members([])
         with mock.patch("builtins.print"):

@@ -1114,6 +1114,46 @@ def collect(pk, ops, kinds, bgn, end, key_fields, div="1"):
     return items, counts, warns
 
 
+BACKFILL_FROM = "20260601"   # 지난 공고 보충: 이 날까지 거슬러 올라가며 원본이 없는 날을 채움 (2026-12-07)
+BACKFILL_DAYS = 4            # 저녁 실행 1회에 채우는 날 수 (하루 = 입찰공고 4구분·사전규격 4구분, 구분마다 999건씩 1~3페이지)
+
+
+def backfill(now=None, apis=None, days=BACKFILL_DAYS, floor=BACKFILL_FROM):
+    """원본 일 파일(data/bids)이 없는 지난날을 최근부터 days 일씩 채움 — 그날 0시~24시 '전체 구분' 공고·사전규격.
+    이미 있는 날은 절대 덮어쓰지 않음(매일 수집분 보존). 회원 파일·메일·푸시는 안 만듦 — 통계(history.db)·과거 조회용.
+    → {"days": [채운 날], "left": 남은 날 수, "error": …}"""
+    now = now or datetime.datetime.now()
+    if apis is not None and PK not in apis:
+        return {"days": [], "left": None, "error": "입찰공고정보서비스(%s)가 API 목록에 없음" % PK}
+    with_pre = apis is None or PRE_PK in apis
+    lo = datetime.datetime.strptime(floor, "%Y%m%d").date()
+    d = now.date() - datetime.timedelta(days=2)          # 어제는 매시간 수집이 아직 채우는 중일 수 있어 그제부터
+    todo = []
+    while d >= lo:
+        s = d.strftime("%Y%m%d")
+        if not os.path.exists(raw_path("bids", s)):
+            todo.append(s)
+        d -= datetime.timedelta(days=1)
+    out = {"days": [], "left": len(todo)}
+    for s in todo[:days]:
+        bgn, end = s + "0000", s + "2359"
+        try:
+            bids, kc, _ = collect(PK, KINDS, list(KINDS), bgn, end, ("bidNtceNo", "bidNtceOrd"))
+            pres, pc = [], {}
+            if with_pre:
+                pres, pc, _ = collect(PRE_PK, PRE_KINDS, list(PRE_KINDS), bgn, end, ("bfSpecRgstNo",))
+        except RuntimeError as e:
+            out["error"] = "%s 보충 실패: %s" % (s, e)
+            break
+        meta = {"period": [bgn, end], "backfill": now.strftime("%Y-%m-%d %H:%M")}
+        _save_raw("bids", s, bids, dict(meta, kinds=kc))
+        if with_pre and not os.path.exists(raw_path("prespec", s)):
+            _save_raw("prespec", s, pres, dict(meta, kinds=pc))
+        out["days"].append(s)
+    out["left"] = len(todo) - len(out["days"])
+    return out
+
+
 def _rows(items, cols):
     return [[it.get(k) for k, _, _, _ in cols] for it in items]
 
@@ -1533,6 +1573,12 @@ def main(argv=None):
             rep = {"error": "낙찰정보서비스(%s)가 API 목록에 없음" % report.AWARD_PK}
     except Exception as e:
         rep = {"error": "%s: %s" % (type(e).__name__, _mask(str(e)))}
+    fill = None
+    if not args.no_state:
+        try:  # 지난 공고 보충(12-01 이전 등 원본 없는 날) — 하루 몇 날씩, 실패해도 다른 일에 영향 없음 (2026-12-07)
+            fill = backfill(apis=core.load_apis(), floor=BACKFILL_FROM)
+        except Exception as e:
+            fill = {"error": "%s: %s" % (type(e).__name__, _mask(str(e)))}
     hist = None
     try:  # 수집 이력 DB(history.db)에 바뀐 원본만 반영 — 입찰공고·사전규격·낙찰 (앱 통계 첫 요청이 느리지 않게)
         import agency
@@ -1562,7 +1608,7 @@ def main(argv=None):
             wk = weekly.scheduled()
         except Exception as e:
             wk = {"error": "%s: %s" % (type(e).__name__, _mask(str(e)))}
-    line = _log_line(res, started, report=rep, mail=sent, push=push, weekly=wk, history=hist)
+    line = _log_line(res, started, report=rep, mail=sent, push=push, weekly=wk, history=hist, backfill=fill)
     _append_log(data, line)
     try:  # 실행 결과를 관리자 텔레그램으로 (PC 없이도 매일 확인 — 2026-12-03 메일이 조용히 안 나간 일 이후)
         import telegram
