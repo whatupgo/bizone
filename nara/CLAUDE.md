@@ -270,7 +270,12 @@ python dev\seed.py --reset   # dev/data 초기화
 - 자동 발송은 없음(관리자가 눌러서 보냄). 전환 권유 문자는 광고성일 수 있어 (광고)·수신거부 표기 안내를 화면에 둠
 
 ## 안드로이드 앱 API (`app_api.py`, 2026-12-02) — 앱 코드는 `D:\projects\bizone-app`
-- **발주기관 통계**(2026-12-06, `agency.py`): `GET app/agency?name=` — 낙찰 원본 `data/awards/*/YYYYMM.json.gz` 를 기관(dminsttNm, 공백 정리 후 같은 이름)별로 집계해 `data/agency_stats.json.gz`(원본 수정 시각·크기 sig 가 바뀌면 다시 만듦)+프로세스 메모리에 둠. 예약 실행(bizone.main)이 report.daily 뒤 `agency.load()` 로 미리 만듦. 응답: scale(월별·구분 건수·금액) · bids(앱 공고 사본 최근 MAX_DAYS 일, 수요/공고기관 같은 이름) · award(낙찰률 평균·중앙·분포, 참가업체, 단독응찰)·winners TOP10·recentAwards 5 — 무료 요금제(results=False)는 뒤 셋 빼고 locked. 연간 리포트에 '주요 발주기관' 시트(회원 조건 최근 6개월, `agency.report_rows`). 12-06 기준 원본은 용역·물품 2026-06~ (공사 없음), 기관 9,756곳·74,159건
+- **발주기관·낙찰업체 통계**(2026-12-06, `agency.py`): `GET app/agency?name=` · `GET app/company?bizno=|name=|mine=1`(mine = 로그인한 회사).
+  낙찰 원본 `data/awards/*/YYYYMM.json.gz` 를 `data/award_stats.db`(SQLite, agency·bizno·winner 색인)에 한 줄씩 넣고, 원본 이름·수정 시각·크기(sig, meta 표)가 바뀌면 통째로 다시 만듦(임시 파일 → 바꿔치기). 요청마다 그 기관·업체 줄만 읽어 계산.
+  ※ 처음엔 기관·업체별 집계를 메모리(json.gz)에 들었는데 실측 규모(7만4천 건·기관 9,756·업체 3만2천)로 프로세스당 100MB 넘어서 버림. 예약 실행(bizone.main)이 report.daily 뒤 `agency.load()` 로 미리 만듦.
+  기관 응답: scale(월별·구분) · bids(앱 공고 사본 최근 MAX_DAYS 일) · award(낙찰률 평균·중앙·분포, 참가업체, 단독응찰) · winners TOP10(bizno 포함) · recentAwards 5 — 무료는 뒤 셋 빼고 locked.
+  업체 응답: scale · award · agencies TOP10 · recentAwards — **월간·연간 전용**(무료는 locked 만). 사업자번호 없으면 이름이 같은 업체 중 낙찰 많은 곳. 최종 낙찰 목록뿐이라 참가 횟수·승률 없음.
+  개찰결과 notices 에 `winnerBizno`(app_index 사본 `INDEX_V` 올려 다시 만듦). 연간 리포트 '주요 발주기관' 시트(`agency.report_rows`). 12-06 원본은 용역·물품 2026-06~ (공사 없음)
 - **공고별 받은 시각 `_got`**(2026-12-04): 매시간 수집이 그날 원본을 통째로 다시 써서 앱 카드 시각이 모두 마지막 수집 시각으로 바뀌던 문제 →
   `_day_index` 가 다시 만들 때 이전 사본의 `_got` 을 이어받고 새 공고만 이번 수집 시각(`_stamp_got`). 이전 사본에 `_got` 이 없으면 게시 시각으로 짐작.
   `push_new` 첫 줄에서 `_day_index(today)` 를 불러 매 수집마다 사본 갱신(FCM 미설정이어도). 항목의 `received` = `_got`
