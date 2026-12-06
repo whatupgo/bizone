@@ -49,8 +49,9 @@ BID_KEYS = ("_구분", "bidNtceNo", "bidNtceOrd", "bidNtceNm", "ntceInsttNm", "d
             "bidNtceDt", "bidClseDt", "opengDt", "cntrctCnclsMthdNm", "bidNtceDtlUrl")
 PRE_KEYS = ("_구분", "bfSpecRgstNo", "prdctClsfcNoNm", "orderInsttNm", "rlDminsttNm", "asignBdgtAmt", "rcptDt",
             "opninRgstClseDt", "specDocFileUrl1")
+INDEX_V = 2                                      # 2026-12-06 개찰결과에 bidwinnrBizno 추가
 AWARD_KEYS = ("_구분", "bidNtceNo", "bidNtceOrd", "bidClsfcNo", "rbidNo", "bidNtceNm", "ntceInsttNm", "dminsttNm",
-              "prtcptCnum", "bidwinnrNm", "sucsfbidAmt", "sucsfbidRate", "rlOpengDt", "fnlSucsfDate")
+              "prtcptCnum", "bidwinnrNm", "bidwinnrBizno", "sucsfbidAmt", "sucsfbidRate", "rlOpengDt", "fnlSucsfDate")
 
 
 def _p(name):
@@ -322,6 +323,7 @@ def _day_index(day):
     sig = [[int(os.path.getmtime(p)), os.path.getsize(p)] if os.path.isfile(p) else 0 for p in srcs]
     if not any(sig):
         return None
+    sig.append(INDEX_V)                              # 뽑는 칸(*_KEYS)이 바뀌면 사본 다시 만들기
     idx_dir = _p("app_index")
     path = os.path.join(idx_dir, day + ".json")
     cached = bizone._jread(path, None)
@@ -450,7 +452,8 @@ def notices(rec, days=DEFAULT_DAYS, today=None):
                         "agency": it.get("ntceInsttNm") or it.get("dminsttNm", ""), "demand": it.get("dminsttNm", ""),
                         "no": "%s-%s" % (it.get("bidNtceNo", ""), it.get("bidNtceOrd", "")) if it.get("bidNtceOrd") else it.get("bidNtceNo", ""),
                         "amount": bizone.item_amount(it) or None, "rate": _num(it.get("sucsfbidRate")),
-                        "winner": str(it.get("bidwinnrNm", "")).strip(), "bidders": _int(it.get("prtcptCnum")),
+                        "winner": str(it.get("bidwinnrNm", "")).strip(), "winnerBizno": _digits(it.get("bidwinnrBizno")),
+                        "bidders": _int(it.get("prtcptCnum")),
                         "method": "", "deadline": "", "opening": _t(it.get("rlOpengDt")), "posted": _t(it.get("rlOpengDt")),
                         "keywords": [h for h in hits if h != "*"], "received": it.get("_got") or idx["received"],
                         "url": bid_url.get((str(it.get("bidNtceNo", "")), str(it.get("bidNtceOrd", ""))))
@@ -576,6 +579,13 @@ def route(na, r, a):
             return "400 Bad Request", {"ok": False, "error": "기관 이름이 필요합니다."}
         import agency
         return "200 OK", agency.stats(name, bool(bizone.plan_limit(bizone._member(rec, 0)).get("results")))
+    if a == "company" and r.method == "GET":      # 낙찰업체 통계 (agency.py) — 월간·연간 전용. mine=1 = 로그인한 회사
+        bizno = _digits(rec.get("bizno")) if r.qs.get("mine") == "1" else _digits(r.qs.get("bizno"))
+        name = " ".join(str(r.qs.get("name") or "").split())
+        if not (bizno or name) or len(bizno) > 13 or len(name) > 60:
+            return "400 Bad Request", {"ok": False, "error": "업체 사업자번호나 이름이 필요합니다."}
+        import agency
+        return "200 OK", agency.company_stats(bizno, name, bool(bizone.plan_limit(bizone._member(rec, 0)).get("results")))
     if a == "fcm" and r.method == "POST":
         tok = r.s("token")
         if tok and not re.fullmatch(r"[A-Za-z0-9_:\-]{20,300}", tok):

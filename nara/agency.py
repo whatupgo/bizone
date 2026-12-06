@@ -1,12 +1,16 @@
 # -*- coding: utf-8 -*-
 """
-발주기관(수요기관) 통계 — 앱 '기관 통계' 화면(GET api/app/agency?name=) + 연간 리포트 '주요 발주기관' 시트
+발주기관(수요기관)·낙찰업체 통계 — 앱 '기관 통계'(GET api/app/agency?name=)·'업체 통계'(GET api/app/company?bizno=|name=|mine=1)
++ 연간 리포트 '주요 발주기관' 시트(report_rows)
 
-- 낙찰 경향·주요 낙찰업체·월별 발주 규모: report.py 가 모아 둔 낙찰 원본 data/awards/<구분>/YYYYMM.json.gz (최대 13개월)
-  → 기관별로 줄인 집계를 data/agency_stats.json.gz 에 저장 (원본 파일의 수정 시각·크기가 바뀌면 다시 만듦)
-  + 프로세스 메모리에도 들고 있음 (요청마다 다시 읽지 않게)
-- 최근 입찰공고: 앱 공고 사본(app_api._day_index, 최근 MAX_DAYS 일)에서 수요기관·공고기관 이름이 같은 공고
-- 기관 이름은 공백만 정리해서 정확히 같은 이름끼리 (나라장터 수요기관명 그대로)
+- 원본: report.py 가 모아 둔 낙찰 원본 data/awards/<구분>/YYYYMM.json.gz (최대 13개월, 최종 낙찰 목록)
+  → 필요한 칸만 data/award_stats.db (SQLite, 수요기관·사업자번호 색인) 에 한 줄씩 넣어 둠.
+  원본 파일 이름·수정 시각·크기(sig)가 바뀌면 통째로 다시 만듦 (임시 파일에 만든 뒤 바꿔치기).
+  요청마다 그 기관·업체 줄만 읽어 바로 계산 — 전체를 메모리에 들고 있지 않음
+  (2026-12-06 실측 규모: 7만4천 건, 기관 9,756곳, 업체 3만2천 곳 → 메모리 집계는 프로세스당 100MB 넘어서 버림)
+- 최근 입찰공고(기관 통계): 앱 공고 사본(app_api._day_index, 최근 MAX_DAYS 일)에서 수요기관·공고기관 이름이 같은 공고
+- 기관 이름은 공백만 정리해서 정확히 같은 이름끼리. 업체는 사업자번호 기준 (없으면 이름)
+- 업체 통계는 월간·연간 전용. 떨어진 입찰은 데이터에 없어서 참가 횟수·승률은 없음
 """
 import datetime
 import gzip
@@ -14,17 +18,18 @@ import json
 import os
 import re
 import secrets
+import sqlite3
 
 import bizone
 import report
 
 KIND_DIRS = (("용역", "servc"), ("물품", "thng"), ("공사", "cnstwk"))
-TOP_WINNERS = 10
-RECENT_AWARDS = 5                 # 기관 9천여 곳 × 이만큼 저장 → 작게
+TOP_N = 10                        # 주요 낙찰업체 / 주요 발주기관
+RECENT_AWARDS = 5
 RECENT_BIDS = 20
 SOLO_MAX = 1                      # 참가업체 1곳 이하 = 단독 응찰
-VERSION = 2
-_CACHE = {}
+VERSION = 4                       # 표 구조가 바뀌면 올림 → 다시 만듦
+_CHECKED = {}
 
 
 def norm(name):
@@ -32,7 +37,7 @@ def norm(name):
 
 
 def _path():
-    return os.path.join(bizone.data_dir(), "agency_stats.json.gz")
+    return os.path.join(bizone.data_dir(), "award_stats.db")
 
 
 def _sources():
@@ -49,7 +54,7 @@ def _sources():
 
 
 def _sig(srcs):
-    return [VERSION] + [[os.path.basename(p), k, int(os.path.getmtime(p)), os.path.getsize(p)] for k, p in srcs]
+    return json.dumps([VERSION] + [[os.path.basename(p), k, int(os.path.getmtime(p)), os.path.getsize(p)] for k, p in srcs])
 
 
 def _f(v):
@@ -60,107 +65,79 @@ def _f(v):
     return x if x > 0 else None
 
 
-def _ymd(s):
-    return re.sub(r"\D", "", str(s or ""))[:8]
+def _biz(v):
+    return re.sub(r"\D", "", str(v or ""))
 
 
-def build(srcs=None):
-    """낙찰 원본 → {sig, built, months:[YYYYMM], agencies:{이름: 집계}}
-    집계 = {n, amt, months:{YYYYMM:[건수, 금액]}, kinds:{구분:[건수, 금액]}, rates:[...], bsum, bn, solo,
-            win:{사업자번호 또는 이름: [이름, 건수, 금액, 낙찰률 합, 낙찰률 수]}, recent:[최근 낙찰 RECENT_AWARDS 건]}"""
-    srcs = _sources() if srcs is None else srcs
-    ag, months = {}, set()
-    for kind, p in srcs:
+def build(srcs, sig, path):
+    """원본 → SQLite (path 에 새로 만듦)"""
+    tmp = "%s.%s.tmp" % (path, secrets.token_hex(4))
+    con = sqlite3.connect(tmp)
+    try:
+        con.executescript("""
+            CREATE TABLE meta (k TEXT PRIMARY KEY, v TEXT);
+            CREATE TABLE aw (kind TEXT, ym TEXT, opened TEXT, title TEXT, agency TEXT, bizno TEXT, winner TEXT,
+                             amt INTEGER, rate REAL, bidders INTEGER);""")
+        months = set()
+        for kind, p in srcs:
+            try:
+                with gzip.open(bizone._fs(p), "rt", encoding="utf-8") as f:
+                    data = json.load(f)
+            except (OSError, ValueError):
+                continue
+            ym = os.path.basename(p)[:6]
+            months.add(ym)
+            rows = []
+            for day, items in (data.get("days") or {}).items():
+                for it in items:
+                    opened = str(it.get("rlOpengDt", ""))[:16]
+                    winner = norm(it.get("bidwinnrNm"))[:60]
+                    bidders = _f(it.get("prtcptCnum"))
+                    rows.append((kind, (_biz(opened) or day)[:6] or ym, opened, norm(it.get("bidNtceNm"))[:120],
+                                 norm(it.get("dminsttNm"))[:80], _biz(it.get("bidwinnrBizno"))[:13] or ("~" + winner),
+                                 winner, int(_f(it.get("sucsfbidAmt")) or 0), _f(it.get("sucsfbidRate")),
+                                 int(bidders) if bidders else None))
+            con.executemany("INSERT INTO aw VALUES (?,?,?,?,?,?,?,?,?,?)", rows)
+        con.executescript("CREATE INDEX aw_agency ON aw(agency); CREATE INDEX aw_bizno ON aw(bizno); CREATE INDEX aw_winner ON aw(winner);")
+        con.executemany("INSERT INTO meta VALUES (?,?)", [("sig", sig), ("months", json.dumps(sorted(months))),
+                                                          ("built", datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))])
+        con.commit()
+    finally:
+        con.close()
+    os.replace(tmp, path)
+    report._own(path, bizone.data_dir())
+
+
+def _connect():
+    """최신 DB 연결 (원본이 바뀌었으면 먼저 다시 만듦)"""
+    srcs = _sources()
+    sig = _sig(srcs)
+    path = _path()
+    if _CHECKED.get(path) != sig:
+        cur = None
         try:
-            with gzip.open(bizone._fs(p), "rt", encoding="utf-8") as f:
-                data = json.load(f)
-        except (OSError, ValueError):
-            continue
-        ym = os.path.basename(p)[:6]
-        months.add(ym)
-        for day, items in (data.get("days") or {}).items():
-            for it in items:
-                name = norm(it.get("dminsttNm"))
-                if not name:
-                    continue
-                a = ag.get(name)
-                if a is None:
-                    a = ag[name] = {"n": 0, "amt": 0, "months": {}, "kinds": {}, "rates": [], "bsum": 0, "bn": 0,
-                                    "solo": 0, "win": {}, "recent": []}
-                amt = int(_f(it.get("sucsfbidAmt")) or 0)
-                rate = _f(it.get("sucsfbidRate"))
-                bidders = _f(it.get("prtcptCnum"))
-                m = (_ymd(it.get("rlOpengDt")) or day)[:6] or ym
-                a["n"] += 1
-                a["amt"] += amt
-                mm = a["months"].setdefault(m, [0, 0])
-                mm[0] += 1
-                mm[1] += amt
-                kk = a["kinds"].setdefault(kind, [0, 0])
-                kk[0] += 1
-                kk[1] += amt
-                if rate is not None:
-                    a["rates"].append(round(rate, 3))
-                if bidders is not None:
-                    a["bsum"] += int(bidders)
-                    a["bn"] += 1
-                    if bidders <= SOLO_MAX:
-                        a["solo"] += 1
-                wname = norm(it.get("bidwinnrNm"))
-                wkey = re.sub(r"\D", "", str(it.get("bidwinnrBizno", ""))) or wname
-                if wkey:
-                    w = a["win"].setdefault(wkey, [wname, 0, 0, 0.0, 0])
-                    w[1] += 1
-                    w[2] += amt
-                    if rate is not None:
-                        w[3] += rate
-                        w[4] += 1
-                # 최근 낙찰 = [개찰일시, 구분, 공고명, 낙찰업체, 금액, 낙찰률, 참가업체] (저장 크기 줄이려 목록으로)
-                a["recent"].append([str(it.get("rlOpengDt", ""))[:16], kind, norm(it.get("bidNtceNm"))[:80], wname[:40],
-                                    amt or None, round(rate, 3) if rate else None, int(bidders) if bidders else None])
-                if len(a["recent"]) > RECENT_AWARDS * 3:          # 메모리 아끼기: 가끔 잘라 둠
-                    a["recent"].sort(key=lambda x: x[0], reverse=True)
-                    del a["recent"][RECENT_AWARDS:]
-    for a in ag.values():
-        a["recent"].sort(key=lambda x: x[0], reverse=True)
-        del a["recent"][RECENT_AWARDS:]
-        if len(a["win"]) > TOP_WINNERS:                           # 상위 업체만 남김
-            keep = sorted(a["win"].items(), key=lambda kv: (-kv[1][1], -kv[1][2]))[:TOP_WINNERS]
-            a["win"] = dict(keep)
-    return {"sig": _sig(srcs), "built": datetime.datetime.now().strftime("%Y-%m-%d %H:%M"),
-            "months": sorted(months), "agencies": ag}
+            c = sqlite3.connect("file:%s?mode=ro" % path, uri=True)
+            try:
+                cur = c.execute("SELECT v FROM meta WHERE k='sig'").fetchone()[0]
+            finally:
+                c.close()
+        except (sqlite3.Error, TypeError):
+            pass
+        if cur != sig:
+            build(srcs, sig, path)
+        _CHECKED[path] = sig
+    return sqlite3.connect("file:%s?mode=ro" % path, uri=True)
 
 
 def load():
-    """집계 (원본이 바뀌었으면 다시 만들어 저장). 원본이 없으면 빈 집계"""
-    srcs = _sources()
-    sig = _sig(srcs)
-    c = _CACHE.get("idx")
-    if c and c["sig"] == sig:
-        return c
-    p = _path()
-    try:
-        with gzip.open(bizone._fs(p), "rt", encoding="utf-8") as f:
-            c = json.load(f)
-    except (OSError, ValueError):
-        c = None
-    if not c or c.get("sig") != sig:
-        c = build(srcs)
-        c["sig"] = sig                                             # json 저장 뒤 list 비교가 맞게
-        tmp = "%s.%s.tmp" % (p, secrets.token_hex(4))
-        try:
-            with gzip.open(bizone._fs(tmp), "wt", encoding="utf-8") as f:
-                json.dump(c, f, ensure_ascii=False, separators=(",", ":"))
-            os.replace(bizone._fs(tmp), bizone._fs(p))
-            report._own(p, bizone.data_dir())
-        except OSError:
-            try:
-                os.remove(bizone._fs(tmp))
-            except OSError:
-                pass
-        c = json.loads(json.dumps(c, ensure_ascii=False))          # 저장본과 같은 모양(튜플→리스트)
-    _CACHE["idx"] = c
-    return c
+    """예약 실행에서 미리 만들어 두기 (bizone.main)"""
+    _connect().close()
+
+
+def _meta(con):
+    m = dict(con.execute("SELECT k, v FROM meta").fetchall())
+    months = json.loads(m.get("months") or "[]")
+    return months[-report.TREND_MONTHS - 1:], m.get("built", "")
 
 
 def _median(xs):
@@ -175,23 +152,48 @@ def _r(x, nd=2):
     return None if x is None else round(x, nd)
 
 
-def summary(a, months):
-    """기관 집계 하나 → 화면용 숫자"""
-    rates = a.get("rates") or []
-    bins = []
-    for lo, hi, label in report.RATE_BINS:
-        bins.append({"label": label, "n": sum(1 for x in rates if lo <= x < hi)})
-    winners = sorted(a.get("win", {}).values(), key=lambda w: (-w[1], -w[2]))[:TOP_WINNERS]
+COLS = "kind, ym, opened, title, agency, bizno, winner, amt, rate, bidders"
+
+
+def summary(rows, months, other):
+    """낙찰 줄들 → 화면용 숫자. other = 'winner'(기관 통계: 상대 = 낙찰업체) / 'agency'(업체 통계: 상대 = 발주기관)"""
+    n, amt, mon, kinds, rates, bsum, bn, solo, top = 0, 0, {}, {}, [], 0, 0, 0, {}
+    for kind, ym, opened, title, agency, bizno, winner, a, rate, bidders in rows:
+        n += 1
+        amt += a
+        mm = mon.setdefault(ym, [0, 0])
+        mm[0] += 1
+        mm[1] += a
+        kk = kinds.setdefault(kind, [0, 0])
+        kk[0] += 1
+        kk[1] += a
+        if rate:
+            rates.append(rate)
+        if bidders:
+            bsum += bidders
+            bn += 1
+            solo += 1 if bidders <= SOLO_MAX else 0
+        okey, oname = (bizno, winner) if other == "winner" else (agency, agency)
+        if okey:
+            w = top.setdefault(okey, [oname, 0, 0, 0.0, 0])
+            w[1] += 1
+            w[2] += a
+            if rate:
+                w[3] += rate
+                w[4] += 1
+    recent = sorted(rows, key=lambda x: x[2], reverse=True)[:RECENT_AWARDS]
+    best = sorted(top.items(), key=lambda kv: (-kv[1][1], -kv[1][2]))[:TOP_N]
     return {
-        "count": a["n"], "amount": a["amt"],
-        "months": [{"ym": m, "n": a["months"].get(m, [0, 0])[0], "amount": a["months"].get(m, [0, 0])[1]} for m in months],
-        "kinds": [{"cat": k, "n": a["kinds"][k][0], "amount": a["kinds"][k][1]} for k, _ in KIND_DIRS if k in a["kinds"]],
-        "rateAvg": _r(sum(rates) / len(rates) if rates else None, 3), "rateMed": _r(_median(rates), 3), "rateBins": bins,
-        "biddersAvg": _r(a["bsum"] / a["bn"] if a.get("bn") else None, 1),
-        "solo": a.get("solo", 0), "soloPct": _r(a["solo"] * 100.0 / a["bn"] if a.get("bn") else None, 1),
-        "winners": [{"name": w[0], "n": w[1], "amount": w[2], "rate": _r(w[3] / w[4] if w[4] else None, 3)} for w in winners],
-        "recent": [{"opening": x[0], "cat": x[1], "title": x[2], "winner": x[3], "amount": x[4], "rate": x[5], "bidders": x[6]}
-                   for x in a.get("recent", [])],
+        "scale": {"count": n, "amount": amt,
+                  "months": [{"ym": m, "n": mon.get(m, [0, 0])[0], "amount": mon.get(m, [0, 0])[1]} for m in months],
+                  "kinds": [{"cat": k, "n": kinds[k][0], "amount": kinds[k][1]} for k, _ in KIND_DIRS if k in kinds],
+                  "from": months[0] if months else "", "to": months[-1] if months else ""},
+        "award": {"rateAvg": _r(sum(rates) / len(rates) if rates else None, 3), "rateMed": _r(_median(rates), 3),
+                  "rateBins": [{"label": lbl, "n": sum(1 for x in rates if lo <= x < hi)} for lo, hi, lbl in report.RATE_BINS],
+                  "biddersAvg": _r(bsum / bn if bn else None, 1), "solo": solo, "soloPct": _r(solo * 100.0 / bn if bn else None, 1)},
+        "top": [{"key": k, "name": w[0], "n": w[1], "amount": w[2], "rate": _r(w[3] / w[4] if w[4] else None, 3)} for k, w in best],
+        "recent": [{"opening": r[2], "cat": r[0], "title": r[3], "agency": r[4], "winner": r[6], "amount": r[7] or None,
+                    "rate": _r(r[8], 3), "bidders": r[9]} for r in recent],
     }
 
 
@@ -222,22 +224,50 @@ def recent_bids(name, days=None, today=None):
 
 
 def stats(name, results=True, today=None):
-    """앱 응답. results=False(무료 요금제) 면 낙찰 경향·낙찰업체·최근 낙찰은 빼고 locked=True"""
+    """기관 통계 앱 응답. results=False(무료 요금제) 면 낙찰 경향·낙찰업체·최근 낙찰은 빼고 locked=True"""
     name = norm(name)[:80]
-    idx = load()
-    a = idx["agencies"].get(name)
-    months = idx["months"][-report.TREND_MONTHS - 1:] if idx["months"] else []
+    con = _connect()
+    try:
+        months, built = _meta(con)
+        rows = con.execute("SELECT %s FROM aw WHERE agency=?" % COLS, (name,)).fetchall()
+    finally:
+        con.close()
     bids, bn, bamt, bdays = recent_bids(name, today=today)
-    out = {"ok": True, "name": name, "found": bool(a or bn), "months": months, "built": idx.get("built", ""),
+    out = {"ok": True, "name": name, "found": bool(rows or bn), "months": months, "built": built,
            "bids": {"days": bdays, "count": bn, "amount": bamt, "items": bids}, "locked": not results}
-    if a:
-        s = summary(a, months)
-        out["scale"] = {"count": s["count"], "amount": s["amount"], "months": s["months"], "kinds": s["kinds"],
-                        "from": months[0] if months else "", "to": months[-1] if months else ""}
+    if rows:
+        s = summary(rows, months, "winner")
+        out["scale"] = s["scale"]
         if results:
-            out["award"] = {k: s[k] for k in ("rateAvg", "rateMed", "rateBins", "biddersAvg", "solo", "soloPct")}
-            out["winners"] = s["winners"]
+            out["award"] = s["award"]
+            out["winners"] = [dict(w, bizno=w["key"] if w["key"].isdigit() else "") for w in s["top"]]
             out["recentAwards"] = s["recent"]
+    return out
+
+
+def company_stats(bizno="", name="", results=True):
+    """업체 통계 앱 응답 (월간·연간 전용 — results=False 면 숫자 없이 locked).
+    사업자번호가 있으면 그것으로, 없으면 이름이 같은 업체 중 낙찰이 가장 많은 사업자번호"""
+    bizno = _biz(bizno)[:13]
+    name = norm(name)[:60]
+    if not results:
+        return {"ok": True, "locked": True, "found": False, "bizno": bizno, "name": name}
+    con = _connect()
+    try:
+        months, built = _meta(con)
+        key = bizno
+        if not key and name:
+            hit = con.execute("SELECT bizno FROM aw WHERE winner=? GROUP BY bizno ORDER BY COUNT(*) DESC LIMIT 1", (name,)).fetchone()
+            key = hit[0] if hit else ""
+        rows = con.execute("SELECT %s FROM aw WHERE bizno=?" % COLS, (key,)).fetchall() if key else []
+    finally:
+        con.close()
+    latest = max(rows, key=lambda r: r[2])[6] if rows else ""
+    out = {"ok": True, "locked": False, "found": bool(rows), "bizno": key if key.isdigit() else "",
+           "name": latest or name, "months": months, "built": built}
+    if rows:
+        s = summary(rows, months, "agency")
+        out.update(scale=s["scale"], award=s["award"], agencies=s["top"], recentAwards=s["recent"])
     return out
 
 

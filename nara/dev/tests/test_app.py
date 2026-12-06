@@ -474,8 +474,8 @@ class TestAgency(AppBase):
     def setUp(self):
         super().setUp()
         import agency
-        agency._CACHE.clear()
-        self.addCleanup(agency._CACHE.clear)
+        agency._CHECKED.clear()
+        self.addCleanup(agency._CHECKED.clear)
         self.awards("servc", "202610", {"20261005": [self.aw("A1", "가나시 정보과", "갑", 100, 88, 10, "20261005"),
                                                      self.aw("A2", "가나시 정보과", "갑", 200, 90, 1, "20261005"),
                                                      self.aw("A3", "다라청", "을", 50, 95, 3, "20261005")]})
@@ -484,10 +484,11 @@ class TestAgency(AppBase):
     def tearDown(self):
         import shutil
         shutil.rmtree(os.path.join(TMP, "awards"), ignore_errors=True)
-        try:
-            os.remove(os.path.join(TMP, "agency_stats.json.gz"))
-        except OSError:
-            pass
+        for n in ("award_stats.db",):
+            try:
+                os.remove(os.path.join(TMP, n))
+            except OSError:
+                pass
         super().tearDown()
 
     def test_stats(self):
@@ -514,23 +515,59 @@ class TestAgency(AppBase):
         rows = self.rows()
         rows[0]["plan"] = "월간"
         nara_app.bizone.save_member_rows(rows, self.dir)
-        j = self.api("GET", "agency?name=" + nara_app.quote("가나시 정보과"), tok)["json"]
+        j = j0 = self.api("GET", "agency?name=" + nara_app.quote("가나시 정보과"), tok)["json"]
         self.assertFalse(j["locked"])
         self.assertEqual((j["award"]["rateAvg"], j["award"]["rateMed"], j["award"]["biddersAvg"], j["award"]["solo"]),
                          (88.0, 88.0, 5.3, 1))
         self.assertEqual([(w["name"], w["n"], w["amount"]) for w in j["winners"]], [("갑", 2, 300), ("병", 1, 300)])
         self.assertEqual(j["recentAwards"][0]["title"], "공고 A4")                          # 최근 개찰 먼저
-        self.assertTrue(os.path.isfile(os.path.join(TMP, "agency_stats.json.gz")))         # 집계 저장
+        self.assertTrue(os.path.isfile(os.path.join(TMP, "award_stats.db")))               # 집계 DB
         # 원본이 바뀌면 다시 만듦
         self.awards("thng", "202612", {"20261201": [self.aw("A5", "가나시 정보과", "병", 1, 80, 2, "20261201")]})
         j = self.api("GET", "agency?name=" + nara_app.quote("가나시 정보과"), tok)["json"]
         self.assertEqual(j["scale"]["count"], 4)
-        agency._CACHE.clear()                                                              # 저장본에서 읽어도 같음
+        agency._CHECKED.clear()                                                            # 저장본에서 읽어도 같음
         self.assertEqual(agency.stats("가나시 정보과")["scale"]["count"], 4)
         # 없는 기관·이름 없음
         j = self.api("GET", "agency?name=" + nara_app.quote("없는 기관"), tok)["json"]
         self.assertFalse(j["found"])
         self.assertEqual(self.api("GET", "agency?name=", tok)["status"], 400)
+        self.assertEqual(j0["winners"][0]["bizno"], "111")
+
+    def test_company(self):
+        tok = self.login()
+        q = lambda s: self.api("GET", "company?" + s, tok)
+        # 무료: 잠김 (숫자 없음)
+        j = q("bizno=111")["json"]
+        self.assertTrue(j["locked"])
+        self.assertNotIn("scale", j)
+        rows = self.rows()
+        rows[0]["plan"] = "연간"
+        nara_app.bizone.save_member_rows(rows, self.dir)
+        j = q("bizno=111")["json"]
+        self.assertEqual((j["found"], j["name"], j["scale"]["count"], j["scale"]["amount"]), (True, "갑", 2, 300))
+        self.assertEqual((j["award"]["rateAvg"], j["award"]["solo"]), (89.0, 1))
+        self.assertEqual([(x["name"], x["n"]) for x in j["agencies"]], [("가나시 정보과", 2)])
+        self.assertEqual(j["recentAwards"][0]["agency"], "가나시 정보과")
+        j = q("name=" + nara_app.quote("을"))["json"]                                   # 이름으로 찾기
+        self.assertEqual((j["bizno"], j["scale"]["count"]), ("222", 1))
+        self.assertFalse(q("bizno=999")["json"]["found"])
+        self.assertEqual(q("bizno=")["status"], 400)
+        # mine=1 = 로그인한 회사 사업자번호 (낙찰 기록 없음)
+        j = q("mine=1")["json"]
+        self.assertEqual((j["found"], j["bizno"]), (False, nara_app.app_api._digits(self.BIZ1)))
+
+    def test_result_winner_bizno(self):
+        """개찰결과 공고에 낙찰업체 사업자번호 (앱 → 업체 통계)"""
+        tok = self.login()
+        rows = self.rows()
+        rows[0]["plan"] = "월간"
+        nara_app.bizone.save_member_rows(rows, self.dir)
+        day = datetime.date.today().strftime("%Y%m%d")
+        self.raw(day, awards=[dict(self.aw("R1", "가나시 정보과", "을", 100, 88, 3, day), bidNtceNm="정보화 결과", _구분="용역")])
+        items = self.api("GET", "notices", tok)["json"]["items"]
+        r = [x for x in items if x["kind"] == "result"][0]
+        self.assertEqual((r["winner"], r["winnerBizno"]), ("을", "222"))
 
 
 class TestMailConfig(SignupBase):
