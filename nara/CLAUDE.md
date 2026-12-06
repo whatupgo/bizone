@@ -389,3 +389,12 @@ python dev\seed.py --reset   # dev/data 초기화
 - 음악: `bgm.mp3` 두면 깔림(저작권 무료만, git 제외). 없으면 무음 → 앱에서 올릴 때 사운드 선택 권장. 올리기는 사람이(YouTube·TikTok API 는 심사 전 비공개 제한)
 - **변형(2026-12-05 "매주 같은 영상은 이상해")**: make.ps1 이 주마다 뉴스형·카드형 번갈아(2024-01-01부터 센 주 번호 짝수 = 뉴스형), 제목 문구 4가지 돌림. 템플릿은 주+업종 해시 `V`·`pick(arr,k)` 로 색 테마 4·오프닝/훅 3·헤드라인 4·보조 문구 3 고름(같은 주·업종은 늘 같은 결과)
 - 자동: `dev/naver_blog/auto.ps1`(PC 로그인 때) 끝에 `make.ps1 -Notify` — 그 주 영상이 없을 때만 만듦(9개 약 10분)
+
+## 카드뉴스 '조달 위클리' (`dev/cardnews`, 2026-12-07, PC 전용) — 인스타그램 8장
+- 사용자가 `D:\projects\조달위클리` 에 시험으로 만든 신문형 카드(1080×1350)를 그대로 옮긴 것. `make.ps1` → `blogbot/week` → `cards.js`(Chrome 헤드리스, template.html 의 `__page(n)`)
+  → `D:\projects\원픽홍보\03_이미지\카드뉴스\<주>\card-01~08.png` + `글.txt`(올릴 글·해시태그). 원픽홍보 아래라 매일 21시 NAS 백업에 같이 올라감. `-Force` 다시, `-Notify` 텔레그램
+- 장: 표지 · 숫자 · 업종 순위 · 최대 입찰 TOP5 · 발행 주(월~금) 마감 · 사전규격 TOP5 · 공고 많은 업종 3개의 팁(weekly.SECTORS tip 을 cards.js 가 읽음) · 원픽 안내. 제N호 = 2026-11-30 주가 제1호
+- 숫자는 서버 `weekly.week_summary`(주간 파일 `summary`, blogbot/week 응답에 포함, 예전 주는 원본에서 계산): 업종 구분 없는 전체 건수·TOP·마감·사전규격.
+  TOP 에서 빼는 것: 단가계약(계약방법·제목), 마감이 LONG_DAYS 넘게 먼 공고, 1조 이상(`SUMMARY_MAX_AMOUNT`, 12-07 실제 간병 용역 1조 7,800억 입력 오류). summary 없으면 템플릿이 업종 합계로 대신함
+- 템플릿 `group()`: 같은 기관 + 괄호 안·구역 번호만 다른 공고명은 한 줄 + '외 N건'
+- 자동: `auto.ps1` 에서 쇼츠 다음에 `cardnews\make.ps1 -Notify` (그 주 card-08.png 없을 때만, 약 20초)
