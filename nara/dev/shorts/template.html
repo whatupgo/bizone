@@ -2,7 +2,7 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<!-- Bizone 쇼츠 — 업종별 주간 브리핑 (1080×1920, 9:16). render.js 가 window.DATA 를 넣고 __setTime(초) 로 한 장씩 찍는다.
+<!-- 원픽 쇼츠 — 업종별 주간 브리핑 (1080×1920, 9:16). render.js 가 window.DATA 를 넣고 __setTime(초) 로 한 장씩 찍는다.
      애니메이션은 전부 __setTime 이 계산 (CSS 애니메이션 없음 → 프레임이 정확히 같음). 2026-12-05 -->
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 <style>
@@ -85,8 +85,8 @@ body{font-family:"Pretendard Variable",Pretendard,"Malgun Gothic",sans-serif;col
 <div class="blob" id="b1"></div><div class="blob" id="b2"></div><div class="blob" id="b3"></div><div class="grid"></div>
 <div id="bars"></div>
 <div id="top">
-  <svg class="logo" viewBox="0 0 64 64"><rect width="64" height="64" rx="16" fill="#4B3BFF" stroke="rgba(255,255,255,.35)" stroke-width="2"/><path d="M22 14h14c7 0 11 4 11 9 0 4-2 6-5 7 4 1 7 4 7 9 0 7-5 11-13 11H22z" fill="#fff"/><circle cx="46" cy="18" r="6" fill="#00E0A4"/></svg>
-  <div class="brand">Bizone<small id="wk"></small></div>
+  <svg class="logo" viewBox="0 0 64 64"><rect width="64" height="64" rx="16" fill="#140F3D" stroke="rgba(255,255,255,.35)" stroke-width="2"/><circle cx="32" cy="32" r="19.76" fill="none" stroke="#FFFFFF" stroke-width="6.24"/><circle cx="32" cy="32" r="9.36" fill="none" stroke="#9D91FF" stroke-width="4.16"/><circle cx="32" cy="32" r="3.74" fill="#9D91FF"/></svg>
+  <div class="brand">원픽<small id="wk"></small></div>
   <div class="chip" id="chip"></div>
 </div>
 <div id="stage"></div>
@@ -165,12 +165,12 @@ if (ags.length) {
       <div class="c"><span data-count="${+a[1] || 0}" data-at="${.5 + i * .25}" data-dur=".8"></span>건</div></div>`).join("")}</div>`);
 }
 scene(4.6, "cta", `
-  <svg class="logo" data-fx="pop" data-at=".05" viewBox="0 0 64 64"><rect width="64" height="64" rx="16" fill="#4B3BFF" stroke="rgba(255,255,255,.4)" stroke-width="1.5"/><path d="M22 14h14c7 0 11 4 11 9 0 4-2 6-5 7 4 1 7 4 7 9 0 7-5 11-13 11H22z" fill="#fff"/><circle cx="46" cy="18" r="6" fill="#00E0A4"/></svg>
+  <svg class="logo" data-fx="pop" data-at=".05" viewBox="0 0 64 64"><rect width="64" height="64" rx="16" fill="#140F3D" stroke="rgba(255,255,255,.4)" stroke-width="1.5"/><circle cx="32" cy="32" r="19.76" fill="none" stroke="#FFFFFF" stroke-width="6.24"/><circle cx="32" cy="32" r="9.36" fill="none" stroke="#9D91FF" stroke-width="4.16"/><circle cx="32" cy="32" r="3.74" fill="#9D91FF"/></svg>
   <div class="h" data-fx="up" data-at=".25">우리 업종 공고만<br><em>매일 아침</em> 받아보세요</div>
   <div class="p" data-fx="up" data-at=".5">키워드로 고른 나라장터 입찰공고를<br>앱 알림 · 메일로 보내 드려요</div>
   <div class="btn" data-fx="pop" data-at=".8">무료 체험 시작하기</div>
   <div class="url" data-fx="up" data-at="1">bizone.dscloud.biz</div>
-  <div class="disc" data-fx="up" data-at="1.2">Bizone은 조달청·나라장터와 무관한 민간 서비스입니다.<br>공고 내용은 반드시 나라장터 원문으로 확인하세요.</div>`);
+  <div class="disc" data-fx="up" data-at="1.2">원픽은 조달청·나라장터와 무관한 민간 서비스입니다.<br>공고 내용은 반드시 나라장터 원문으로 확인하세요.</div>`);
 const TOTAL = t0;
 
 const stage = document.getElementById("stage");

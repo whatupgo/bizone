@@ -462,7 +462,7 @@ class TestMailConfig(SignupBase):
         self.assertFalse(c.get("/nara/api/admin/mail")["json"]["configured"])
         r = c.post("/nara/api/admin/mail/save", {"host": "smtp.example.com", "port": 465, "security": "ssl",
                                                  "user": "me@example.com", "password": "s3cret-pw",
-                                                 "from_addr": "me@example.com", "from_name": "Bizone"})
+                                                 "from_addr": "me@example.com", "from_name": "원픽"})
         self.assertTrue(r["json"]["ok"], r["json"])
         s = c.get("/nara/api/admin/mail")
         self.assertTrue(s["json"]["configured"] and s["json"]["hasPassword"])
@@ -505,7 +505,7 @@ class TestMailConfig(SignupBase):
                 pass
 
         with mock.patch.object(mail.smtplib, "SMTP_SSL", Fake):
-            mail.send("to@example.com", "[Bizone] 한글 제목", "본문 123456")
+            mail.send("to@example.com", "[원픽] 한글 제목", "본문 123456")
         self.assertEqual((sent["host"], sent["login"]), ("smtp.example.com", ("u", "PW-123456")))
         self.assertIn("Subject: =?utf-8?", sent["msg"])
         self.assertTrue(mail.load().get("last_sent"))

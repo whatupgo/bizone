@@ -58,7 +58,7 @@ USERS = os.path.join(DATA, "users.json")
 SESSIONS = os.path.join(DATA, "sessions.json")
 USAGE = os.path.join(DATA, "usage.json")
 FAILS = os.path.join(DATA, "fails.json")
-# Bizone 홈페이지 신청 → bizone/members.xlsx (개인정보 — 웹 공개 금지, blog wsgi.py 가 bizone 폴더 차단)
+# 원픽 홈페이지 신청 → bizone/members.xlsx (개인정보 — 웹 공개 금지, blog wsgi.py 가 bizone 폴더 차단)
 SIGNUP_RATE = os.path.join(DATA, "signup_rate.json")
 SIGNUP_ORIGINS = {"https://bizone.dscloud.biz", "http://bizone.dscloud.biz",
                   "http://127.0.0.1:8792", "http://localhost:8792"}   # 뒤 둘은 로컬 미리보기
@@ -227,7 +227,7 @@ def send_otp(name, ip):
         o[name] = {"hash": hashlib.sha256(("%s:%s" % (name, code)).encode()).hexdigest(), "exp": time.time() + OTP_SEC, "tries": 0}
         jwrite(OTPS, o)
     try:
-        telegram.send("[Bizone] 관리자 로그인 인증번호 🔐\n\n%s\n\n5분 안에 입력하세요. (아이디 %s · 접속 IP %s)\n본인이 아니면 비밀번호를 바꾸세요."
+        telegram.send("[원픽] 관리자 로그인 인증번호 🔐\n\n%s\n\n5분 안에 입력하세요. (아이디 %s · 접속 IP %s)\n본인이 아니면 비밀번호를 바꾸세요."
                       % (code, name, ip))
     except telegram.TelegramError as e:
         return "인증번호를 텔레그램으로 보내지 못했습니다: %s" % e
@@ -362,7 +362,7 @@ def page(start_response, name, extra=None):
     return [body]
 
 
-# ----------------------------------------------------------------------- Bizone 사전 신청
+# ----------------------------------------------------------------------- 원픽 사전 신청
 def signup_cors(r):
     o = r.env.get("HTTP_ORIGIN", "")
     h = [("Vary", "Origin")]
@@ -495,7 +495,7 @@ def add_renew(r):
 
 def renew_message(m, plan, no=None):
     stop = bizone.stop_date(m)
-    return ("[Bizone] 연장신청 접수 🔄\n%s (%s) · %s\n%s %s\n신청 요금제: %s (%s원)%s\n입금 확인 후 관리자 페이지에서 승인해 주세요%s"
+    return ("[원픽] 연장신청 접수 🔄\n%s (%s) · %s\n%s %s\n신청 요금제: %s (%s원)%s\n입금 확인 후 관리자 페이지에서 승인해 주세요%s"
             % (m.get("name", ""), m.get("code", ""), m.get("bizno", ""), m.get("person", ""), m.get("phone", ""),
                plan, "{:,}".format(bizone.PLAN_PRICE.get(plan, 0)),
                "\n현재: %s · %s" % ("무료" if bizone.is_free(m.get("plan")) else m.get("plan"),
@@ -505,7 +505,7 @@ def renew_message(m, plan, no=None):
 
 def cancel_message(m, no=None):
     """해지신청 알림 문구 (members.xlsx 한 줄 dict)"""
-    return ("[Bizone] 해지신청 접수 🚪\n%s (%s) · %s\n%s %s\n관리자 페이지에서 승인해 주세요%s"
+    return ("[원픽] 해지신청 접수 🚪\n%s (%s) · %s\n%s %s\n관리자 페이지에서 승인해 주세요%s"
             % (m.get("name", ""), m.get("code", ""), m.get("bizno", ""), m.get("person", ""), m.get("phone", ""),
                " (접수 %s번)" % no if no else ""))
 
@@ -636,7 +636,7 @@ def admin_api(r, a, me):
                     ok, msg = telegram.confirm()
                 return ("200 OK" if ok else "400 Bad Request"), {"ok": ok, "error": "" if ok else msg, "message": msg}
             if a.endswith("test"):
-                telegram.send("[Bizone] 텔레그램 알림 시험 메시지예요 🔔\n홈페이지 서비스 신청·해지신청이 들어오면 이렇게 알려 드려요.\n(%s, %s)"
+                telegram.send("[원픽] 텔레그램 알림 시험 메시지예요 🔔\n홈페이지 서비스 신청·해지신청이 들어오면 이렇게 알려 드려요.\n(%s, %s)"
                               % (now_str()[:16], me["name"]), admin_url(r))
                 return "200 OK", {"ok": True}
             with locked():
@@ -672,8 +672,8 @@ def admin_api(r, a, me):
     if a == "mail/test":
         to = r.s("to") or mail.load().get("from_addr", "")
         try:
-            mail.send(to, "[Bizone] 메일 발송 시험",
-                      "Bizone 메일 발송 시험 메일입니다.\n앱 로그인 인증번호가 이 설정으로 발송됩니다.\n(%s, %s)" % (now_str()[:16], me["name"]))
+            mail.send(to, "[원픽] 메일 발송 시험",
+                      "원픽 메일 발송 시험 메일입니다.\n앱 로그인 인증번호가 이 설정으로 발송됩니다.\n(%s, %s)" % (now_str()[:16], me["name"]))
         except mail.MailError as e:
             return "400 Bad Request", {"ok": False, "error": str(e)}
         return "200 OK", {"ok": True, "to": to}
@@ -707,7 +707,7 @@ def admin_api(r, a, me):
         return "200 OK", dict(sms.status(), ok=True)
     if a == "sms/test":
         try:
-            sms.send(r.s("to"), "[Bizone] 문자 발송 시험입니다. (%s)" % now_str()[:16])
+            sms.send(r.s("to"), "[원픽] 문자 발송 시험입니다. (%s)" % now_str()[:16])
         except sms.SmsError as e:
             return "400 Bad Request", {"ok": False, "error": str(e)}
         return "200 OK", {"ok": True}
@@ -947,7 +947,7 @@ def add_signup(r):
 
 def signup_message(m, updated=False):
     """신청 알림 문구 (members.xlsx 한 줄 dict 그대로 써도 됨)"""
-    return ("[Bizone] %s\n%s · %s %s\n구분: %s · 사전규격 %s\n포함: %s%s\n회원번호 %s"
+    return ("[원픽] %s\n%s · %s %s\n구분: %s · 사전규격 %s\n포함: %s%s\n회원번호 %s"
             % ("신청 내용 변경 ✏️" if updated else "새 서비스 신청 🎉", m.get("name", ""), m.get("person", ""),
                m.get("phone", ""), m.get("kinds", "") or "용역", m.get("pre", "") or "Y", m.get("include", ""),
                ("\n제외: " + m["exclude"]) if m.get("exclude") else "", m.get("code", "")))
@@ -995,7 +995,7 @@ def _route(r, sr):
         return fail(sr, "없는 주소입니다.", "404 Not Found")
     a = p[4:]
 
-    # ---------- Bizone 홈페이지(다른 도메인)의 서비스 신청·해지신청 — CORS 허용 출처만
+    # ---------- 원픽 홈페이지(다른 도메인)의 서비스 신청·해지신청 — CORS 허용 출처만
     if a in ("signup", "cancel", "renew"):
         cors = signup_cors(r)
         if r.env.get("HTTP_ORIGIN", "") not in SIGNUP_ORIGINS:
@@ -1008,7 +1008,7 @@ def _route(r, sr):
         status, obj = add_signup(r) if a == "signup" else add_cancel(r) if a == "cancel" else add_renew(r)
         return reply(sr, obj, status, cors)
 
-    # ---------- Bizone 홈페이지 '실시간 예시' — 금액 큰 공고 TOP10 (공개 공고 정보만, 로그인 없이 GET)
+    # ---------- 원픽 홈페이지 '실시간 예시' — 금액 큰 공고 TOP10 (공개 공고 정보만, 로그인 없이 GET)
     if a == "public/top":
         cors = [("Vary", "Origin")]
         if r.env.get("HTTP_ORIGIN", "") in SIGNUP_ORIGINS:
@@ -1053,10 +1053,10 @@ def _route(r, sr):
                 return fail(sr, "알림을 너무 자주 보냈습니다.", "429 Too Many Requests")
             BOT_NOTIFY.append(now)
             import telegram
-            return reply(sr, {"ok": True, "sent": bool(telegram.notify("[Bizone 블로그] " + text))})
+            return reply(sr, {"ok": True, "sent": bool(telegram.notify("[원픽 블로그] " + text))})
         return fail(sr, "없는 기능입니다.", "404 Not Found")
 
-    # ---------- Bizone 안드로이드 앱 (쿠키 대신 기기 토큰) — app_api.py
+    # ---------- 원픽 안드로이드 앱 (쿠키 대신 기기 토큰) — app_api.py
     if a.startswith("app/"):
         status, obj = app_api.route(sys.modules[__name__], r, a[4:])
         return reply(sr, obj, status)

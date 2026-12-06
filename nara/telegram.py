@@ -115,7 +115,7 @@ def confirm():
     d.pop("last_error", None)
     save(d)
     try:
-        send("✅ Bizone 관리자 알림이 연결됐어요.\n홈페이지 서비스 신청·해지신청이 들어오면 여기로 알려 드릴게요.")
+        send("✅ 원픽 관리자 알림이 연결됐어요.\n홈페이지 서비스 신청·해지신청이 들어오면 여기로 알려 드릴게요.")
     except TelegramError:
         pass
     return True, "텔레그램이 연결됐습니다."

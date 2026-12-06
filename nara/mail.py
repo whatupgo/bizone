@@ -139,7 +139,7 @@ def send(to, subject, text, html=None, attachments=None):
         raise MailError("받는 사람 메일 주소가 올바르지 않습니다.")
     msg = build_message(text, html, attachments)
     msg["Subject"] = str(Header(subject, "utf-8"))
-    msg["From"] = formataddr((str(Header(d.get("from_name") or "Bizone", "utf-8")), d["from_addr"]))
+    msg["From"] = formataddr((str(Header(d.get("from_name") or "원픽", "utf-8")), d["from_addr"]))
     msg["To"] = to
     msg["Date"] = formatdate(localtime=True)
     msg["Message-ID"] = make_msgid(domain=d["from_addr"].split("@")[-1])

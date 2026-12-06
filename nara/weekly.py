@@ -250,7 +250,7 @@ def blog_html(post, web=False):
     tdn = td[:-1] + ';white-space:nowrap"'
     out = []
     # 제호
-    out.append('<p style="text-align:center;font-family:%s;font-size:12px;letter-spacing:3px;color:#666;margin:0">BIZONE PROCUREMENT WEEKLY</p>' % _N_SANS)
+    out.append('<p style="text-align:center;font-family:%s;font-size:12px;letter-spacing:3px;color:#666;margin:0">WONPICK PROCUREMENT WEEKLY</p>' % _N_SANS)
     out.append('<p style="text-align:center;font-family:%s;font-size:34px;font-weight:900;letter-spacing:-1px;color:%s;margin:2px 0 6px">조달 위클리</p>' % (_N_SERIF, _N_INK))
     out.append('<p style="font-family:%s;font-size:12.5px;color:#444;border-top:3px double %s;border-bottom:1px solid %s;padding:6px 2px;margin:0 0 22px">'
                '<span>제%d호 · %d년 %s</span><span style="float:right">%s 편 · %s</span></p>'
@@ -302,13 +302,13 @@ def blog_html(post, web=False):
                '<p style="font-family:%s;font-size:16px;line-height:1.8;color:%s;margin:0">%s</p></div>' % (_N_INK, _N_SANS, _N_RED, _N_SERIF, _N_INK, _E(post["tip"])))
     # 구독 안내
     out.append('<p style="font-family:%s;font-size:14.5px;line-height:1.75;color:%s;margin:28px 0 0;padding:14px 16px;border:1px solid %s">'
-               '<b>📮 우리 회사 업종 공고만 매일 받아보세요.</b> Bizone은 키워드만 정하면 나라장터 입찰공고·사전규격·개찰결과를 골라 '
+               '<b>📮 우리 회사 업종 공고만 매일 받아보세요.</b> 원픽은 키워드만 정하면 나라장터 입찰공고·사전규격·개찰결과를 골라 '
                '메일과 앱으로 알려드립니다. 1개월 무료 → <a href="%s" style="color:%s">%s</a></p>'
                % (_N_SANS, _N_INK, _N_INK, "/#signup" if web else SITE_URL + "/", _N_RED,
                   "무료로 시작하기" if web else SITE_URL.replace("https://", "")))
     out.append('<p style="font-family:%s;font-size:12px;line-height:1.6;color:#888;margin:14px 0 0;border-top:1px solid #ddd;padding-top:8px">'
-               '자료: 조달청 나라장터 공개 데이터(공공데이터포털 OpenAPI) · 정리: Bizone 데이터룸. 정확한 내용은 나라장터 원문 공고를 확인하세요. '
-               'Bizone은 조달청·나라장터와 무관한 민간 서비스입니다.</p>' % _N_SANS)
+               '자료: 조달청 나라장터 공개 데이터(공공데이터포털 OpenAPI) · 정리: 원픽 데이터룸. 정확한 내용은 나라장터 원문 공고를 확인하세요. '
+               '원픽은 조달청·나라장터와 무관한 민간 서비스입니다.</p>' % _N_SANS)
     return "\n".join(out)
 
 
@@ -326,12 +326,12 @@ def blog_text(post):
             out.append("- %s — %s · %s · 의견마감 %s" % (x["title"], x["agency"], krw(x["amount"]), _short_dt(x["deadline"], post["week"])))
         out.append("")
     out += ["[입찰 팁] " + post["tip"], "", "우리 회사 업종 공고만 매일 받아보세요 → " + SITE_URL + "/",
-            "※ 출처: 조달청 나라장터 공개 데이터. Bizone은 조달청·나라장터와 무관한 민간 서비스입니다."]
+            "※ 출처: 조달청 나라장터 공개 데이터. 원픽은 조달청·나라장터와 무관한 민간 서비스입니다."]
     return "\n".join(out)
 
 
 # ----------------------------------------------------------------------- 홈페이지 정적 페이지
-_CSS = """:root{--ink:#140F3D;--ink2:#2A2560;--muted:#6B6890;--line:#E6E4F2;--bg:#FAF9FF;--brand:#4B3BFF;--soft:#F1EFFF;--mint:#00A57A}
+_CSS = """:root{--ink:#140F3D;--ink2:#2A2560;--muted:#6B6890;--line:#E6E4F2;--bg:#FAF9FF;--brand:#5B47F0;--soft:#F1EFFF;--mint:#00A57A}
 *{box-sizing:border-box;margin:0;padding:0}body{font-family:"Pretendard Variable",Pretendard,"Malgun Gothic",system-ui,sans-serif;background:var(--bg);color:var(--ink);line-height:1.7;word-break:keep-all}
 a{color:var(--brand);text-decoration:none}a:hover{text-decoration:underline}
 .top{background:#fff;border-bottom:1px solid var(--line)}.top .w{display:flex;align-items:center;gap:16px;height:64px}
@@ -366,8 +366,7 @@ body.news{background:#ECEAE3}.news main{padding:28px 0 56px}.news .crumb{max-wid
 .row span{font-size:13.5px;color:#666}
 .sub{font-size:14.5px;line-height:1.75;margin-top:28px;padding:14px 16px;border:1px solid #1a1a1a}.sub a{color:#b3261e!important}
 @media(max-width:640px){h1{font-size:23px}.tiles{grid-template-columns:1fr 1fr}.paper{padding:26px 18px}.mast h1{font-size:30px}.dateline{display:block}}"""
-_LOGO = ('<svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="16" fill="#4B3BFF"/>'
-         '<path d="M22 14h14c7 0 11 4 11 9 0 4-2 6-5 7 4 1 7 4 7 9 0 7-5 11-13 11H22z" fill="#fff"/><circle cx="46" cy="18" r="6" fill="#00E0A4"/></svg>')
+_LOGO = '<img src="/wonpick-logo.svg" alt="원픽 WONPICK 입찰 레이더" style="height:44px;width:auto;display:block">'
 
 
 def _ld(obj):
@@ -375,7 +374,7 @@ def _ld(obj):
     return '<script type="application/ld+json">%s</script>\n' % json.dumps(obj, ensure_ascii=False).replace("</", "<\\/")
 
 
-_PUBLISHER = {"@type": "Organization", "name": "Bizone", "url": SITE_URL + "/",
+_PUBLISHER = {"@type": "Organization", "name": "원픽", "url": SITE_URL + "/",
               "logo": {"@type": "ImageObject", "url": SITE_URL + "/icon-512.png"}}
 
 
@@ -384,7 +383,7 @@ def _page(title, desc, canonical, body, cls="news", og_type="website", ld=""):
             '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
             '<title>%(t)s</title>\n<meta name="description" content="%(d)s">\n<link rel="canonical" href="%(c)s">\n'
             '<meta name="robots" content="index,follow,max-image-preview:large">\n'
-            '<meta property="og:type" content="%(ot)s">\n<meta property="og:site_name" content="Bizone">\n'
+            '<meta property="og:type" content="%(ot)s">\n<meta property="og:site_name" content="원픽 WONPICK">\n'
             '<meta property="og:locale" content="ko_KR">\n<meta property="og:title" content="%(t)s">\n'
             '<meta property="og:description" content="%(d)s">\n<meta property="og:url" content="%(c)s">\n'
             '<meta property="og:image" content="%(site)s/og-image.png">\n'
@@ -396,10 +395,10 @@ def _page(title, desc, canonical, body, cls="news", og_type="website", ld=""):
             '<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">\n'
             '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@600;800;900&display=swap">\n'
             '<style>%(css)s</style>\n</head>\n<body class="%(cls)s">\n'
-            '<div class="top"><div class="w"><a class="logo" href="/">%(logo)sBizone</a><span class="sp"></span>'
+            '<div class="top"><div class="w"><a class="logo" href="/">%(logo)s</a><span class="sp"></span>'
             '<a href="/weekly/">주간 공고</a><a class="cta" href="/#signup">무료로 시작하기</a></div></div>\n'
             '<main><div class="w">\n%(body)s\n</div></main>\n'
-            '<footer><div class="w">© Bizone · 조달청·나라장터와 무관한 민간 서비스입니다. 공고 정보 출처: 조달청 나라장터 공개 데이터(공공데이터포털).'
+            '<footer><div class="w">© 주식회사 원픽 · 조달청·나라장터와 무관한 민간 서비스입니다. 공고 정보 출처: 조달청 나라장터 공개 데이터(공공데이터포털).'
             ' · <a href="/privacy.html">개인정보처리방침</a></div></footer>\n</body>\n</html>\n') % {
         "t": _E(title), "d": _E(desc), "c": _E(canonical), "css": _CSS, "logo": _LOGO, "body": body, "cls": cls,
         "ot": og_type, "site": SITE_URL, "ld": ld}
@@ -420,17 +419,17 @@ def page_html(post):
               "alternativeHeadline": h, "description": desc, "datePublished": pub, "dateModified": pub,
               "inLanguage": "ko-KR", "articleSection": post["sector"], "url": post["url"],
               "mainEntityOfPage": post["url"], "image": [SITE_URL + "/og-image.png"],
-              "author": {"@type": "Organization", "name": "Bizone 데이터룸", "url": SITE_URL + "/"},
+              "author": {"@type": "Organization", "name": "원픽 데이터룸", "url": SITE_URL + "/"},
               "publisher": _PUBLISHER,
               "isPartOf": {"@type": "Periodical", "name": "조달 위클리", "url": SITE_URL + "/weekly/"}})
-    return _page(post["title"] + " | Bizone", desc, post["url"], body, og_type="article", ld=ld)
+    return _page(post["title"] + " | 원픽", desc, post["url"], body, og_type="article", ld=ld)
 
 
 def index_html(weeks):
     """주간 글 목록 — 신문 제호 + 호수별 기사 목록"""
     b = ['<div class="paper">',
-         '<div class="mast"><small>BIZONE PROCUREMENT WEEKLY</small><h1 class="serif">조달 위클리</h1></div>',
-         '<p class="dateline"><span>매주 월요일 발행 · 업종별 나라장터 입찰공고·사전규격 정리</span><span>Bizone 데이터룸</span></p>']
+         '<div class="mast"><small>WONPICK PROCUREMENT WEEKLY</small><h1 class="serif">조달 위클리</h1></div>',
+         '<p class="dateline"><span>매주 월요일 발행 · 업종별 나라장터 입찰공고·사전규격 정리</span><span>원픽 데이터룸</span></p>']
     n = 0
     for w in weeks:
         posts = w.get("posts") or []
@@ -447,10 +446,10 @@ def index_html(weeks):
                 (" · 최대 " + _E(krw(p["bids"][0]["amount"]))) if p["bids"] and p["bids"][0]["amount"] else ""))
     if not n:
         b.append("<p style=\"padding:20px 0\">아직 정리된 주가 없습니다.</p>")
-    b.append('<p class="sub"><b>📮 우리 회사 업종 공고만 골라 받고 싶다면?</b> Bizone에 키워드를 등록하면 매일 맞춤 공고를 보내 드립니다. '
+    b.append('<p class="sub"><b>📮 우리 회사 업종 공고만 골라 받고 싶다면?</b> 원픽에 키워드를 등록하면 매일 맞춤 공고를 보내 드립니다. '
              '<a href="/#signup"><b>1개월 무료로 시작하기 →</b></a></p>')
     b.append("</div>")
-    return _page("조달 위클리 — 주간 업종별 나라장터 입찰공고 정리 | Bizone",
+    return _page("조달 위클리 — 주간 업종별 나라장터 입찰공고 정리 | 원픽",
                  "정보화·청소·경비·시설관리·교육·연구·홍보·행사·설계 등 업종별로 매주 나라장터 입찰공고와 사전규격을 정리합니다.",
                  SITE_URL + "/weekly/", "\n".join(b),
                  ld=_ld({"@context": "https://schema.org", "@type": "CollectionPage", "name": "조달 위클리",
@@ -603,7 +602,7 @@ def scheduled(today=None):
     try:
         import telegram
         n = sum(1 for p in load_week_posts(wk).get("posts") or [] if p["counts"]["bids"])
-        telegram.notify("[Bizone] 주간 공고 글 준비 📝\n%s · 업종 %d개 초안\nPC에 로그인하면 네이버 블로그에 자동으로 임시저장돼요 (관리자 '📝 주간 글'에서 복사도 가능).%s"
+        telegram.notify("[원픽] 주간 공고 글 준비 📝\n%s · 업종 %d개 초안\nPC에 로그인하면 네이버 블로그에 자동으로 임시저장돼요 (관리자 '📝 주간 글'에서 복사도 가능).%s"
                         % (res["label"], n, ("\n⚠️ " + res["warning"]) if res["warning"] else ""))
     except Exception:
         pass

@@ -1,4 +1,4 @@
-// Bizone 쇼츠 렌더러 — template.html 을 Chrome(헤드리스)으로 열어 __setTime(초) 로 한 장씩 찍고 ffmpeg 로 mp4 (2026-12-05)
+// 원픽 쇼츠 렌더러 — template.html 을 Chrome(헤드리스)으로 열어 __setTime(초) 로 한 장씩 찍고 ffmpeg 로 mp4 (2026-12-05)
 //   node render.js --data <주간 JSON> --slug it --out out.mp4 [--fps 30] [--bgm 음악.mp3]
 //   node render.js --data <주간 JSON> --slug it --still 1,6,10,22,26 --out 미리보기폴더   (장면 확인용 PNG)
 // playwright-core 는 playwright-cli 에 딸린 것을 쓰고, 브라우저는 PC 에 깔린 Chrome

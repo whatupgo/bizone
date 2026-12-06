@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-Bizone 안드로이드 앱용 API — /nara/api/app/*  (nara_app._route 가 넘겨줌)
+원픽 안드로이드 앱용 API — /nara/api/app/*  (nara_app._route 가 넘겨줌)
 
 로그인: 사업자번호 + 등록한 연락처 → 회원 DB 의 대표 또는 '함께 쓰는 사람'(연간, 대표 포함 최대 3명)과 맞으면
        그 사람의 이메일로 6자리 인증번호(mail.py)
@@ -180,16 +180,16 @@ def request_code(na, r):
         codes[bizno + ":" + phone] = {"hash": _h(bizno, phone, code), "exp": time.time() + CODE_SEC, "tries": 0}
         na.jwrite(_p("app_codes.json"), codes)
     try:
-        mail.send(email, "[Bizone] 앱 로그인 인증번호 %s" % code,
-                  "Bizone 앱 로그인 인증번호입니다.\n\n    %s\n\n5분 안에 앱에 입력해 주세요.\n"
+        mail.send(email, "[원픽] 앱 로그인 인증번호 %s" % code,
+                  "원픽 앱 로그인 인증번호입니다.\n\n    %s\n\n5분 안에 앱에 입력해 주세요.\n"
                   "본인이 요청하지 않았다면 이 메일은 무시하셔도 됩니다.\n\n"
-                  "— Bizone 조달정보 알림 (조달청·나라장터와 무관한 민간 서비스)\nhttps://bizone.dscloud.biz/" % code)
+                  "— 원픽 조달정보 알림 (조달청·나라장터와 무관한 민간 서비스)\nhttps://bizone.dscloud.biz/" % code)
     except mail.MailError as e:
         with na.locked():
             codes = na.jread(_p("app_codes.json"), {})
             codes.pop(bizno + ":" + phone, None)
             na.jwrite(_p("app_codes.json"), codes)
-        na.alert("[Bizone] 앱 인증번호 메일 발송 실패 ⚠️\n%s (%s)\n%s" % (rec.get("name", ""), rec.get("code", ""), e))
+        na.alert("[원픽] 앱 인증번호 메일 발송 실패 ⚠️\n%s (%s)\n%s" % (rec.get("name", ""), rec.get("code", ""), e))
         return "503 Service Unavailable", {"ok": False, "error": "인증번호 메일을 보내지 못했어요. 잠시 후 다시 시도해 주세요."}
     return "200 OK", {"ok": True, "email": mail.mask_email(email)}
 
@@ -539,7 +539,7 @@ def update_conditions(na, r, rec, user=None):
                            "kinds": kinds, "pre": pre})
         new = find_member(bizno)
     try:
-        na.alert("[Bizone] 앱에서 조건 변경 ✏️\n%s · %s\n구분: %s · 사전규격 %s\n포함: %s%s\n회원번호 %s"
+        na.alert("[원픽] 앱에서 조건 변경 ✏️\n%s · %s\n구분: %s · 사전규격 %s\n포함: %s%s\n회원번호 %s"
                  % (new.get("name", ""), (user or {}).get("name") or new.get("person", ""), kinds, pre, include,
                     ("\n제외: " + exclude) if exclude else "", new.get("code", "")))
     except Exception:
@@ -618,7 +618,7 @@ def change_users(na, r, rec, user, add):
         drop_devices(na, rec.get("bizno"), u["phone"])
         what = "삭제 ➖"
     try:
-        na.alert("[Bizone] 함께 쓰는 사람 %s\n%s (%s)\n%s" % (what, rec.get("name", ""), code, u["name"]))
+        na.alert("[원픽] 함께 쓰는 사람 %s\n%s (%s)\n%s" % (what, rec.get("name", ""), code, u["name"]))
     except Exception:
         pass
     return "200 OK", {"ok": True, "member": member_info(rec, user)}
@@ -756,7 +756,7 @@ def push_test(na, code):
     sent, gone = 0, []
     for th, dev, rec in targets:
         try:
-            r = fcm.send(dev["fcm"], "Bizone 시험 알림", "%s님, 앱 푸시가 잘 연결됐어요." % (rec.get("name") or "회원"),
+            r = fcm.send(dev["fcm"], "원픽 시험 알림", "%s님, 앱 푸시가 잘 연결됐어요." % (rec.get("name") or "회원"),
                          {"type": "test"})
         except fcm.FcmError as e:
             return sent, str(e)

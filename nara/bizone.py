@@ -1096,7 +1096,7 @@ def notify_expired(expired):
         return 0
     import telegram
     lines = ["• %s (%s · %s부터 중지)" % (e["name"], e.get("plan") or "무료", e["until"]) for e in new]
-    telegram.notify("[Bizone] 이용기간 종료로 알림 발송 중지 ⏸\n\n%s\n\n연장신청이 들어오면 입금 확인 후 관리자 페이지에서 승인하세요."
+    telegram.notify("[원픽] 이용기간 종료로 알림 발송 중지 ⏸\n\n%s\n\n연장신청이 들어오면 입금 확인 후 관리자 페이지에서 승인하세요."
                     % "\n".join(lines))
     done["sent"] = sorted(set(done["sent"]) | {key(e) for e in new})
     _jwrite(path, done)
@@ -1315,7 +1315,7 @@ def run_summary(line, test=False):
     push = line.get("push") or {}
     bad = (not line.get("ok")) or member_errs or mail_.get("errors") or push.get("errors") \
         or (mail_.get("error") and "꺼짐" not in mail_["error"]) or push.get("error")
-    out = ["[Bizone] %s자동 실행 %s" % ("시험 " if test else "", "⚠️ 확인 필요" if bad else "✅ 정상"),
+    out = ["[원픽] %s자동 실행 %s" % ("시험 " if test else "", "⚠️ 확인 필요" if bad else "✅ 정상"),
            "%s · %s초" % (line.get("at", ""), line.get("sec", ""))]
     if not line.get("ok"):
         out.append("수집 실패: %s" % (line.get("error") or "알 수 없음"))

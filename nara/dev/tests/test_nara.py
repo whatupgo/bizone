@@ -713,7 +713,7 @@ class TestAutomate(Base):
             rel2 = z.read("xl/worksheets/_rels/sheet2.xml.rels").decode("utf-8")
             z.read("xl/styles.xml")
         self.assertEqual(re.findall(r'<sheet name="([^"]+)"', wb), ["요약", "입찰공고", "사전규격"])   # 낙찰 API 미등록 → 시트 없음
-        self.assertIn("Bizone 맞춤 조달정보", s1)
+        self.assertIn("원픽 맞춤 조달정보", s1)
         self.assertIn("bizone (000001)", s1)
         self.assertIn("&lt;정보화&gt; 전략계획(ISP) 수립", s2)
         self.assertIn("D-4", s2)                                         # 12-07 마감 → 3일 넘음
@@ -744,12 +744,12 @@ class TestAutomate(Base):
         self.assertIn("조달청·나라장터와 무관", m["html"])
         self.assertRegex(m["html"], r'<a href="https://bizone\.dscloud\.biz/"[^>]*><img src="https://bizone\.dscloud\.biz/mail-logo\.png"')
         (name, data, ctype), = m["att"]
-        self.assertEqual(name, "Bizone_맞춤조달정보_20261203.xlsx")
+        self.assertEqual(name, "원픽_맞춤조달정보_20261203.xlsx")
         self.assertTrue(data.startswith(b"PK") and "spreadsheetml" in ctype)
         # 실제 MIME: 텍스트+HTML 대체 본문 + 한글 이름 첨부
         msg = nara_app.mail.build_message("t", "<b>h</b>", [(name, data, ctype)]).as_string()
         self.assertIn("multipart/alternative", msg)
-        self.assertIn("filename*=utf-8''Bizone_", msg)
+        self.assertIn("filename*=utf-8''%EC%9B%90%ED%94%BD_", msg)
         # 해지된 회원은 보내지 않음
         rows = b.member_rows(self.dir)
         rows[0]["cancelled"] = "Y"
@@ -925,10 +925,10 @@ class TestCancelAdmin(SignupBase):
         r = Client().get("/nara/admin")                                       # 비로그인 → 로그인 화면으로 (돌아올 곳 admin)
         self.assertEqual(r["status"], 302)
         self.assertEqual(dict(r["headers"])["Location"], "/nara/login?next=admin")
-        self.assertNotIn(b"Bizone", r["body"])
+        self.assertNotIn("원픽".encode(), r["body"])
         r = u.get("/nara/admin")                                              # 일반 사용자 → 없는 주소처럼
         self.assertEqual(r["status"], 404)
-        self.assertNotIn(b"Bizone", r["body"])
+        self.assertNotIn("원픽".encode(), r["body"])
         self.assertEqual(u.get("/nara/api/admin/members")["status"], 403)
         self.assertEqual(Client().get("/nara/api/admin/members")["status"], 401)
         r = a.get("/nara/admin")
@@ -1109,14 +1109,14 @@ class TestSms(SignupBase):
         self.assertEqual(r["status"], 400)                                      # 설정 전
         self.assertEqual(a.post("/nara/api/admin/sms/save", {"api_key": self.KEY, "api_secret": "", "sender": "01011112222"})["status"], 400)
         r = a.post("/nara/api/admin/sms/save", {"api_key": self.KEY, "api_secret": self.SECRET, "sender": "010-1111-2222",
-                                                 "template": "[Bizone] {사업명} {이름}님 {중지일}부터 중지"})
+                                                 "template": "[원픽] {사업명} {이름}님 {중지일}부터 중지"})
         self.assertTrue(r["json"]["ok"], r["json"])
         st = a.get("/nara/api/admin/sms")["json"]
         self.assertNotIn(self.SECRET, json.dumps(st))                           # Secret 은 화면에 안 나옴
         self.assertNotIn(self.KEY, json.dumps(st))
         self.assertTrue(st["configured"] and st["hasSecret"])
         # 키·Secret 비우고 문구만 바꿔도 유지
-        self.assertTrue(a.post("/nara/api/admin/sms/save", {"sender": "01011112222", "template": "[Bizone] {사업명} {이름}님 {중지일}부터 중지"})["json"]["ok"])
+        self.assertTrue(a.post("/nara/api/admin/sms/save", {"sender": "01011112222", "template": "[원픽] {사업명} {이름}님 {중지일}부터 중지"})["json"]["ok"])
         self.assertEqual(sms.load()["api_secret"], self.SECRET)
         rows = self.rows()
         rows[0]["joined"] = "2026-01-05 10:00:00"
@@ -1128,7 +1128,7 @@ class TestSms(SignupBase):
         self.assertEqual(r["json"]["sent"], 1)
         msg = fake.calls[0]["payload"]["message"]
         self.assertEqual((msg["to"], msg["from"]), ("01012345678", "01011112222"))
-        self.assertEqual(msg["text"], "[Bizone] 가나정보 홍길동님 2026-02-05부터 중지")
+        self.assertEqual(msg["text"], "[원픽] 가나정보 홍길동님 2026-02-05부터 중지")
         self.assertRegex(fake.calls[0]["auth"], r"^HMAC-SHA256 apiKey=%s, date=\S+Z, salt=[0-9a-f]+, signature=[0-9a-f]{64}$" % self.KEY)
         m = a.get("/nara/api/admin/members")["json"]["members"][0]
         self.assertTrue(m["_smsAt"])                                            # 보낸 기록이 목록에 보임
@@ -1156,7 +1156,7 @@ class TestTelegram(SignupBase):
         def f(token, method, params=None):
             calls.append({"token": token, "method": method, "params": dict(params or {})})
             if method == "getMe":
-                return {"id": 1, "username": "bizone_alert_bot", "first_name": "Bizone 알림"}
+                return {"id": 1, "username": "bizone_alert_bot", "first_name": "원픽 알림"}
             if method == "getUpdates":
                 return [] if (params or {}).get("offset") else list(updates or [])
             if method == "sendMessage" and fail_send:
@@ -1619,7 +1619,7 @@ class TestWeekly(Base):
             self.assertEqual(c.post("/nara/api/blogbot/notify", {"text": "  "}, headers=good)["status"], 400)
             r = c.post("/nara/api/blogbot/notify", {"text": "임시저장 3개\x07" + "가" * 900}, headers=good)["json"]
             self.assertTrue(r["ok"] and r["sent"])
-            self.assertTrue(sent[0].startswith("[Bizone 블로그] 임시저장 3개가") and len(sent[0]) <= 620)
+            self.assertTrue(sent[0].startswith("[원픽 블로그] 임시저장 3개가") and len(sent[0]) <= 620)
             for _ in range(5):
                 c.post("/nara/api/blogbot/notify", {"text": "y"}, headers=good)
             self.assertEqual(c.post("/nara/api/blogbot/notify", {"text": "z"}, headers=good)["status"], 429)

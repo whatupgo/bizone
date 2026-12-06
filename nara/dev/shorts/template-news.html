@@ -2,8 +2,8 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<!-- Bizone 쇼츠 — 뉴스형 (조달 위클리 뉴스, 1080×1920). render.js --template template-news.html. 애니메이션은 전부 __setTime(초) 계산. 2026-12-05
-     실제 방송사 로고·이름을 흉내 내지 않음 (Bizone 조달 위클리 자체 브랜드) -->
+<!-- 원픽 쇼츠 — 뉴스형 (조달 위클리 뉴스, 1080×1920). render.js --template template-news.html. 애니메이션은 전부 __setTime(초) 계산. 2026-12-05
+     실제 방송사 로고·이름을 흉내 내지 않음 (원픽 조달 위클리 자체 브랜드) -->
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 <style>
 :root{--navy:#0A1430;--navy2:#13224D;--red:#E5243B;--gold:#FFC53D;--mint:#00E0A4;--bg1:#1D3270;--bg2:#2A1B6E;--bg3:#0C1838;--brand:#4B3BFF;--ink:#0F1730;--gray:#5B6585;--line:#DDE2EE}
@@ -97,7 +97,7 @@ body{font-family:"Pretendard Variable",Pretendard,"Malgun Gothic",sans-serif;col
 <div class="beam" id="be1" style="left:120px"></div><div class="beam" id="be2" style="left:640px"></div>
 <div id="net">
   <div class="live"><i id="dot"></i>NEWS</div>
-  <div class="name"><svg viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#4B3BFF"/><path d="M22 14h14c7 0 11 4 11 9 0 4-2 6-5 7 4 1 7 4 7 9 0 7-5 11-13 11H22z" fill="#fff"/><circle cx="46" cy="18" r="6" fill="#00E0A4"/></svg>조달 위클리<small>BIZONE</small></div>
+  <div class="name"><svg viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#140F3D"/><circle cx="32" cy="32" r="19.76" fill="none" stroke="#FFFFFF" stroke-width="6.24"/><circle cx="32" cy="32" r="9.36" fill="none" stroke="#9D91FF" stroke-width="4.16"/><circle cx="32" cy="32" r="3.74" fill="#9D91FF"/></svg>조달 위클리<small>WONPICK</small></div>
   <div class="clock" id="clock"></div>
 </div>
 <div id="stage"></div>
@@ -138,7 +138,7 @@ function scene(dur, cls, html){ S.push({s: t0, e: t0 + dur, cls, html}); t0 += d
 
 const topWon = won(bids[0] ? bids[0].amount : 0), nB = (+C.bids || 0).toLocaleString("ko-KR"), nP = (+C.pre || 0).toLocaleString("ko-KR");
 scene(3.0, "open", pick([      // 오프닝 3가지: 주간 결산 / 질문형 / 금액 먼저
-  `<div class="k" data-fx="fade" data-at=".1">BIZONE 조달 위클리</div>
+  `<div class="k" data-fx="fade" data-at=".1">WONPICK 조달 위클리</div>
    <div class="t" data-fx="pop" data-at=".25">${E(sec.split("·")[0])}<br><span>주간 결산</span></div>`,
   `<div class="k" data-fx="fade" data-at=".1">${E(sec)} · 이번 주 질문</div>
    <div class="t" data-fx="pop" data-at=".25" style="font-size:118px">최대 공고는<br><span>얼마일까?</span></div>`,
@@ -180,12 +180,12 @@ if (ags.length) scene(3.6, "ag", `
   <div class="lbl gold" data-fx="left" data-at=".05" style="margin-bottom:30px">가장 활발한 발주처</div>
   ${ags.map((a, i) => `<div class="row" data-fx="left" data-at="${.25 + i * .22}"><span class="n">${i + 1}</span><span class="nm">${E(a[0])}</span><span class="c"><span data-count="${+a[1]||0}" data-at="${.4 + i * .22}" data-dur=".8"></span><small>건</small></span></div>`).join("")}`);
 scene(4.6, "close", `
-  <svg data-fx="pop" data-at=".05" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#4B3BFF"/><path d="M22 14h14c7 0 11 4 11 9 0 4-2 6-5 7 4 1 7 4 7 9 0 7-5 11-13 11H22z" fill="#fff"/><circle cx="46" cy="18" r="6" fill="#00E0A4"/></svg>
+  <svg data-fx="pop" data-at=".05" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#140F3D"/><circle cx="32" cy="32" r="19.76" fill="none" stroke="#FFFFFF" stroke-width="6.24"/><circle cx="32" cy="32" r="9.36" fill="none" stroke="#9D91FF" stroke-width="4.16"/><circle cx="32" cy="32" r="3.74" fill="#9D91FF"/></svg>
   <div class="h" data-fx="up" data-at=".25">내 업종 공고는<br><em>매일 아침 알림</em>으로</div>
   <div class="p" data-fx="up" data-at=".5">키워드로 고른 나라장터 입찰공고를<br>앱 · 메일로 받아보세요</div>
   <div class="u" data-fx="pop" data-at=".8">bizone.dscloud.biz</div>
-  <div class="by" data-fx="fade" data-at="1">Bizone 데이터룸 · 조달 위클리</div>
-  <div class="disc" data-fx="fade" data-at="1.1">Bizone은 조달청·나라장터와 무관한 민간 서비스입니다. 공고 내용은 반드시 나라장터 원문으로 확인하세요.</div>`);
+  <div class="by" data-fx="fade" data-at="1">원픽 데이터룸 · 조달 위클리</div>
+  <div class="disc" data-fx="fade" data-at="1.1">원픽은 조달청·나라장터와 무관한 민간 서비스입니다. 공고 내용은 반드시 나라장터 원문으로 확인하세요.</div>`);
 const TOTAL = t0;
 
 // 자막 띠 내용 (두 번 이어 붙여 끊김 없이 흐름)

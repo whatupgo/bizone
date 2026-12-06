@@ -16,7 +16,7 @@ import zipfile
 
 import bizone
 
-BRAND, INK, MUTED, LINE, SOFT, ZEBRA, HOT = "4B3BFF", "140F3D", "6B6890", "E6E4F2", "F1EFFF", "FAF9FF", "FF5A5F"
+BRAND, INK, MUTED, LINE, SOFT, ZEBRA, HOT = "5B47F0", "140F3D", "6B6890", "E6E4F2", "F1EFFF", "FAF9FF", "FF5A5F"
 HOME = "https://bizone.dscloud.biz/"
 LOGO = HOME + "mail-logo.png"   # 홈페이지에 올린 로고(360x88, 원본 bizone-home/mail-logo-src.html) — 누르면 홈페이지
 STATE_FILE = "mail_daily.json"
@@ -295,7 +295,7 @@ def write_member_book(path, m, got, today, period, cond):
     when = "%s(%s)" % (today.strftime("%Y-%m-%d"), WEEK[today.weekday()])
     keys = [k for k in ("bid", "pre", "award") if k in got]
     widths = [16] + [18] * 4
-    rows = [[("Bizone 맞춤 조달정보", "title")],
+    rows = [[("원픽 맞춤 조달정보", "title")],
             [("%s · 조달청·나라장터와 무관한 민간 서비스 · %s" % (when, HOME), "muted")], [],
             [("회원", "label"), ("%s (%s)" % (m.get("name", ""), m.get("code", "")), "value")] + [("", "value")] * 3,
             [("수집 기간", "label"), (period, "value")] + [("", "value")] * 3,
@@ -361,7 +361,7 @@ def _item_rows(items, kind, today, limit):
                                           "의견마감 " + _short(it.get("opninRgstClseDt"))) if x)
         hot = left is not None and 0 <= left <= URGENT_DAYS
         badge = ('<span style="display:inline-block;min-width:44px;text-align:center;padding:3px 6px;border-radius:6px;font-size:12px;'
-                 'font-weight:700;background:%s;color:%s">%s</span>' % ("#FFE9EA" if hot else "#F1EFFF", "#E5484D" if hot else "#4B3BFF",
+                 'font-weight:700;background:%s;color:%s">%s</span>' % ("#FFE9EA" if hot else "#F1EFFF", "#E5484D" if hot else "#5B47F0",
                                                                         _e(label or "-")))
         t = ('<a href="%s" style="color:#140F3D;text-decoration:none;font-weight:600">%s</a>' % (_e(url), _e(title))) if url else _e(title)
         out.append('<tr><td style="padding:10px 8px 10px 0;vertical-align:top;width:56px">%s</td>'
@@ -379,7 +379,7 @@ def build_mail(rec, m, got, today, stop=None):
         parts.append("사전규격 %d건" % sm["pre"])
     if sm["award"] is not None:
         parts.append("낙찰결과 %d건" % sm["award"])
-    subject = "[Bizone] %s 맞춤 조달정보 — %s" % (when, " · ".join(parts))
+    subject = "[원픽] %s 맞춤 조달정보 — %s" % (when, " · ".join(parts))
     name = rec.get("name", "") or m.get("name", "")
     person = rec.get("person", "")
     hello = "%s %s님" % (name, person) if person else "%s 담당자님" % name
@@ -391,19 +391,19 @@ def build_mail(rec, m, got, today, stop=None):
     renew = ""
     if stop and 0 <= (stop - today).days <= 7:
         renew = ('<div style="margin:18px 0 0;padding:14px 16px;border-radius:12px;background:#FFF6E5;color:#7A5200;font-size:13px">'
-                 '이용기간이 <b>%s</b>에 끝나요. 계속 받아보시려면 <a href="%s#renew" style="color:#4B3BFF;font-weight:700">연장신청</a>을 해 주세요.'
+                 '이용기간이 <b>%s</b>에 끝나요. 계속 받아보시려면 <a href="%s#renew" style="color:#5B47F0;font-weight:700">연장신청</a>을 해 주세요.'
                  '</div>' % (_e((stop - datetime.timedelta(days=1)).strftime("%Y-%m-%d")), HOME))
     if m.get("results") is False:                  # 무료 요금제 안내 (bizone.plan_limit)
         cut = (m.get("limited") or {}).get("keywords") or []
         renew += ('<div style="margin:12px 0 0;padding:14px 16px;border-radius:12px;background:#F1EFFF;color:#2A2560;font-size:13px">'
                   '무료 체험은 관심 키워드 %d개와 입찰공고만 보내 드려요%s. 사전규격·낙찰결과까지 받으시려면 '
-                  '<a href="%s#renew" style="color:#4B3BFF;font-weight:700">월간·연간으로 연장</a>해 주세요.</div>'
+                  '<a href="%s#renew" style="color:#5B47F0;font-weight:700">월간·연간으로 연장</a>해 주세요.</div>'
                   % (bizone.FREE_KEYWORDS, _e(" (적용 안 된 키워드: %s)" % ", ".join(cut)) if cut else "", HOME))
     tiles = "".join(
         '<td style="padding:4px"><div style="background:#F1EFFF;border-radius:12px;padding:14px 6px;text-align:center">'
         '<div style="font-size:12px;color:#6B6890">%s</div><div style="font-size:26px;font-weight:800;color:%s;margin-top:2px">%s</div>'
         '</div></td>' % (lbl, color, _e(v))
-        for lbl, v, color in [("입찰공고", sm["bid"], "#4B3BFF"), ("사전규격", sm["pre"], "#00A57A"),
+        for lbl, v, color in [("입찰공고", sm["bid"], "#5B47F0"), ("사전규격", sm["pre"], "#00A57A"),
                               ("낙찰결과", sm["award"], "#B07600"), ("마감 %d일 이내" % URGENT_DAYS, len(sm["urgent"]), "#E5484D")]
         if v is not None)
     sec = ""
@@ -430,10 +430,10 @@ def build_mail(rec, m, got, today, stop=None):
         'border:1px solid #E6E4F2;overflow:hidden">'
         '<tr><td style="padding:18px 28px 16px;background:#FFFFFF">'
         '<a href="%s" target="_blank" style="text-decoration:none;color:#140F3D;font-size:22px;font-weight:800">'
-        '<img src="%s" width="180" height="44" alt="Bizone" style="display:block;border:0;outline:none;width:180px;height:44px"></a>'
+        '<img src="%s" width="180" height="44" alt="원픽" style="display:block;border:0;outline:none;width:180px;height:44px"></a>'
         '</td></tr>'
-        '<tr><td style="background:#4B3BFF;background:linear-gradient(135deg,#4B3BFF,#7B6CFF);padding:24px 28px;color:#FFFFFF">'
-        '<div style="font-size:13px;opacity:.85">Bizone 조달정보 알림</div>'
+        '<tr><td style="background:#5B47F0;background:linear-gradient(135deg,#5B47F0,#9D91FF);padding:24px 28px;color:#FFFFFF">'
+        '<div style="font-size:13px;opacity:.85">원픽 조달정보 알림</div>'
         '<div style="font-size:22px;font-weight:800;margin-top:4px">%s 맞춤 조달정보</div></td></tr>'
         '<tr><td style="padding:24px 28px">'
         '<p style="margin:0 0 16px;font-size:15px">%s, 오늘 조건에 맞는 공고를 정리해 드려요.</p>'
@@ -444,9 +444,9 @@ def build_mail(rec, m, got, today, stop=None):
         '<span style="color:#6B6890">받는 조건 · %s</span></div>'
         '</td></tr>'
         '<tr><td style="padding:18px 28px;border-top:1px solid #E6E4F2;font-size:11px;line-height:1.6;color:#6B6890">'
-        '조건 변경·해지는 <a href="%s" style="color:#4B3BFF">bizone.dscloud.biz</a> 에서 할 수 있어요. '
-        '이 메일은 Bizone 서비스 신청 회원에게 매일 저녁 발송됩니다.<br>'
-        'Bizone 조달정보 알림은 조달청·나라장터와 무관한 민간 서비스이며, 공고 내용은 반드시 나라장터 원문으로 확인하세요.'
+        '조건 변경·해지는 <a href="%s" style="color:#5B47F0">bizone.dscloud.biz</a> 에서 할 수 있어요. '
+        '이 메일은 원픽 서비스 신청 회원에게 매일 저녁 발송됩니다.<br>'
+        '원픽 조달정보 알림은 조달청·나라장터와 무관한 민간 서비스이며, 공고 내용은 반드시 나라장터 원문으로 확인하세요.'
         '</td></tr></table></td></tr></table></body></html>'
         % (_e(subject), HOME, LOGO, _e(when), _e(hello), tiles, renew, sec, _e(cond), HOME))
     lines = ["%s, %s 맞춤 조달정보입니다." % (hello, when), "", " · ".join(parts), ""]
@@ -456,12 +456,12 @@ def build_mail(rec, m, got, today, stop=None):
     for it in pres[:5]:
         lines.append("[사전 %s] %s" % (dday(it.get("opninRgstClseDt"), today)[0] or "-", str(it.get("prdctClsfcNoNm", "")).strip()))
     lines += ["", "전체 목록은 첨부한 엑셀 파일에 있어요.", "받는 조건: " + cond, "",
-              "— Bizone 조달정보 알림 (조달청·나라장터와 무관한 민간 서비스)", HOME]
+              "— 원픽 조달정보 알림 (조달청·나라장터와 무관한 민간 서비스)", HOME]
     return subject, "\n".join(lines), body
 
 
 def attach_name(today):
-    return "Bizone_맞춤조달정보_%s.xlsx" % today.strftime("%Y%m%d")
+    return "원픽_맞춤조달정보_%s.xlsx" % today.strftime("%Y%m%d")
 
 
 # ======================================================================= 발송

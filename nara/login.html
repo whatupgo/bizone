@@ -51,7 +51,7 @@ const post = (a, obj) => fetch("api/" + a, {method:"POST", credentials:"same-ori
   headers:{"Content-Type":"application/json","X-Requested-With":"nara"}, body: JSON.stringify(obj)});
 // 로그인 뒤 갈 곳 — 정해진 곳만 (다른 사이트로 보내는 악용 방지)
 const NEXT = new URLSearchParams(location.search).get("next") === "admin" ? "admin" : "./";
-if (NEXT === "admin") { document.querySelector("h1").textContent = "Bizone 관리자 로그인"; $("sub").textContent = "관리자 계정으로 로그인하세요."; }
+if (NEXT === "admin") { document.querySelector("h1").textContent = "원픽 관리자 로그인"; $("sub").textContent = "관리자 계정으로 로그인하세요."; }
 
 (async () => {
   try {
