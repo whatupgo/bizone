@@ -183,6 +183,18 @@ class TestD2bLink(Base):
         self.assertEqual(others.dapa_bid(dict(row, pblancDate=""))["bidNtceDtlUrl"], others.DAPA_LIST["물품"])   # 값이 모자라면 목록만
         self.assertEqual(others.dapa_bid(dict(row, pblancNo="a&b"))["bidNtceDtlUrl"], others.DAPA_LIST["물품"])
 
+    def test_old_links_fixed(self):
+        """예전에 모은 방위사업청 공고(업무별 목록 주소)도 앱 사본·수집 정보 조회에서 걸러진 목록으로"""
+        import others, bizone
+        old = {"_출처": "방위사업청", "_구분": "용역", "_원번호": "LKQ0031-1", "bidNtceDt": "2026-11-27 00:00:00",
+               "bidNtceDtlUrl": others.DAPA_LIST["용역"]}
+        self.assertIn("search_numb=LKQ0031", others.fix_d2b_url(old)["bidNtceDtlUrl"])
+        self.assertIn("date_from=20261127", others.fix_d2b_url(old)["bidNtceDtlUrl"])
+        g2b = {"bidNtceDtlUrl": "https://www.g2b.go.kr/x"}
+        self.assertIs(others.fix_d2b_url(g2b), g2b)
+        self.assertIn("search_numb=LKQ0031", bizone.fix_url(others.DAPA_LIST["용역"], "D2B2026LKQ0031", "2026-11-27 09:00"))
+        self.assertEqual(bizone.fix_url(others.DAPA_LIST["용역"]), others.DAPA_LIST["용역"])
+
 
 class TestAuth(Base):
     def test_setup_only_once_and_only_internal(self):

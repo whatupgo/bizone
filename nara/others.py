@@ -44,6 +44,16 @@ def d2b_link(kind, it):
     return base + "&" + urllib.parse.urlencode({"numb_divs": "1", "search_numb": no, "date_divs": "0", "date_from": day, "date_to": day})
 
 
+def fix_d2b_url(it):
+    """예전에 수집한 방위사업청 입찰공고(업무별 목록 주소)도 걸러진 목록 주소로 — 원번호(공고번호-차수)·공고일로 다시 만듦"""
+    url = str(it.get("bidNtceDtlUrl") or "")
+    if it.get("_출처") != "방위사업청" or "search_numb=" in url or url not in set(DAPA_LIST.values()) | {DAPA_URL}:
+        return it
+    no = str(it.get("_원번호") or "").rsplit("-", 1)[0]
+    new = d2b_link(it.get("_구분", ""), {"pblancNo": no, "pblancDate": it.get("bidNtceDt", "")})
+    return dict(it, bidNtceDtlUrl=new) if "search_numb=" in new else it
+
+
 LH_NAME = "한국토지주택공사"
 SPEC_DAYS = 30            # LH 사전규격: 의견마감이 이 날 수 안에 있는 것
 SEEN_FILE = "others_seen.json"

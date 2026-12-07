@@ -332,7 +332,7 @@ def query(f, export=False):
     items = []
     for r in rows:
         x = {"cat": r[0], "date": r[1], "deadline": r[2], "title": r[3], "agency": r[4] or r[5], "inst": r[5], "amount": r[6] or None,
-             "no": bizone.shown_no(r[7])[0], "source": bizone.shown_no(r[7])[1], "url": bizone.fix_url(r[8])}
+             "no": bizone.shown_no(r[7])[0], "source": bizone.shown_no(r[7])[1], "url": bizone.fix_url(r[8], *(() if kind == "award" else (r[7], r[1])))}
         if kind == "award":
             x.update(winner=r[9], rate=r[10], bidders=r[11], bizno=r[12] if str(r[12]).isdigit() else "")
         else:

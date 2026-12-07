@@ -223,10 +223,17 @@ def shown_no(no):
     return no, "나라장터"
 
 
-def fix_url(u):
-    """12-07 이전에 모은 LH 사전규격은 LH 첫 화면 주소 → 사전규격공개 목록으로"""
+def fix_url(u, no="", day=""):
+    """12-07 이전에 모은 LH 사전규격은 LH 첫 화면 주소 → 사전규격공개 목록으로.
+    방위사업청 입찰공고(no = 'D2B<연도><공고번호>', day = 공고일)는 업무별 목록 → 그 공고만 걸러진 목록으로"""
     u = str(u or "")
-    return others.LH_PRE_LIST if u.rstrip("/") == others.LH_URL.rstrip("/") else u
+    if u.rstrip("/") == others.LH_URL.rstrip("/"):
+        return others.LH_PRE_LIST
+    no = str(no or "")
+    kind = {v: k for k, v in others.DAPA_LIST.items()}.get(u)
+    if kind and no.startswith("D2B") and len(no) > 7 and day:
+        return others.d2b_link(kind, {"pblancNo": no[7:], "pblancDate": day})
+    return u
 
 
 def notice_no(it):

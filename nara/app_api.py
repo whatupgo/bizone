@@ -26,6 +26,7 @@ import time
 
 import bizone
 import mail
+import others
 
 CODE_SEC, CODE_TRIES = 300, 5
 RATE = {"ip": (10, 600), "biz": (10, 3600)}    # IP당 10분 10회, 사업자번호당 1시간 10회 (인증번호 요청 — 한 회사 최대 3명)
@@ -51,7 +52,7 @@ BID_KEYS = ("_구분", "bidNtceNo", "bidNtceOrd", "bidNtceNm", "ntceInsttNm", "d
             "bidNtceDt", "bidClseDt", "opengDt", "cntrctCnclsMthdNm", "bidNtceDtlUrl", "_출처", "_원번호")
 PRE_KEYS = ("_구분", "bfSpecRgstNo", "prdctClsfcNoNm", "orderInsttNm", "rlDminsttNm", "asignBdgtAmt", "rcptDt",
             "opninRgstClseDt", "specDocFileUrl1", "_출처", "_원번호")
-INDEX_V = 3                                      # 2026-12-07 LH·방위사업청 출처·원번호·상세주소 보관
+INDEX_V = 4                                      # 2026-12-07 LH·방위사업청 출처·원번호·상세주소 보관 / 4: 예전 방위사업청 공고 주소도 걸러진 목록으로
 AWARD_KEYS = ("_구분", "bidNtceNo", "bidNtceOrd", "bidClsfcNo", "rbidNo", "bidNtceNm", "ntceInsttNm", "dminsttNm",
               "prtcptCnum", "bidwinnrNm", "bidwinnrBizno", "sucsfbidAmt", "sucsfbidRate", "rlOpengDt", "fnlSucsfDate",
               "_출처", "_원번호", "bidNtceDtlUrl")
@@ -342,6 +343,8 @@ def _day_index(day):
         if re.fullmatch(r"\d{12}", end):
             ends.append(end)
         out[key] = [{k: it.get(k) for k in keys if it.get(k) not in (None, "")} for it in raw.get("items", [])]
+        if key == "bids":                            # 예전 방위사업청 공고 주소 → 그 공고만 걸러진 목록 (2026-12-07)
+            out[key] = [others.fix_d2b_url(it) for it in out[key]]
     if ends:                                         # 받은 시각 = 수집 기간 끝 (예약 실행 시각)
         e = max(ends)
         out["received"] = "%s-%s-%s %s:%s" % (e[:4], e[4:6], e[6:8], e[8:10], e[10:12])
