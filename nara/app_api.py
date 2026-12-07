@@ -496,7 +496,8 @@ def public_top(n=TOP_N, days=TOP_DAYS, now=None):
                     continue
                 seen.add(nid)
                 items.append({"kind": kind, "cat": it.get("_구분", ""), "title": title[:120],
-                              "agency": str(it.get(agency_k, "")).strip()[:60], "amount": int(amount), "deadline": deadline})
+                              "agency": str(it.get(agency_k, "")).strip()[:60], "amount": int(amount), "deadline": deadline,
+                              "source": it.get("_출처") or "나라장터"})
     items.sort(key=lambda x: (-x["amount"], x["deadline"]))
     return {"ok": True, "items": items[:n], "updated": updated}
 

@@ -307,7 +307,7 @@ class TestAppNotices(AppBase):
         items = r["json"]["items"]
         self.assertEqual(len(items), 10)
         self.assertEqual(items[0], {"kind": "pre", "cat": "물품", "title": "사전규격 큰 것", "agency": "다라청",
-                                    "amount": 5000000000, "deadline": fut(2)[:16]})
+                                    "amount": 5000000000, "deadline": fut(2)[:16], "source": "나라장터"})
         self.assertEqual([x["title"] for x in items[1:4]], ["공고 11", "공고 10", "공고 9"])
         self.assertNotIn("마감 지난 큰 공고", json.dumps(items, ensure_ascii=False))
         self.assertNotIn("단가계약", json.dumps(items, ensure_ascii=False))
