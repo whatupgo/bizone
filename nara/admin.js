@@ -590,6 +590,72 @@ $("#pPromo").addEventListener("change", async e => {
   toast(e.target.checked ? "올림으로 표시했습니다" : "표시를 지웠습니다"); loadPromo(true);
 });
 
+/* ---------- 📢 공지 · 원문 사이트 상태 (notice.py) ---------- */
+const NT_LV = {down: ["🔴 장애", "p-err"], maint: ["🟡 점검", "p-wait"], info: ["🔵 안내", "p-month"]};
+let NOTICES = [];
+function ntShow(r){
+  NOTICES = r.items || [];
+  const down = (r.sites || []).filter(s => s.down);
+  $("#siteBadge").hidden = !down.length;
+  $("#ntSites").innerHTML = `<div class="tablewrap" style="max-height:none"><table style="min-width:0"><thead><tr><th>사이트</th><th>상태</th><th>마지막 점검</th><th>결과</th><th>마지막 정상</th></tr></thead><tbody>${
+    (r.sites || []).map(s => `<tr><td><a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.name)}</a></td>
+      <td>${s.down ? `<span class="pill p-err">응답 없음</span> ${esc(s.since || "")}부터` : !s.checked ? '<span class="pill p-off">아직 점검 안 함</span>'
+        : s.fails ? `<span class="pill p-wait">실패 ${s.fails}번</span>` : '<span class="pill p-on">정상</span>'}</td>
+      <td>${esc(s.checked || "-")}</td><td>${esc(s.why || "-")}</td><td>${esc(s.lastOk || "-")}</td></tr>`).join("")}</tbody></table></div>`;
+  $("#ntSiteHint").innerHTML = `앱이 상태를 물을 때(${r.checkEvery}분 간격)와 매시간 수집 뒤에 첫 화면 접속을 시험합니다. 연속 ${r.failN}번 실패하면 '응답 없음' → 앱 자동 안내 + 텔레그램.`;
+  $("#ntList").innerHTML = NOTICES.length ? NOTICES.map(n => `<tr${n.active ? "" : ' style="opacity:.55"'}>
+    <td>${n.active ? '<span class="pill p-on">보이는 중</span>' : (n.start > new Date().toISOString().slice(0, 16).replace("T", " ") ? '<span class="pill p-wait">예약</span>' : '<span class="pill p-off">끝남</span>')}</td>
+    <td><span class="pill ${NT_LV[n.level][1]}">${NT_LV[n.level][0]}</span></td><td>${esc((r.siteNames || {})[n.site] || n.site)}</td>
+    <td><b>${esc(n.title)}</b>${n.body ? `<div class="hint" style="margin:2px 0 0">${esc(n.body)}</div>` : ""}</td>
+    <td>${esc(n.start)} ~ ${esc(n.end || "내릴 때까지")}</td><td>${esc(n.by || "")}</td>
+    <td style="white-space:nowrap"><button class="btn sm" data-nt-edit="${esc(n.id)}">수정</button>
+      ${n.active ? `<button class="btn sm" data-nt-end="${esc(n.id)}">지금 내리기</button>` : ""}
+      <button class="btn sm" data-nt-del="${esc(n.id)}">삭제</button></td></tr>`).join("")
+    : '<tr><td colspan="7" class="empty">아직 공지가 없습니다</td></tr>';
+}
+async function loadNotices(){
+  const r = await get("api/admin/notices");
+  if (!r.ok) { $("#ntSites").innerHTML = `<div class="empty">${esc(r.error || "불러오지 못했습니다")}</div>`; return; }
+  ntShow(r);
+}
+const ntLocal = s => s ? s.replace(" ", "T") : "";
+function ntReset(){
+  $("#ntId").value = ""; $("#ntTitle").value = ""; $("#ntBody").value = ""; $("#ntStart").value = ""; $("#ntEnd").value = "";
+  $("#ntLevel").value = "info"; $("#ntSite").value = "all";
+  $("#ntFormTitle").textContent = "📢 새 공지"; $("#ntSave").textContent = "공지 올리기"; $("#ntCancel").hidden = true;
+}
+$("#ntCancel").onclick = ntReset;
+$("#ntCheck").onclick = async () => {
+  $("#ntCheck").disabled = true; $("#ntCheck").textContent = "점검 중…";
+  const r = await post("api/admin/sites/check", {});
+  $("#ntCheck").disabled = false; $("#ntCheck").textContent = "지금 점검";
+  if (!r.ok) { alert(r.error || "점검하지 못했습니다"); return; }
+  ntShow(r); toast("점검했습니다");
+};
+$("#ntSave").onclick = async () => {
+  const title = $("#ntTitle").value.trim();
+  if (!title) { $("#ntTitle").focus(); return; }
+  const r = await post("api/admin/notices/save", {id: $("#ntId").value, level: $("#ntLevel").value, site: $("#ntSite").value, title,
+    body: $("#ntBody").value, start: $("#ntStart").value.replace("T", " "), end: $("#ntEnd").value.replace("T", " ")});
+  if (!r.ok) { alert(r.error || "저장하지 못했습니다"); return; }
+  toast($("#ntId").value ? "공지를 고쳤어요" : "공지를 올렸어요 — 앱에 바로 보여요"); ntReset(); ntShow(r);
+};
+$("#pNotices").addEventListener("click", async e => {
+  const ed = e.target.closest("[data-nt-edit]"), en = e.target.closest("[data-nt-end]"), dl = e.target.closest("[data-nt-del]");
+  if (ed) {
+    const n = NOTICES.find(x => x.id === ed.dataset.ntEdit); if (!n) return;
+    $("#ntId").value = n.id; $("#ntLevel").value = n.level; $("#ntSite").value = n.site; $("#ntTitle").value = n.title; $("#ntBody").value = n.body || "";
+    $("#ntStart").value = ntLocal(n.start); $("#ntEnd").value = ntLocal(n.end);
+    $("#ntFormTitle").textContent = "✏️ 공지 고치기"; $("#ntSave").textContent = "고친 내용 저장"; $("#ntCancel").hidden = false;
+    $("#ntTitle").focus(); return;
+  }
+  if (en || dl) {
+    if (dl && !confirm("이 공지를 지울까요? (앱에서도 바로 사라집니다)")) return;
+    const r = await post(en ? "api/admin/notices/end" : "api/admin/notices/delete", {id: (en || dl).dataset[en ? "ntEnd" : "ntDel"]});
+    if (!r.ok) alert(r.error || "처리하지 못했습니다"); else { ntShow(r); toast(en ? "공지를 내렸어요" : "지웠어요"); }
+  }
+});
+
 /* ---------- 파트너 소개 코드 ---------- */
 async function loadPartners(){
   const r = await get("api/admin/partners");
@@ -831,12 +897,13 @@ document.querySelectorAll(".tab").forEach(t => t.onclick = () => {
   if (t.dataset.tab === "weekly") loadWeekly();
   if (t.dataset.tab === "promo") loadPromo(true);
   if (t.dataset.tab === "partners") loadPartners();
+  if (t.dataset.tab === "notices") loadNotices();
   if (t.dataset.tab === "notify") loadTelegram();
   if (t.dataset.tab === "mail") loadMail();
   $("#pgTitle").textContent = t.querySelector(".lbl").textContent; $("#pgDesc").textContent = t.dataset.desc || "";
   history.replaceState(null, "", "#" + t.dataset.tab);
 });
-loadTelegram(); loadMail(); loadSms(); loadPromo();
+loadTelegram(); loadMail(); loadSms(); loadPromo(); loadNotices();
 if (location.hash.length > 1) { const t = document.querySelector(`.tab[data-tab="${location.hash.slice(1)}"]`); if (t) t.click(); }
 $("#logout").onclick = async () => { await post("api/logout"); location.href = "login"; };
 get("api/me").then(r => { $("#me").textContent = r.user || ""; if ($("#acUser")) $("#acUser").value = r.user || ""; if (r.user) $("#meIcon").textContent = r.user.slice(0, 1).toUpperCase(); });

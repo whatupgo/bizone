@@ -449,3 +449,13 @@ python dev\seed.py --reset   # dev/data 초기화
 - **낙찰 축하 카드·월간 동향**(PC `dev/showcase/make.ps1 -Kind congrats|monthly`, 토큰 = naver_blog/token.txt): `blogbot/congrats?week=` · `blogbot/monthly?ym=`
   → `D:\projects\원픽홍보\03_이미지\낙찰축하\<주>\card-NN.png+글.txt` · `04_보도자료\월간동향\<YYYYMM>\report.png+보도자료.txt`. '각 수요기관'은 기관 순위·증가 기관에서 뺌.
   자동: auto.ps1 의 `showcase` 단계(기본 단계, 카드뉴스 다음) — 축하 카드는 그 주 것이 없을 때, 월간은 매달 5일부터 지난달 것이 없을 때만 만들고 텔레그램(-Notify). 관리자 홍보 현황에서 '낙찰 축하·월간 동향' 다시 실행 가능
+
+## 서비스 공지 · 원문 사이트 자동 점검 (`notice.py`, 2026-12-07) — 국방전자조달 장애 때 사용자 요청
+- 관리자 **📢 공지 · 사이트 상태** 탭('발송 · 연결'): 공지 = `data/notices.json` {level down|maint|info, site all|g2b|d2b|lh, title, body, start, end(비면 무기한), by}.
+  API `GET api/admin/notices`(공지 + 사이트 상태), POST `notices/save {id?…}`·`notices/end {id}`(지금 내리기)·`notices/delete {id}`·`sites/check`(지금 점검). 끝난 지 90일 지난 공지는 저장 때 정리
+- 자동 점검: 나라장터·국방전자조달·LH 첫 화면 GET(6초, 실패면 바로 한 번 더). 연결 끊김·시간 초과·빈 응답·5xx = 실패, 인증서 오류·4xx 는 살아 있음.
+  **연속 2번(FAIL_N) 실패 → 응답 없음** → 앱 자동 안내 + 텔레그램, 다시 응답하면 자동 해제 + 텔레그램. 상태 `data/site_status.json`(`_busy` 로 동시 점검 막음)
+  점검 시점: 앱 `GET app/status` 때 10분(CHECK_EVERY) 지났으면 + 매시간 수집 끝(`bizone.py --hourly`) + 관리자 '지금 점검'. 따로 예약 작업 없음(밤·주말엔 앱 요청 있을 때만)
+- 앱 `GET app/status` → {notices: 지금 보이는 공지(장애→점검→안내), down: 응답 없는 사이트}. 앱(`StatusRepository`)은 피드가 보일 때 1분 간격으로 받아
+  피드 맨 위 띠·상세 '원문 보기' 위(그 사이트만)·원문 화면 오류 안내·설정 '공지사항'. 같은 사이트에 장애·점검 공지가 있으면 자동 안내는 숨김
+- 테스트 `dev/tests/test_app.py` TestNoticeStatus (probe 를 가짜로)

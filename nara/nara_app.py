@@ -655,6 +655,29 @@ def admin_api(r, a, me):
         except ValueError as e:
             return "400 Bad Request", {"ok": False, "error": str(e)}
         return "404 Not Found", {"ok": False, "error": "없는 기능입니다."}
+    if a.startswith("notices") or a == "sites/check":   # 📢 공지·원문 사이트 점검 — notice.py
+        import notice
+        try:
+            if a == "notices" and r.method == "GET":
+                return "200 OK", notice.overview()
+            if r.method == "POST":
+                if a == "sites/check":
+                    notice.check(sys.modules[__name__], force=True)
+                    return "200 OK", notice.overview()
+                with locked():
+                    if a == "notices/save":
+                        it = notice.save(r.body if isinstance(r.body, dict) else {}, me["name"])
+                    elif a == "notices/end":
+                        it = notice.end_now(r.s("id"))
+                    elif a == "notices/delete":
+                        notice.delete(r.s("id"))
+                        it = None
+                    else:
+                        return "404 Not Found", {"ok": False, "error": "없는 기능입니다."}
+                return "200 OK", dict(notice.overview(), saved=it)
+        except ValueError as e:
+            return "400 Bad Request", {"ok": False, "error": str(e)}
+        return "404 Not Found", {"ok": False, "error": "없는 기능입니다."}
     if a.startswith("promo"):                     # 📣 홍보 현황 (PC 블로그·쇼츠·카드뉴스) — promo.py
         import promo
         try:

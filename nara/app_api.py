@@ -574,6 +574,9 @@ def route(na, r, a):
         return "200 OK", {"ok": True, "member": member_info(rec, user), "review": bool(dev.get("review"))}
     if a in ("users/add", "users/remove") and r.method == "POST":
         return change_users(na, r, rec, user, a.endswith("/add"))
+    if a == "status" and r.method == "GET":       # 서비스 공지 + 응답 없는 원문 사이트 (notice.py, 2026-12-07)
+        import notice
+        return "200 OK", notice.for_app(na)
     if a == "notices" and r.method == "GET":
         try:
             days = max(1, min(MAX_DAYS, int(r.qs.get("days") or DEFAULT_DAYS)))

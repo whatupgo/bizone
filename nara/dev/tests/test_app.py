@@ -1152,3 +1152,58 @@ class TestPartners(SignupBase):
         self.assertIsNone(nara_app.partners.lookup(q["code"]))
         self.assertEqual(a.post("/nara/api/admin/partners/off", {"code": "NOPE99"})["status"], 400)
         self.assertEqual(Client().get("/nara/api/admin/partners")["status"], 401)                # 관리자만
+
+
+class TestNoticeStatus(AppBase):
+    """📢 공지 + 원문 사이트 자동 점검 → 앱 app/status (notice.py, 2026-12-07)"""
+
+    def test_admin_notice_to_app(self):
+        import notice
+        tok = self.login()
+        a = self.admin()
+        with mock.patch.object(notice, "check", lambda *x, **k: False):
+            self.assertEqual(self.api("GET", "status", tok)["json"], {"ok": True, "notices": [], "down": []})
+            r = a.post("/nara/api/admin/notices/save", {"level": "down", "site": "d2b", "title": "국방전자조달 접속 장애",
+                                                         "body": "원문 보기가 열리지 않아요."})
+            self.assertEqual(r["status"], 200, r["json"])
+            nid = r["json"]["saved"]["id"]
+            # 미래 공지·끝난 공지는 앱에 안 감
+            a.post("/nara/api/admin/notices/save", {"level": "info", "site": "all", "title": "다음 주 점검", "start": "2099-01-01 09:00"})
+            a.post("/nara/api/admin/notices/save", {"level": "info", "site": "all", "title": "지난 공지", "start": "2020-01-01", "end": "2020-01-02"})
+            j = self.api("GET", "status", tok)["json"]
+            self.assertEqual([x["title"] for x in j["notices"]], ["국방전자조달 접속 장애"])
+            self.assertEqual(j["notices"][0]["siteName"], "국방전자조달")
+            self.assertEqual(len(a.get("/nara/api/admin/notices")["json"]["items"]), 3)
+            self.assertEqual(a.post("/nara/api/admin/notices/save", {"level": "x", "site": "all", "title": "t"})["status"], 400)
+            self.assertEqual(a.post("/nara/api/admin/notices/save", {"level": "info", "site": "all", "title": ""})["status"], 400)
+            a.post("/nara/api/admin/notices/end", {"id": nid})                    # 지금 내리기
+            self.assertEqual(self.api("GET", "status", tok)["json"]["notices"], [])
+            a.post("/nara/api/admin/notices/delete", {"id": nid})
+            self.assertEqual(len(a.get("/nara/api/admin/notices")["json"]["items"]), 2)
+        self.assertEqual(Client("198.51.100.7").get("/nara/api/admin/notices")["status"] in (401, 403, 404), True)
+
+    def test_site_check_marks_down_and_up(self):
+        import notice
+        tok = self.login()
+        ok = {"v": False}
+        probe = lambda url: (True, "HTTP 200") if ok["v"] or "d2b" not in url else (False, "빈 응답(연결 끊김)")
+        sent = []
+        with mock.patch.object(nara_app.telegram, "notify", lambda t, l=None: sent.append(t)):
+            notice.check(nara_app, force=True, probe=probe)
+            self.assertEqual(self.api_status(tok)["down"], [])                 # 한 번 실패로는 아직
+            notice.check(nara_app, force=True, probe=probe)
+            down = self.api_status(tok)["down"]
+            self.assertEqual([d["site"] for d in down], ["d2b"])
+            self.assertEqual(len(sent), 1)
+            self.assertIn("국방전자조달", sent[0])
+            self.assertFalse(notice.check(nara_app, probe=probe))              # 10분 안엔 다시 안 함
+            ok["v"] = True
+            notice.check(nara_app, force=True, probe=probe)
+            self.assertEqual(self.api_status(tok)["down"], [])
+            self.assertEqual(len(sent), 2)
+            self.assertIn("다시 응답", sent[1])
+
+    def api_status(self, tok):
+        import notice
+        with mock.patch.object(notice, "check", lambda *x, **k: False):
+            return self.api("GET", "status", tok)["json"]

@@ -1579,6 +1579,11 @@ def _main_hourly(nara_app, data, started, no_state=False):
             promo.watchdog()
         except Exception:
             pass
+        try:  # 원문 사이트(나라장터·국방전자조달·LH) 응답 점검 — 앱 안내·관리자 텔레그램 (notice.py)
+            import notice
+            notice.check(nara_app)
+        except Exception:
+            pass
     line = _log_line(res, started, mode="hourly", push=push, history=hist, **({"weekly": wk} if wk else {}))
     _append_log(data, line)
     bad = (not res.get("ok")) or any(r.get("error") for r in line["results"]) or (push or {}).get("errors") \
