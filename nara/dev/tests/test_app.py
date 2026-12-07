@@ -1056,3 +1056,99 @@ class TestDbMigrate(unittest.TestCase):
         b.write_xlsx(os.path.join(d, "members.xlsx"), [{"name": "회원목록", "cols": head, "rows": []}])
         self.assertEqual(len(b.member_rows(d)), 1)
         self.assertIn("members 1", b.memberdb.meta_get(d, "migrated"))
+
+
+class TestShowcase(TestAgency):
+    """홍보용 데이터 (showcase.py) — 공개 낙찰 성적표·낙찰 축하 카드·월간 동향 + 파트너 소개 코드 (2026-12-07)"""
+    BZ = {"갑": "1110000000", "을": "2220000000", "병": "3330000000"}
+    test_stats = test_company = test_admin_data = test_history = test_collected_query = test_result_winner_bizno = None   # TestAgency 시험은 다시 안 돌림
+
+    def aw(self, no, inst, winner, amt, rate, n, day):
+        return dict(super().aw(no, inst, winner, amt, rate, n, day), bidwinnrNm=winner + "건설", bidwinnrBizno=self.BZ[winner])
+
+    def test_scorecard(self):
+        import showcase
+        soon = (datetime.date.today() + datetime.timedelta(days=5)).strftime("%Y-%m-%d 10:00:00")
+        self.raw(datetime.date.today().strftime("%Y%m%d"),
+                 bids=[{"_구분": "용역", "bidNtceNo": "O1", "bidNtceOrd": "000", "bidNtceNm": "가나시 새 사업", "ntceInsttNm": "조달청",
+                        "dminsttNm": "가나시 정보과", "asignBdgtAmt": "70000000", "bidNtceDt": "2026-12-01 10:00:00", "bidClseDt": soon},
+                       {"_구분": "용역", "bidNtceNo": "O2", "bidNtceOrd": "000", "bidNtceNm": "마감 지남", "ntceInsttNm": "조달청",
+                        "dminsttNm": "가나시 정보과", "asignBdgtAmt": "1", "bidNtceDt": "2026-12-01 10:00:00", "bidClseDt": "2020-01-01 10:00:00"}])
+        j = showcase.scorecard("111-00-00000")
+        self.assertEqual((j["found"], j["name"], j["bizno"], j["count"], j["amount"]), (True, "갑건설", "111-00-00000", 2, 300))
+        self.assertEqual((j["rank"]["companies"], j["rank"]["pct"]), (3, 33.3))                 # 3곳 중 1등
+        self.assertEqual([a["name"] for a in j["agencies"]], ["가나시 정보과"])
+        self.assertEqual([(x["name"], x["n"]) for x in j["rivals"]], [("병건설", 1)])          # 같은 기관 다른 낙찰업체
+        self.assertEqual((j["open"]["count"], j["open"]["items"][0]["title"]), (1, "가나시 새 사업"))   # 마감 지난 건 뺌
+        self.assertEqual(len(showcase.scorecard("건설")["choices"]), 3)                          # 여러 회사 → 고르기
+        self.assertEqual(showcase.scorecard("을건설")["name"], "을건설")                          # 이름이 딱 맞으면 바로
+        self.assertEqual(showcase.scorecard("없는회사"), {"ok": True, "found": False, "choices": [], "q": "없는회사"})
+        self.assertFalse(showcase.scorecard("갑")["ok"])                                         # 한 글자
+        # 공개 API: 로그인 없이, 홈페이지 출처만 CORS, IP당 10분 20번
+        c = Client("198.51.100.99")
+        r = c.get("/nara/api/public/company?q=1110000000", headers=self.ORIGIN)
+        self.assertEqual((r["status"], r["json"]["count"]), (200, 2))
+        self.assertEqual(dict(r["headers"])["Access-Control-Allow-Origin"], "https://wonpick.dscloud.biz")
+        for _ in range(19):
+            c.get("/nara/api/public/company?q=1110000000")
+        self.assertEqual(c.get("/nara/api/public/company?q=1110000000")["status"], 429)
+        self.assertEqual(Client("198.51.100.98").get("/nara/api/public/company?q=1110000000")["status"], 200)
+
+    def test_congrats_monthly(self):
+        import showcase
+        c = showcase.congrats("20261007")                                                        # 그 주 월요일로
+        self.assertEqual((c["week"], c["count"], c["amount"], c["companies"]), ("20261005", 3, 350, 2))
+        k = {x["cat"]: x for x in c["kinds"]}
+        self.assertEqual([(t["winner"], t["amount"]) for t in k["용역"]["top"]], [("갑건설", 200), ("을건설", 50)])   # 같은 회사는 큰 1건
+        self.assertEqual(k["물품"]["top"], [])
+        m = showcase.monthly("202611")
+        self.assertEqual((m["count"], m["amount"], m["prevYm"], m["hasPrev"], m["amountPct"]), (1, 300, "202610", True, -14.3))
+        self.assertEqual(m["topAgencies"][0]["name"], "가나시 정보과")
+        self.assertEqual(m["sources"], [{"name": "나라장터", "n": 1, "amount": 300}])
+        self.assertEqual((m["biggest"]["winner"], m["topCompanies"][0]["name"]), ("병건설", "병건설"))
+        self.assertEqual(showcase.monthly("")["ym"], "202611")                                    # 지난달이 없으면 마지막 달
+        # PC 도구용 (blogbot 토큰)
+        a = Client()
+        a.post("/nara/api/setup", {"username": "admin", "password": "admin1234"})
+        tok = a.post("/nara/api/admin/weekly/bot-token")["json"]["token"]
+        g = {"Authorization": "Bearer " + tok}
+        self.assertEqual(Client().get("/nara/api/blogbot/congrats?week=20261005")["status"], 401)
+        self.assertEqual(Client().get("/nara/api/blogbot/congrats?week=20261005", headers=g)["json"]["count"], 3)
+        self.assertEqual(Client().get("/nara/api/blogbot/monthly?ym=202611", headers=g)["json"]["count"], 1)
+        self.assertEqual(Client().get("/nara/api/blogbot/monthly?ym=../x", headers=g)["json"]["ym"], "202611")   # 이상한 값은 기본
+
+
+class TestPartners(SignupBase):
+    """파트너 소개 코드 — 관리자 만들기, 홈페이지 신청·연장신청의 ref 기록(사업자번호마다 처음 1번), 중지, 알림"""
+
+    def test_partner_flow(self):
+        from unittest import mock as m
+        a = self.admin()
+        self.assertEqual(a.post("/nara/api/admin/partners/add", {"name": ""})["status"], 400)
+        p = a.post("/nara/api/admin/partners/add", {"name": "김세무회계", "contact": "02-000-0000", "memo": "가입 1곳당 1개월"})["json"]["partner"]
+        self.assertRegex(p["code"], r"^[A-Z2-9]{6}$")
+        self.assertTrue(p["link"].endswith("?ref=" + p["code"]))
+        sent = []
+        with m.patch.object(nara_app, "alert", lambda text, link=None: sent.append(text)):
+            self.assertEqual(self.sign({"ref": p["code"].lower()})["status"], 200)           # 소문자도
+            self.sign({"ref": "ZZZZZZ"}, ip="203.0.113.6")                                    # 없는 코드 — 신청은 그대로
+            self.sign({"name": "다라건설", "bizno": self.BIZ2, "ref": p["code"]}, ip="203.0.113.7")
+        self.assertIn("소개: 김세무회계 (%s)" % p["code"], sent[0])
+        self.assertNotIn("소개:", sent[1])
+        o = a.get("/nara/api/admin/partners")["json"]["partners"][0]
+        self.assertEqual((o["signups"], o["paid"], sorted(x["bizno"] for x in o["members"])), (2, 0, ["111-11-11119", "123-45-67891"]))
+        # 다른 파트너가 나중에 소개해도 처음 파트너 그대로
+        q = a.post("/nara/api/admin/partners/add", {"name": "박행정사"})["json"]["partner"]
+        self.sign({"ref": q["code"]}, ip="203.0.113.8")
+        ov = {x["code"]: x for x in a.get("/nara/api/admin/partners")["json"]["partners"]}
+        self.assertEqual((ov[p["code"]]["signups"], ov[q["code"]]["signups"]), (2, 0))
+        # 유료로 바뀌면 유료 수
+        rows = self.rows()
+        rows[0]["plan"] = "연간"
+        nara_app.bizone.save_member_rows(rows, self.dir)
+        self.assertEqual({x["code"]: x for x in a.get("/nara/api/admin/partners")["json"]["partners"]}[p["code"]]["paid"], 1)
+        # 중지한 코드는 기록 안 함
+        a.post("/nara/api/admin/partners/off", {"code": q["code"], "off": True})
+        self.assertIsNone(nara_app.partners.lookup(q["code"]))
+        self.assertEqual(a.post("/nara/api/admin/partners/off", {"code": "NOPE99"})["status"], 400)
+        self.assertEqual(Client().get("/nara/api/admin/partners")["status"], 401)                # 관리자만

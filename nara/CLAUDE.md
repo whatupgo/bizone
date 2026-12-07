@@ -438,3 +438,12 @@ python dev\seed.py --reset   # dev/data 초기화
 - 관리자 '📣 홍보 현황'(`api/admin/promo`, `promo/run|cancel|mark`, `admin/promo/file` Range): 문제 목록+다시 실행 버튼, 영상·카드 미리보기, 유튜브·인스타 올림 체크
 - 매시간 실행(bizone hourly) `promo.watchdog()`: 월요일 12시 이후 주마다 한 번 지난주 점검표 텔레그램(`promo_alert.json`)
 - `weekly.finished()`: 진행 중인 주는 `bot_next`(PC 임시저장)·`bot_week` 기본값에서 뺌. 관리자 화면 next 는 그대로
+
+## 홍보용 데이터 (`showcase.py`·`partners.py`, 2026-12-07)
+- **낙찰 성적표** `GET api/public/company?q=회사명|사업자번호` (로그인 없이, SIGNUP_ORIGINS CORS, IP당 10분 20회 `score_rate.json`) → `showcase.scorecard`:
+  최근 12개월 낙찰 건수·금액·순위(상위 %)·업종·낙찰률·주요 기관 5·같은 기관 경쟁 업체 5·최근 낙찰·그 기관들의 지금 열린 공고. 이름이 여럿이면 `choices`.
+  홈페이지 `#score` 구역('낙찰 성적표' 메뉴), 공유 링크 `?score=…#score`
+- **소개 파트너**: 관리자 '파트너 소개' 탭(`api/admin/partners`, `partners/add|off`) → 6자 코드·링크 `wonpick.dscloud.biz/?ref=코드`.
+  홈페이지가 `?ref=` 를 localStorage `wp_ref`(30일)에 두고 신청·연장 POST 에 `ref` → `partners.record`(사업자번호당 첫 소개만, `data/partners.json`), 텔레그램 알림에 '소개:'
+- **낙찰 축하 카드·월간 동향**(PC `dev/showcase/make.ps1 -Kind congrats|monthly`, 토큰 = naver_blog/token.txt): `blogbot/congrats?week=` · `blogbot/monthly?ym=`
+  → `D:\projects\원픽홍보\03_이미지\낙찰축하\<주>\card-NN.png+글.txt` · `04_보도자료\월간동향\<YYYYMM>\report.png+보도자료.txt`. '각 수요기관'은 기관 순위·증가 기관에서 뺌. 자동 실행은 아직 없음

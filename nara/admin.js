@@ -590,6 +590,42 @@ $("#pPromo").addEventListener("change", async e => {
   toast(e.target.checked ? "올림으로 표시했습니다" : "표시를 지웠습니다"); loadPromo(true);
 });
 
+/* ---------- 파트너 소개 코드 ---------- */
+async function loadPartners(){
+  const r = await get("api/admin/partners");
+  if (!r.ok) { $("#ptList").innerHTML = `<div class="empty">${esc(r.error || "불러오지 못했습니다")}</div>`; return; }
+  $("#ptList").innerHTML = r.partners.length ? r.partners.map(p => `<div class="kcard" style="margin-bottom:14px${p.off ? ";opacity:.55" : ""}">
+    <h3>${esc(p.name)} <span class="pill ${p.off ? "p-off" : "p-on"}">${esc(p.code)}</span> ${p.off ? '<span class="pill p-off">중지</span>' : ""}</h3>
+    <div class="kstate"><span class="big">가입 ${p.signups}</span> · 유료 사용 중 <b>${p.paid}</b>${p.contact ? " · " + esc(p.contact) : ""}${p.memo ? " · " + esc(p.memo) : ""} · 만든 날 ${esc(p.created)}</div>
+    <div class="kbtns"><input readonly value="${esc(p.link)}" style="flex:1;min-width:260px" onclick="this.select()">
+      <button class="btn sm" data-copy="${esc(p.link)}">링크 복사</button>
+      <button class="btn sm" data-off="${esc(p.code)}" data-on="${p.off ? 1 : ""}">${p.off ? "다시 사용" : "사용 중지"}</button></div>
+    ${p.members.length ? `<div class="tablewrap" style="max-height:260px;margin-top:10px"><table style="min-width:0"><thead><tr><th>사업명</th><th>사업자번호</th><th>요금제</th><th>소개 기록</th></tr></thead><tbody>${
+      p.members.map(m => `<tr><td>${esc(m.name)}</td><td>${esc(m.bizno)}</td><td>${m.cancelled ? '<span class="pill p-off">해지</span>' : m.paid ? `<span class="pill p-on">${esc(m.plan)}</span>` : esc(m.plan)}</td><td>${esc(m.at)} · ${esc(m.via)}</td></tr>`).join("")
+    }</tbody></table></div>` : '<p class="hint" style="margin-top:8px">아직 이 링크로 들어온 신청이 없습니다.</p>'}
+  </div>`).join("") : '<div class="empty" style="padding:30px">아직 파트너가 없습니다 — 위에서 이름을 넣고 만들어 보세요.</div>';
+}
+$("#ptReload").onclick = loadPartners;
+$("#ptAdd").onclick = async () => {
+  const name = $("#ptName").value.trim();
+  if (!name) { $("#ptName").focus(); return; }
+  const r = await post("api/admin/partners/add", {name, contact: $("#ptContact").value, memo: $("#ptMemo").value});
+  if (!r.ok) { alert(r.error || "만들지 못했습니다"); return; }
+  ["#ptName", "#ptContact", "#ptMemo"].forEach(s => $(s).value = "");
+  toast(`${r.partner.name} — 코드 ${r.partner.code} 만들었어요`); loadPartners();
+};
+$("#pPartners").addEventListener("click", async e => {
+  const c = e.target.closest("[data-copy]");
+  if (c) { try { await navigator.clipboard.writeText(c.dataset.copy); toast("소개 링크를 복사했어요"); } catch (_) { prompt("복사해 주세요", c.dataset.copy); } return; }
+  const o = e.target.closest("[data-off]");
+  if (o) {
+    const on = !!o.dataset.on;
+    if (!on && !confirm("이 코드를 사용 중지할까요? 이미 소개된 기록은 남습니다.")) return;
+    const r = await post("api/admin/partners/off", {code: o.dataset.off, off: !on});
+    if (!r.ok) alert(r.error || "바꾸지 못했습니다"); else loadPartners();
+  }
+});
+
 /* ---------- 텔레그램 알림 ---------- */
 async function loadTelegram(){
   const s = await get("api/admin/telegram");
@@ -794,6 +830,7 @@ document.querySelectorAll(".tab").forEach(t => t.onclick = () => {
   if (t.dataset.tab === "reports") loadReports();
   if (t.dataset.tab === "weekly") loadWeekly();
   if (t.dataset.tab === "promo") loadPromo(true);
+  if (t.dataset.tab === "partners") loadPartners();
   if (t.dataset.tab === "notify") loadTelegram();
   if (t.dataset.tab === "mail") loadMail();
   $("#pgTitle").textContent = t.querySelector(".lbl").textContent; $("#pgDesc").textContent = t.dataset.desc || "";

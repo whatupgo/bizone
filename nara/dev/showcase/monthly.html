@@ -1,0 +1,92 @@
+<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><style>
+/* 원픽 '월간 조달시장 동향' 한 장 리포트 (1240×1754, A4 비율) — 언론·블로그·SNS 배포용 (2026-12-07) */
+@import url('https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@600;900&display=block');
+@import url('https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css');
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{width:1240px;height:1754px;overflow:hidden}
+body{background:#f6f3ec;color:#1a1a1a;font-family:Pretendard,'Malgun Gothic',sans-serif;word-break:keep-all}
+.pg{position:relative;width:1240px;height:1754px;padding:64px 72px 0}
+.mast{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:4px double #1a1a1a;padding-bottom:14px}
+.mast .t{font-family:'Noto Serif KR',serif;font-weight:900;font-size:46px;letter-spacing:-1px}
+.mast .m{font-size:20px;color:#555;text-align:right;line-height:1.4}
+.kicker{margin-top:34px;font-size:20px;font-weight:800;letter-spacing:4px;color:#b3261e}
+h1{font-family:'Noto Serif KR',serif;font-weight:900;font-size:54px;line-height:1.25;letter-spacing:-2px;margin-top:10px}
+.lead{font-size:23px;color:#444;margin-top:14px;line-height:1.6}
+.kpi{display:grid;grid-template-columns:repeat(3,1fr);margin-top:30px;border-top:2px solid #1a1a1a}
+.kpi div{padding:20px 18px 18px;border-bottom:1px solid #cfc8b8}
+.kpi div:not(:nth-child(3n+1)){border-left:1px solid #cfc8b8}
+.kpi span{display:block;font-size:18px;color:#555;font-weight:600}
+.kpi b{display:block;font-family:'Noto Serif KR',serif;font-weight:900;font-size:44px;letter-spacing:-1.5px;line-height:1.2;margin-top:4px}
+.kpi b small{font-size:21px;font-weight:600}
+.kpi em{font-style:normal;font-size:17px;font-weight:700}
+.up{color:#b3261e}.down{color:#1f5fbf}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:0 44px;margin-top:30px}
+h3{font-size:22px;font-weight:800;border-bottom:2px solid #1a1a1a;padding-bottom:8px;margin-top:26px}
+.bar{display:grid;grid-template-columns:110px 1fr 150px;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid #e0d9ca;font-size:19px}
+.bar .g{height:22px;background:#e6dfd0}.bar .g i{display:block;height:100%;background:#1a1a1a}
+.bar:first-of-type .g i{background:#b3261e}
+.bar .v{text-align:right;font-weight:800}
+.bar .v em{display:block;font-style:normal;font-size:14px;font-weight:700}
+table{width:100%;border-collapse:collapse;font-size:18px;margin-top:4px}
+td{padding:9px 4px;border-bottom:1px solid #e0d9ca;vertical-align:top}
+td.r{text-align:right;white-space:nowrap;font-weight:700}
+td.n{width:34px;font-family:'Noto Serif KR',serif;font-weight:900;color:#b3261e}
+td.nm{max-width:330px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.big{margin-top:14px;background:#1a1a1a;color:#f6f3ec;padding:20px 22px}
+.big span{font-size:16px;color:#cfc8b8;font-weight:700;letter-spacing:2px}
+.big p{font-size:21px;font-weight:700;margin-top:6px;line-height:1.45}
+.big b{font-family:'Noto Serif KR',serif;font-size:36px;color:#f5d77a;display:block;margin-top:6px}
+.foot{position:absolute;left:72px;right:72px;bottom:44px;border-top:1px solid #1a1a1a;padding-top:12px;font-size:16px;color:#555;display:flex;justify-content:space-between;gap:20px}
+.foot b{color:#1a1a1a}
+</style></head><body><div id="root"></div>
+<script>
+const D = window.DATA || {};
+const esc = s => String(s == null ? "" : s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const eok = n => { n = +n || 0; if (n >= 1e12) return (Math.round(n / 1e10) / 100).toLocaleString() + "<small>조</small>"; if (n >= 1e8) return Math.round(n / 1e8).toLocaleString() + "<small>억</small>"; return Math.round(n / 1e4).toLocaleString() + "<small>만</small>"; };
+const eokT = n => +n ? eok(n).replace(/<[^>]+>/g, "") : "-";
+const pct = p => p == null ? "" : `<em class="${p >= 0 ? "up" : "down"}">전월 대비 ${p >= 0 ? "▲" : "▼"} ${Math.abs(p).toFixed(1)}%</em>`;
+const diff = (a, b, unit) => a == null || b == null ? "" : `<em class="${a >= b ? "up" : "down"}">전월 ${b}${unit}</em>`;
+const ym = D.ym || "", Y = ym.slice(0, 4), M = +ym.slice(4);
+const kmax = Math.max(1, ...(D.kinds || []).map(k => k.amount));
+const smax = Math.max(1, ...(D.sources || []).map(k => k.amount));
+const html = `<div class="pg">
+  <div class="mast"><div class="t">원픽 조달시장 동향</div><div class="m">${Y}년 ${M}월호<br>공개 개찰결과 분석</div></div>
+  <div class="kicker">MONTHLY PUBLIC PROCUREMENT</div>
+  <h1>${M}월 공공 입찰 낙찰 ${(D.count || 0).toLocaleString()}건,<br>총 ${eokT(D.amount)} 원</h1>
+  <p class="lead">${Y}년 ${M}월 개찰된 나라장터·LH·국방전자조달 낙찰 결과를 원픽이 모아 분석했습니다.
+    ${D.hasPrev && D.amountPct != null ? `낙찰 금액은 전월보다 <b>${Math.abs(D.amountPct).toFixed(1)}% ${D.amountPct >= 0 ? "늘었고" : "줄었고"}</b>, ` : ""}
+    ${(D.agencies || 0).toLocaleString()}개 기관이 발주해 ${(D.companies || 0).toLocaleString()}개 회사가 낙찰받았습니다.</p>
+  <div class="kpi">
+    <div><span>낙찰 건수</span><b>${(D.count || 0).toLocaleString()}<small>건</small></b>${pct(D.hasPrev ? D.countPct : null)}</div>
+    <div><span>낙찰 금액</span><b>${eok(D.amount)}</b>${pct(D.hasPrev ? D.amountPct : null)}</div>
+    <div><span>낙찰받은 회사</span><b>${(D.companies || 0).toLocaleString()}<small>곳</small></b></div>
+    <div><span>평균 낙찰률</span><b>${D.rate != null ? D.rate.toFixed(2) : "-"}<small>%</small></b>${D.hasPrev ? diff(D.rate, D.prev.rate, "%") : ""}</div>
+    <div><span>평균 경쟁 업체</span><b>${D.bidders != null ? D.bidders : "-"}<small>곳</small></b>${D.hasPrev ? diff(D.bidders, D.prev.bidders, "곳") : ""}</div>
+    <div><span>단독 응찰 비율</span><b>${D.soloPct != null ? D.soloPct : "-"}<small>%</small></b>${D.hasPrev ? diff(D.soloPct, D.prev.soloPct, "%") : ""}</div>
+  </div>
+  <div class="grid">
+    <div>
+      <h3>업종별 낙찰 금액</h3>
+      ${(D.kinds || []).filter(k => k.n > 0).map(k => `<div class="bar"><span>${esc(k.cat)} <small style="color:#777">${k.n.toLocaleString()}건</small></span><div class="g"><i style="width:${Math.round(k.amount * 100 / kmax)}%"></i></div><span class="v">${eokT(k.amount)}${D.hasPrev && k.amountPct != null ? `<em class="${k.amountPct >= 0 ? "up" : "down"}">${k.amountPct >= 0 ? "▲" : "▼"} ${Math.abs(k.amountPct).toFixed(1)}%</em>` : ""}</span></div>`).join("")}
+      <h3>발주처별</h3>
+      ${(D.sources || []).map(k => `<div class="bar"><span>${esc(k.name)}</span><div class="g"><i style="width:${Math.round(k.amount * 100 / smax)}%"></i></div><span class="v">${eokT(k.amount)}<em style="color:#777">${k.n.toLocaleString()}건</em></span></div>`).join("")}
+      <h3>낙찰 금액 TOP 5 회사</h3>
+      <table>${(D.topCompanies || []).map((c, i) => `<tr><td class="n">${i + 1}</td><td class="nm">${esc(c.name)}</td><td class="r">${c.n}건 · ${eokT(c.amount)}</td></tr>`).join("")}</table>
+      <div class="big" style="background:#fffaf0;color:#1a1a1a;border:2px solid #1a1a1a;margin-top:26px"><span style="color:#b3261e">우리 회사는 몇 등일까?</span>
+        <p>회사 이름만 넣으면 최근 12개월 낙찰 실적·순위·경쟁 업체를 무료로 보여 드려요.</p><b style="color:#1a1a1a;font-size:28px">wonpick.dscloud.biz/#score</b></div>
+    </div>
+    <div>
+      <h3>발주 금액 TOP 10 기관</h3>
+      <table>${(D.topAgencies || []).map((a, i) => `<tr><td class="n">${i + 1}</td><td class="nm">${esc(a.name)}</td><td class="r">${eokT(a.amount)}</td></tr>`).join("")}</table>
+      ${D.growAgencies && D.growAgencies.length ? `<h3>전월보다 발주가 크게 는 기관</h3>
+      <table>${D.growAgencies.map(a => `<tr><td class="nm">${esc(a.name)}</td><td class="r up">${eokT(a.prev)} → ${eokT(a.amount)}</td></tr>`).join("")}</table>` : ""}
+      ${D.biggest ? `<div class="big"><span>이달의 최대 낙찰</span><p>${esc(D.biggest.title)}</p><p style="font-size:17px;color:#cfc8b8;font-weight:500">${/^각 /.test(D.biggest.agency || "") ? "" : esc(D.biggest.agency) + " → "}${esc(D.biggest.winner)}</p><b>${eokT(D.biggest.amount)} 원</b></div>` : ""}
+    </div>
+  </div>
+  <div class="foot"><span>자료: <b>원픽(WONPICK)</b> — 나라장터·LH·국방전자조달 공개 개찰결과 분석. 떨어진 입찰은 포함되지 않습니다.</span><span><b>wonpick.dscloud.biz</b></span></div>
+</div>`;
+window.PAGES = 1;
+window.SIZE = [1240, 1754];
+window.__page = () => { document.getElementById("root").innerHTML = html; };
+window.__page(1);
+</script></body></html>

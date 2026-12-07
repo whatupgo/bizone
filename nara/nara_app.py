@@ -38,6 +38,7 @@ import mail  # noqa: E402
 import sms  # noqa: E402
 import app_api  # noqa: E402
 import fcm  # noqa: E402
+import partners  # noqa: E402
 import weekly  # noqa: E402
 
 
@@ -412,17 +413,21 @@ TOO_MANY = ("429 Too Many Requests", {"ok": False, "error": "요청이 많습니
 BOT_NOTIFY = []   # blogbot/notify 보낸 시각 (프로세스마다, 1시간 6번)
 
 
-def rate_ok(ip):
-    """홈페이지 신청·해지신청 공통: IP당 10분 5회. locked() 안에서 부를 것"""
+def rate_ok(ip, path=None, n=None, sec=None):
+    """홈페이지 신청·해지신청 공통: IP당 10분 5회 (path·n·sec 로 다른 기록·한도). locked() 안에서 부를 것"""
+    path, n, sec = path or SIGNUP_RATE, n or SIGNUP_RATE_N, sec or SIGNUP_RATE_SEC
     now = time.time()
-    rate = {k: [t for t in ts if now - t < SIGNUP_RATE_SEC] for k, ts in jread(SIGNUP_RATE, {}).items()}
+    rate = {k: [t for t in ts if now - t < sec] for k, ts in jread(path, {}).items()}
     rate = {k: ts for k, ts in rate.items() if ts}
     mine = rate.get(ip, [])
-    if len(mine) >= SIGNUP_RATE_N:
+    if len(mine) >= n:
         return False
     rate[ip] = mine + [now]
-    jwrite(SIGNUP_RATE, rate)
+    jwrite(path, rate)
     return True
+
+
+SCORE_RATE = os.path.join(DATA, "score_rate.json")   # 홈페이지 '낙찰 성적표' 조회: IP당 10분 20회 (2026-12-07)
 
 
 def add_cancel(r):
@@ -492,7 +497,8 @@ def add_renew(r):
                          "email": member.get("email", ""), "plan": plan, "price": "{:,}".format(price), "status": "대기"})
             state = "requested"
         bizone.write_renewals(rows)
-    alert(renew_message(member, plan, no), admin_url(r))
+        ref = partners.record(bz, r.s("ref"), "연장신청")
+    alert(renew_message(member, plan, no) + ("\n소개: %s (%s)" % (ref["name"], ref["code"]) if ref else ""), admin_url(r))
     return "200 OK", {"ok": True, "state": state, "no": no, "plan": plan, "price": price}
 
 
@@ -634,6 +640,21 @@ def admin_api(r, a, me):
         if not post:
             return "404 Not Found", {"ok": False, "error": "글이 없습니다."}
         return "200 OK", {"ok": True, "post": post, "html": weekly.blog_html(post), "text": weekly.blog_text(post)}
+    if a.startswith("partners"):                  # 🤝 파트너 소개 코드 — partners.py
+        try:
+            if a == "partners" and r.method == "GET":
+                return "200 OK", partners.overview()
+            if a == "partners/add" and r.method == "POST":
+                with locked():
+                    p = partners.add(r.s("name"), r.s("contact"), r.s("memo"), me["name"])
+                return "200 OK", {"ok": True, "partner": p}
+            if a == "partners/off" and r.method == "POST":
+                with locked():
+                    partners.set_off(r.s("code"), bool(r.body.get("off")))
+                return "200 OK", {"ok": True}
+        except ValueError as e:
+            return "400 Bad Request", {"ok": False, "error": str(e)}
+        return "404 Not Found", {"ok": False, "error": "없는 기능입니다."}
     if a.startswith("promo"):                     # 📣 홍보 현황 (PC 블로그·쇼츠·카드뉴스) — promo.py
         import promo
         try:
@@ -970,9 +991,10 @@ def add_signup(r):
             "joined": now_str(), "name": name, "bizno": "%s-%s-%s" % (bizno[:3], bizno[3:5], bizno[5:]),
             "person": person, "phone": fmt_phone(phone), "email": email, "include": include, "exclude": exclude,
             "kinds": kinds, "pre": "Y" if b.get("pre") is True else "N"})
+        ref = partners.record(bizno, r.s("ref"), "서비스 신청")
     alert(signup_message({"name": name, "person": person, "phone": fmt_phone(phone), "kinds": kinds,
                           "pre": "Y" if b.get("pre") is True else "N", "include": include, "exclude": exclude, "code": code},
-                         updated), admin_url(r))
+                         updated) + ("\n소개: %s (%s)" % (ref["name"], ref["code"]) if ref else ""), admin_url(r))
     return "200 OK", {"ok": True, "already": updated, "code": code}
 
 
@@ -1066,6 +1088,23 @@ def _route(r, sr):
         except Exception:                          # 데이터 문제로 홈페이지가 깨지지 않게 — 빈 목록이면 예시 문구 유지
             return reply(sr, {"ok": False, "items": []}, "200 OK", cors)
 
+    # ---------- 원픽 홈페이지 '우리 회사 낙찰 성적표' — 공개 개찰결과로 만든 숫자만, 로그인 없이 GET (showcase.py)
+    if a == "public/company":
+        cors = [("Vary", "Origin")]
+        if r.env.get("HTTP_ORIGIN", "") in SIGNUP_ORIGINS:
+            cors += [("Access-Control-Allow-Origin", r.env["HTTP_ORIGIN"]), ("Access-Control-Allow-Methods", "GET")]
+        if r.method != "GET":
+            return reply(sr, {"ok": False, "error": "잘못된 요청입니다."}, "405 Method Not Allowed", cors)
+        with locked():
+            ok = rate_ok(r.ip, SCORE_RATE, 20, 600)
+        if not ok:
+            return reply(sr, TOO_MANY[1], TOO_MANY[0], cors)
+        import showcase
+        try:
+            return reply(sr, showcase.scorecard(r.qs.get("q", "")), "200 OK", cors)
+        except Exception:
+            return reply(sr, {"ok": False, "error": "잠시 후 다시 시도해 주세요."}, "200 OK", cors)
+
     if r.method == "POST" and r.env.get("HTTP_X_REQUESTED_WITH") != "nara":
         return fail(sr, "잘못된 요청입니다.", "403 Forbidden")
 
@@ -1088,6 +1127,13 @@ def _route(r, sr):
         if a == "blogbot/week" and r.method == "GET":   # 쇼츠 영상 만들기용 (PC dev/shorts)
             w = weekly.bot_week(r.qs.get("week", ""))
             return reply(sr, {"ok": bool(w), "week": w}) if w else fail(sr, "주간 글이 없습니다.", "404 Not Found")
+        if a in ("blogbot/congrats", "blogbot/monthly") and r.method == "GET":   # 낙찰 축하 카드·월간 동향 (PC dev/congrats·dev/monthly)
+            import showcase
+            if a == "blogbot/congrats":
+                week = r.qs.get("week", "")
+                return reply(sr, showcase.congrats(week if re.match(r"^\d{8}$", week) else ""))
+            ym = r.qs.get("ym", "")
+            return reply(sr, showcase.monthly(ym if re.match(r"^\d{6}$", ym) else ""))
         if a == "blogbot/notify" and r.method == "POST":
             # PC 자동 임시저장(작업 스케줄러) 결과를 텔레그램으로 — 짧은 글만, 1시간 6번까지 (2026-12-05)
             text = re.sub(r"[\x00-\x08\x0b-\x1f\x7f]", "", r.s("text"))[:600].strip()
