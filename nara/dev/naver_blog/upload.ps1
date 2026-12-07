@@ -23,7 +23,7 @@ function Get-LatestWeek([string]$dir) {
     if ($d) { return $d.Name } else { return "" }
 }
 function Invoke-Api([string]$method, [string]$path, [byte[]]$body = $null) {
-    $req = [Net.HttpWebRequest]::Create("$Api/$path")
+    $req = [Net.HttpWebRequest]::Create("$Api/blogbot/$path")
     $req.Method = $method
     $req.Headers.Add("Authorization", "Bearer $tok")
     $req.Headers.Add("X-Requested-With", "nara")

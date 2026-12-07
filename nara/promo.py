@@ -30,6 +30,11 @@ CHUNK = 1_000_000              # Req.body 와 같은 한도
 CMD_STALE_MIN = 120            # 실행 중 명령이 이보다 오래되면 멈춘 것으로 봄
 NAME_RE = re.compile(r"^(?:\d{2}-[a-z]+\.(?:mp4|txt)|card-\d{2}\.png|글\.txt)$")
 WEEK_RE = re.compile(r"^\d{8}$")
+CAPTION = ("글.txt", "caption.txt")   # NAS 파이썬은 파일 이름 인코딩이 ASCII → 한글 이름은 디스크에 영문으로
+
+
+def _disk(name):
+    return CAPTION[1] if name == CAPTION[0] else name
 
 
 def _data():
@@ -193,7 +198,7 @@ def finish_command(cid, ok, msg=""):
 def file_path(week, name):
     if not WEEK_RE.match(str(week or "")) or not NAME_RE.match(str(name or "")):
         return None
-    p = os.path.join(_root(), week, name)
+    p = os.path.join(_root(), week, _disk(name))
     return p if os.path.isfile(p) else None
 
 
@@ -202,7 +207,11 @@ def list_files(week):
         return {}
     folder = os.path.join(_root(), week)
     try:
-        return {n: os.path.getsize(os.path.join(folder, n)) for n in sorted(os.listdir(folder)) if NAME_RE.match(n)}
+        names = os.listdir(folder)
+        out = {n: os.path.getsize(os.path.join(folder, n)) for n in sorted(names) if NAME_RE.match(n)}
+        if CAPTION[1] in names:
+            out[CAPTION[0]] = os.path.getsize(os.path.join(folder, CAPTION[1]))
+        return out
     except OSError:
         return {}
 
@@ -219,7 +228,7 @@ def save_chunk(week, name, off, total, data):
         _own(_root())
         _own(folder)
         _prune()
-    part = os.path.join(folder, name + ".part")
+    part = os.path.join(folder, _disk(name) + ".part")
     if off == 0:
         with open(part, "wb"):
             pass
@@ -230,7 +239,7 @@ def save_chunk(week, name, off, total, data):
         f.write(data)
     if off + len(data) < total:
         return False
-    final = os.path.join(folder, name)
+    final = os.path.join(folder, _disk(name))
     os.replace(part, final)
     _own(final)
     return True

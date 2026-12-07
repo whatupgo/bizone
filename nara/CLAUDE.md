@@ -418,3 +418,11 @@ python dev\seed.py --reset   # dev/data 초기화
   TOP 에서 빼는 것: 단가계약(계약방법·제목), 마감이 LONG_DAYS 넘게 먼 공고, 1조 이상(`SUMMARY_MAX_AMOUNT`, 12-07 실제 간병 용역 1조 7,800억 입력 오류). summary 없으면 템플릿이 업종 합계로 대신함
 - 템플릿 `group()`: 같은 기관 + 괄호 안·구역 번호만 다른 공고명은 한 줄 + '외 N건'
 - 자동: `auto.ps1` 에서 쇼츠 다음에 `cardnews\make.ps1 -Notify` (그 주 card-08.png 없을 때만, 약 20초)
+
+## 홍보 현황 (`promo.py`, 2026-12-07) — PC 자동 실행을 서버에서 확인·다시 시킴
+- PC `dev/naver_blog/auto.ps1 -Steps blog,shorts,cards,upload [-Force]`: 단계마다 `api/blogbot/status` 보고(drafts·login·made). 로그인 풀리면(2) 네이버 창을 앞으로. 뮤텍스로 두 번 동시 실행 안 함(종료 4)
+- `upload.ps1`: 최근 주 쇼츠 mp4·txt, 카드 png·글.txt → `blogbot/upload`(날 바이트 90만씩, `?w=&f=&off=&total=`) → `data/promo/<주>/`(6주 보관). **글.txt 는 디스크에 caption.txt** (NAS 파이썬 파일 이름 ASCII)
+- `remote.ps1`(+`remote.vbs` 창 없이): 작업 스케줄러 '원픽 홍보 원격 실행' 30분마다 `blogbot/command` 물어봄(= PC 마지막 연락) → 명령 있으면 auto.ps1 실행 → 끝 보고. 등록 `-Install`
+- 관리자 '📣 홍보 현황'(`api/admin/promo`, `promo/run|cancel|mark`, `admin/promo/file` Range): 문제 목록+다시 실행 버튼, 영상·카드 미리보기, 유튜브·인스타 올림 체크
+- 매시간 실행(bizone hourly) `promo.watchdog()`: 월요일 12시 이후 주마다 한 번 지난주 점검표 텔레그램(`promo_alert.json`)
+- `weekly.finished()`: 진행 중인 주는 `bot_next`(PC 임시저장)·`bot_week` 기본값에서 뺌. 관리자 화면 next 는 그대로
