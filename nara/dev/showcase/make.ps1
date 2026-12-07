@@ -4,11 +4,13 @@
 #   .\make.ps1 -Kind congrats -Week 20261123
 #   .\make.ps1 -Kind monthly               지난달 동향 → D:\projects\원픽홍보\04_보도자료\월간동향\<YYYYMM>\report.png + 보도자료.txt
 #   .\make.ps1 -Kind monthly -Ym 202611
-#   -Data x.json  : 서버 대신 이 파일로 (시험용)   -Force : 이미 만든 것도 다시
+#   -Data x.json  : 서버 대신 이 파일로 (시험용)   -Force : 이미 만든 것도 다시   -Notify : 새로 만들면 텔레그램
+#   자동: naver_bloguto.ps1 의 showcase 단계가 congrats·monthly 를 차례로 부름(이미 있으면 건너뜀).
+#   monthly 는 -Ym 없이 부르면 매달 5일 전엔 건너뜀(지난달 끝 무렵 낙찰이 아직 확정 전)
 # 데이터: 운영 api/blogbot/congrats · api/blogbot/monthly (nara showcase.py). 렌더: render.js (Chrome 헤드리스)
 # 결과는 원픽홍보 아래라 매일 21시 NAS 백업에 함께 올라감
 param([ValidateSet("congrats", "monthly")][string]$Kind = "congrats", [string]$Week = "", [string]$Ym = "", [string]$Data = "",
-      [switch]$Force, [string]$Root = "D:\projects\원픽홍보", [string]$Api = "https://blog.wonpick.dscloud.biz/nara/api")
+      [switch]$Force, [switch]$Notify, [string]$Root = "D:\projects\원픽홍보", [string]$Api = "https://blog.wonpick.dscloud.biz/nara/api")
 
 $ErrorActionPreference = "Stop"
 $here = $PSScriptRoot
@@ -16,6 +18,8 @@ $here = $PSScriptRoot
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $utf8 = New-Object Text.UTF8Encoding($false)
 $node = Join-Path $env:LOCALAPPDATA "Programs\node\node.exe"
+
+if ($Kind -eq "monthly" -and -not $Ym -and -not $Data -and (Get-Date).Day -lt 5) { Write-Host "월간 동향은 매달 5일부터 만듦 — 건너뜀"; exit 0 }
 
 if ($Data) {
     $bytes = [IO.File]::ReadAllBytes((Resolve-Path $Data))
@@ -102,3 +106,9 @@ if ($Kind -eq "congrats") {
     [IO.File]::WriteAllText((Join-Path $dir "보도자료.txt"), ($pr -join "`r`n"), $utf8)
 }
 Write-Host "완료: $dir"
+if ($Notify -and -not $Data) {
+    $msg = if ($Kind -eq "congrats") { "🎉 낙찰 축하 카드를 만들었어요 ($($D.week) 주)`n$dir" } else { "📰 $($D.ym.Substring(4).TrimStart('0'))월 조달시장 동향 리포트·보도자료를 만들었어요`n$dir" }
+    $body = [Text.Encoding]::UTF8.GetBytes((@{ text = $msg } | ConvertTo-Json -Compress))
+    try { Invoke-RestMethod "$Api/blogbot/notify" -Method Post -Headers $h -ContentType "application/json; charset=utf-8" -Body $body -TimeoutSec 20 | Out-Null; Write-Host "텔레그램 알림 보냄" }
+    catch { Write-Host "텔레그램 알림 실패: $($_.Exception.Message)" }
+}

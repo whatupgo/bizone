@@ -21,9 +21,9 @@ try:
 except ImportError:  # Windows 로컬 개발
     fcntl = None
 
-STEPS = ("blog", "shorts", "cards", "upload")
-STEP_NAMES = {"blog": "블로그 임시저장", "shorts": "쇼츠 영상", "cards": "카드뉴스", "upload": "미리보기 올리기"}
-ACTIONS = ("all", "blog", "shorts", "cards", "upload")
+STEPS = ("blog", "shorts", "cards", "showcase", "upload")
+STEP_NAMES = {"blog": "블로그 임시저장", "shorts": "쇼츠 영상", "cards": "카드뉴스", "showcase": "낙찰 축하·월간 동향", "upload": "미리보기 올리기"}
+ACTIONS = ("all", "blog", "shorts", "cards", "showcase", "upload")
 KEEP_WEEKS = 6                 # 미리보기 파일 보관 주 수 (쇼츠 한 주 약 85MB)
 MAX_FILE = 60 * 1024 * 1024    # 파일 하나 최대 (쇼츠 한 편 약 10MB)
 CHUNK = 1_000_000              # Req.body 와 같은 한도

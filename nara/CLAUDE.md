@@ -446,4 +446,5 @@ python dev\seed.py --reset   # dev/data 초기화
 - **소개 파트너**: 관리자 '파트너 소개' 탭(`api/admin/partners`, `partners/add|off`) → 6자 코드·링크 `wonpick.dscloud.biz/?ref=코드`.
   홈페이지가 `?ref=` 를 localStorage `wp_ref`(30일)에 두고 신청·연장 POST 에 `ref` → `partners.record`(사업자번호당 첫 소개만, `data/partners.json`), 텔레그램 알림에 '소개:'
 - **낙찰 축하 카드·월간 동향**(PC `dev/showcase/make.ps1 -Kind congrats|monthly`, 토큰 = naver_blog/token.txt): `blogbot/congrats?week=` · `blogbot/monthly?ym=`
-  → `D:\projects\원픽홍보\03_이미지\낙찰축하\<주>\card-NN.png+글.txt` · `04_보도자료\월간동향\<YYYYMM>\report.png+보도자료.txt`. '각 수요기관'은 기관 순위·증가 기관에서 뺌. 자동 실행은 아직 없음
+  → `D:\projects\원픽홍보\03_이미지\낙찰축하\<주>\card-NN.png+글.txt` · `04_보도자료\월간동향\<YYYYMM>\report.png+보도자료.txt`. '각 수요기관'은 기관 순위·증가 기관에서 뺌.
+  자동: auto.ps1 의 `showcase` 단계(기본 단계, 카드뉴스 다음) — 축하 카드는 그 주 것이 없을 때, 월간은 매달 5일부터 지난달 것이 없을 때만 만들고 텔레그램(-Notify). 관리자 홍보 현황에서 '낙찰 축하·월간 동향' 다시 실행 가능

@@ -6,7 +6,7 @@
 #   - 새 글이 없으면 조용히 끝 (발행 확인·기록만 함)
 #   기록: auto.log (최근 300줄)
 #   등록: .\auto.ps1 -Install   /  해제: .\auto.ps1 -Uninstall   /  지금 한 번: .\auto.ps1
-param([switch]$Install, [switch]$Uninstall, [int]$DelaySec = 0, [string]$Steps = "blog,shorts,cards,upload", [switch]$Force, [string]$Api = "https://blog.wonpick.dscloud.biz/nara/api")
+param([switch]$Install, [switch]$Uninstall, [int]$DelaySec = 0, [string]$Steps = "blog,shorts,cards,showcase,upload", [switch]$Force, [string]$Api = "https://blog.wonpick.dscloud.biz/nara/api")
 
 $here = $PSScriptRoot
 $taskName = "Bizone 블로그 임시저장"
@@ -188,6 +188,26 @@ if (($want -contains "cards") -and (Test-Path $cards)) {
         $tail = (($co.Trim() -split "`r?`n") | Select-Object -Last 3) -join "`n"
         Send-Note ("카드뉴스 만들기가 실패했어요.`n{0}`n`n관리자 '📣 홍보 현황'에서 '카드뉴스 새로'로 다시 시킬 수 있어요." -f $tail) "cards"
         $failed += "cards"
+    }
+}
+
+# 낙찰 축하 카드(매주)·월간 조달시장 동향(매달 5일부터) — 이미 있으면 건너뜀, 새로 만들면 텔레그램 (2026-12-07)
+$show = Join-Path $here "..\showcase\make.ps1"
+if (($want -contains "showcase") -and (Test-Path $show)) {
+    Write-Log "낙찰 축하·월간 동향 확인 시작"
+    $sOut = @(); $sCode = 0
+    foreach ($k in @("congrats", "monthly")) {
+        $xa = @("-Kind", $k, "-Notify"); if ($Force) { $xa += "-Force" }
+        $r = Invoke-Step (Resolve-Path $show).Path $xa
+        $sOut += ("[{0}] {1}" -f $k, $r.out.Trim()); if ($r.code -ne 0) { $sCode = $r.code }
+    }
+    $so = $sOut -join "`n"
+    Write-Log ("낙찰 축하·월간 동향 끝 (종료코드 {0})`n{1}" -f $sCode, $so)
+    Send-Status "showcase" ($sCode -eq 0) $sCode $(if ($sCode -eq 0) { "확인 끝" } else { $so })
+    if ($sCode -ne 0) {
+        $tail = (($so -split "`r?`n") | Select-Object -Last 3) -join "`n"
+        Send-Note ("낙찰 축하 카드·월간 동향 만들기가 실패했어요.`n{0}" -f $tail) "showcase"
+        $failed += "showcase"
     }
 }
 

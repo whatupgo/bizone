@@ -42,7 +42,7 @@ try { $r = Invoke-RestMethod "$Api/blogbot/command" -Headers $h -TimeoutSec 20 }
 $c = $r.command
 if (-not $c) { exit 0 }
 
-$steps = @{ all = "blog,shorts,cards,upload"; blog = "blog"; shorts = "shorts,upload"; cards = "cards,upload"; upload = "upload" }[$c.action]
+$steps = @{ all = "blog,shorts,cards,showcase,upload"; blog = "blog"; shorts = "shorts,upload"; cards = "cards,upload"; showcase = "showcase"; upload = "upload" }[$c.action]
 if (-not $steps) { $steps = "upload" }
 Write-Log ("명령 받음: {0}{1} ({2} {3})" -f $c.action, $(if ($c.force) { " 새로" } else { "" }), $c.by, $c.at)
 $tmp = Join-Path $here "_step_remote.txt"

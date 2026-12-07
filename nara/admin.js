@@ -548,7 +548,7 @@ async function loadPromo(keep){
     ` · 월요일 점검 알림 ${r.alert && r.alert.week ? esc(r.alert.at) + (r.alert.sent ? " 보냄" : " (텔레그램 안 됨)") : "아직"}` + (cmdTxt ? "<br>" + cmdTxt : "");
   $("#prProb").innerHTML = r.problems.map(p => `<div class="pi">⚠️ <span>${esc(p.text)}</span>${p.fix ? `<button class="btn sm" data-run="${esc(p.fix)}" data-force="${p.fix === "shorts" || p.fix === "cards" ? 1 : ""}">다시 실행</button>` : ""}</div>`).join("");
   const stepRow = s => { const x = r.steps[s]; return `<span>${esc(r.stepNames[s])}: ${x ? (x.ok ? "✅ " : "❌ ") + esc(x.at) : "기록 없음"}</span>`; };
-  $("#prRuns").innerHTML = `<div class="prrow">${["blog", "shorts", "cards", "upload"].map(stepRow).join(" · ")}</div>
+  $("#prRuns").innerHTML = `<div class="prrow">${["blog", "shorts", "cards", "showcase", "upload"].map(stepRow).join(" · ")}</div>
     <div class="prruns">${r.runs.map(x => `<div>${x.ok ? "✅" : "❌"} ${esc(x.at)} <b>${esc(r.stepNames[x.step] || x.step)}</b>${x.week ? " [" + esc(x.week) + "]" : ""} ${esc(x.msg || "")}</div>`).join("") || '<div class="empty">아직 PC 보고가 없습니다 — PC의 auto.ps1 이 새 버전으로 한 번 돌면 채워집니다.</div>'}</div>`;
   renderPromo();
 }
@@ -575,7 +575,7 @@ $("#prReload").onclick = () => loadPromo(true);
 $("#pPromo").addEventListener("click", async e => {
   const b = e.target.closest("[data-run]");
   if (b) {
-    const names = {all: "전체(블로그→쇼츠→카드뉴스→미리보기)", blog: "블로그 임시저장", shorts: "쇼츠 새로 만들기", cards: "카드뉴스 새로 만들기", upload: "미리보기 올리기"};
+    const names = {all: "전체(블로그→쇼츠→카드뉴스→낙찰 축하→미리보기)", blog: "블로그 임시저장", shorts: "쇼츠 새로 만들기", cards: "카드뉴스 새로 만들기", showcase: "낙찰 축하·월간 동향", upload: "미리보기 올리기"};
     if (!confirm(`PC에 '${names[b.dataset.run] || b.dataset.run}' 명령을 남길까요?\n켜져 있는 PC가 30분 안에 가져가 실행합니다.`)) return;
     const r = await post("api/admin/promo/run", {action: b.dataset.run, force: !!b.dataset.force});
     if (!r.ok) { alert(r.error || "남기지 못했습니다"); return; }
