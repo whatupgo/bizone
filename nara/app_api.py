@@ -674,6 +674,21 @@ def _drop_tokens(na, ths):
         na.jwrite(_p("app_devices.json"), devs)
 
 
+PUSH_IDS_MAX = 3000   # FCM data 는 4KB 까지 — 공고 id 는 이 글자 수만큼만 (넘치면 앞쪽만)
+
+
+def push_ids(items):
+    """푸시에 실어 보내는 공고 id (쉼표로). 앱은 알림을 눌러 열면 이 공고들을 NEW 로 표시
+    → 푸시 'N건'과 앱 '새 공고 N건'이 같아짐 (2026-12-07)"""
+    out, n = [], 0
+    for x in items:
+        n += len(x["id"]) + 1
+        if n > PUSH_IDS_MAX:
+            break
+        out.append(x["id"])
+    return ",".join(out)
+
+
 def push_daily(na, today=None):
     """예약 수집 뒤: 오늘 수집분 중 회원 조건에 맞는 공고가 있으면 회원 기기로 '오늘 맞춤 공고 N건'. 같은 날 두 번 안 보냄"""
     import fcm
@@ -700,7 +715,7 @@ def push_daily(na, today=None):
         title = "오늘 맞춤 공고 %d건" % len(items)
         body = items[0]["title"] + (" 외 %d건" % (len(items) - 1) if len(items) > 1 else "")
         try:
-            r = fcm.send(dev["fcm"], title, body, {"type": "daily", "day": day, "count": len(items)})
+            r = fcm.send(dev["fcm"], title, body, {"type": "daily", "day": day, "count": len(items), "ids": push_ids(items)})
         except fcm.FcmError as e:
             res["errors"].append(str(e)[:120])
             if len(res["errors"]) >= 3:                  # 설정 문제면 계속 해도 다 실패 → 멈춤
@@ -748,7 +763,7 @@ def push_new(na, today=None):
         title = "새 맞춤 공고 %d건" % len(items)
         body = items[0]["title"] + (" 외 %d건" % (len(items) - 1) if len(items) > 1 else "")
         try:
-            r = fcm.send(dev["fcm"], title, body, {"type": "new", "day": day, "count": len(items)})
+            r = fcm.send(dev["fcm"], title, body, {"type": "new", "day": day, "count": len(items), "ids": push_ids(items)})
         except fcm.FcmError as e:
             res["errors"].append(str(e)[:120])
             if len(res["errors"]) >= 3:                  # 설정 문제면 계속 해도 다 실패 → 멈춤

@@ -918,6 +918,10 @@ class TestPush(AppBase):
         r = nara_app.app_api.push_new(nara_app, today)
         self.assertEqual((r["sent"], r["new"]), (1, 1), r)
         self.assertEqual((self.pushed[-1]["title"], self.pushed[-1]["body"]), ("새 맞춤 공고 1건", "정보화 사업 셋"))
+        # 푸시에 그 공고 id 를 실어 보냄 → 앱이 눌러 열면 이 공고만 NEW (푸시 건수 = 앱 새 공고 건수)
+        self.assertEqual(self.pushed[-1]["data"]["ids"], "b:R3-000")
+        self.assertEqual(len(self.pushed[0]["data"]["ids"].split(",")), 2)
+        self.assertEqual(nara_app.app_api.push_ids([{"id": "x" * 2000}, {"id": "y" * 2000}]), "x" * 2000)
         # 다음 날은 기록이 새로 시작
         tomorrow = today + datetime.timedelta(days=1)
         self.bids(tomorrow.strftime("%Y%m%d"))
