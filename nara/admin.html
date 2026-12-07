@@ -102,7 +102,30 @@
     </div>
     <div class="tablewrap"><table><thead><tr><th>접수번호</th><th>연장신청일시</th><th>회원코드</th><th>사업명</th><th>사업자번호</th><th>이름</th><th>연락처</th><th>지금</th><th>신청</th><th>금액</th><th>상태</th><th>이용기간</th><th>처리자</th><th>메모</th><th></th></tr></thead><tbody id="rnBody"></tbody></table></div>
     <p class="hint">회원이 홈페이지 '연장신청'을 하면 여기에 대기로 들어오고 텔레그램으로 알려 드려요. 입금을 확인한 뒤 <b>승인</b>하면
-      회원 DB 의 요금제·이용종료일이 바뀌고(남은 유료 기간이 있으면 그 다음 날부터 이어 붙임) 다음 자동 수집(평일 20시)부터 다시 발송됩니다.</p>
+      회원 DB 의 요금제·이용종료일이 바뀌고(남은 유료 기간이 있으면 그 다음 날부터 이어 붙임) 다음 자동 수집(평일 20시)부터 다시 발송됩니다.
+      승인하면 회원에게 '이용 시작' 메일이 가요(메일 발송이 설정돼 있을 때).</p>
+    <div class="kgrid" style="margin-top:18px">
+      <div class="kcard">
+        <h3>🏦 입금 안내 설정</h3>
+        <div id="payState" class="kstate">불러오는 중…</div>
+        <form id="payForm" class="kform" autocomplete="off">
+          <label>은행 · 예금주</label>
+          <div style="display:flex;gap:8px">
+            <input id="payBank" placeholder="예) 국민은행" maxlength="30" style="max-width:160px">
+            <input id="payHolder" placeholder="예금주 (예: 주식회사 원픽)" maxlength="40">
+          </div>
+          <label>계좌번호</label>
+          <input id="payAccount" placeholder="숫자와 - 만" maxlength="40" inputmode="numeric" spellcheck="false">
+          <label>입금 기한 <span class="hint">(신청일부터, 일)</span></label>
+          <input id="payDays" type="number" min="1" max="30" value="7" style="max-width:110px">
+          <label style="display:flex;gap:8px;align-items:center;font-weight:500"><input id="payVat" type="checkbox" checked style="width:auto;min-height:0"> 부가세 10% 더해서 안내 <span class="hint" id="payPrices"></span></label>
+          <button class="btn primary" type="submit">저장</button>
+          <span class="msg" id="payMsg"></span>
+        </form>
+        <p class="hint" style="margin-top:12px">홈페이지에서 월간·연간을 골라 신청하거나 연장신청하면 완료 화면과 메일에 이 계좌·금액·기한이 나가요.
+          계좌가 비어 있으면 "담당자가 연락처로 안내"라고만 보여요. 계좌는 서버에만 저장돼 홈페이지 코드에는 들어가지 않아요.</p>
+      </div>
+    </div>
   </section>
 
   <section id="pCancels" hidden>

@@ -1326,6 +1326,41 @@ class TestRenew(SignupBase):
         self.assertTrue(a.post("/nara/api/admin/members/save", {"code": m["code"], "fields": dict(f, renewed="2026/12/3")})["json"]["ok"])
         self.assertEqual(self.rows()[0]["renewed"], "2026-12-03")
 
+    def test_signup_paid_plan_pay_guide(self):
+        """신청 때 월간·연간 → 무료 체험으로 시작 + 연장 신청 대기 + 입금 안내(계좌는 서버 설정) + 메일 (2026-12-08)"""
+        import pay
+        mails = []
+        with mock.patch.object(pay, "send", lambda to, built: mails.append((to, built[0], built[1])) or ""):
+            self.assertEqual(self.sign({"plan": "주간"})["status"], 400)
+            r = self.sign({"plan": "연간", "include": "가, 나, 다, 라, 마"})["json"]          # 유료를 고르면 키워드 제한 없이 저장
+            self.assertTrue(r["ok"], r)
+            p = r["pay"]
+            self.assertEqual((r["plan"], p["plan"], p["price"], p["vat"], p["total"], p["no"], p["ready"]), ("연간", "연간", 99000, 9900, 108900, "1", False))
+            self.assertNotIn("account", p)                                                # 계좌 미설정 → 담당자 안내
+            m = self.rows()[0]
+            self.assertTrue(nara_app.bizone.is_free(m.get("plan")))                       # 입금 전엔 무료 체험
+            self.assertEqual(m["include"], "가, 나, 다, 라, 마")
+            self.assertEqual([(x["plan"], x["status"]) for x in nara_app.bizone.renewal_rows()], [("연간", "대기")])
+            self.assertIn("입금 안내", mails[-1][1])
+            # 관리자 계좌 설정 → 다음 안내부터 계좌·기한
+            a = self.admin()
+            self.assertEqual(a.post("/nara/api/admin/pay/save", {"bank": "국민", "account": "계좌", "holder": "원픽"})["status"], 400)
+            self.assertTrue(a.post("/nara/api/admin/pay/save", {"bank": "국민은행", "account": "123-45-678", "holder": "주식회사 원픽", "days": 5})["json"]["ready"])
+            r = self.renew({"bizno": self.BIZ1, "phone": "01012345678", "plan": "월간"})["json"]
+            self.assertEqual((r["state"], r["pay"]["account"], r["pay"]["total"], r["mailed"]), ("pending", "123-45-678", 10890, True))
+            self.assertEqual(r["pay"]["due"], (nara_app.datetime.date.today() + nara_app.datetime.timedelta(days=5)).isoformat())
+            self.assertIn("123-45-678", mails[-1][2])
+            self.assertEqual(Client().get("/nara/api/admin/pay")["status"] in (401, 403), True)   # 설정은 관리자만
+            # 무료로 고르면 입금 안내 없음 (다른 사업자) · 무료는 키워드 3개까지
+            self.assertEqual(self.sign({"bizno": self.BIZ2, "phone": "010-2222-3333", "include": "가, 나, 다, 라"}, ip="203.0.113.6")["status"], 400)
+            r = self.sign({"bizno": self.BIZ2, "phone": "010-2222-3333"}, ip="203.0.113.7")["json"]
+            self.assertEqual((r["plan"], "pay" in r), ("무료", False))
+            self.assertIn("연장신청", mails[-1][2])
+            # 승인 → 이용 시작 메일
+            r = a.post("/nara/api/admin/renewals/approve", {"no": "1"})["json"]
+            self.assertEqual((r["ok"], r["mailed"]), (True, True))
+            self.assertIn("월간 이용이 시작", mails[-1][1])
+
     def test_cancelled_member_cannot_renew(self):
         self.sign({})
         rows = self.rows()

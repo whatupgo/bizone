@@ -39,6 +39,7 @@ import sms  # noqa: E402
 import app_api  # noqa: E402
 import fcm  # noqa: E402
 import partners  # noqa: E402
+import pay  # noqa: E402
 import weekly  # noqa: E402
 
 
@@ -474,7 +475,6 @@ def add_renew(r):
         return "400 Bad Request", {"ok": False, "error": "전화번호를 다시 확인해 주세요."}
     if plan not in bizone.PLAN_MONTHS:
         return "400 Bad Request", {"ok": False, "error": "요금제(월간·연간)를 골라 주세요."}
-    price = bizone.PLAN_PRICE[plan]
     with locked():
         if not rate_ok(r.ip):
             return TOO_MANY
@@ -484,22 +484,31 @@ def add_renew(r):
                                                            "처음이시면 '서비스 신청'을 먼저 해 주세요."}
         if bizone._yes(member.get("cancelled"), False):
             return "400 Bad Request", {"ok": False, "error": "해지된 회원이에요. 홈페이지 '서비스 신청'으로 다시 가입해 주세요."}
-        rows = bizone.renewal_rows()
-        bz = member.get("bizno", "")
-        old = next((x for x in rows if x.get("bizno") == bz and x.get("status") == "대기"), None)
-        if old:
-            old.update(plan=plan, price="{:,}".format(price), requested=now_str())
-            no, state = old.get("no"), "pending"
-        else:
-            no = str(max([int(x["no"]) for x in rows if str(x.get("no", "")).isdigit()] + [0]) + 1)
-            rows.append({"no": no, "requested": now_str(), "code": member.get("code", ""), "name": member.get("name", ""),
-                         "bizno": bz, "person": member.get("person", ""), "phone": member.get("phone", ""),
-                         "email": member.get("email", ""), "plan": plan, "price": "{:,}".format(price), "status": "대기"})
-            state = "requested"
-        bizone.write_renewals(rows)
-        ref = partners.record(bz, r.s("ref"), "연장신청")
+        no, state = queue_renew(member, plan)
+        ref = partners.record(member.get("bizno", ""), r.s("ref"), "연장신청")
     alert(renew_message(member, plan, no) + ("\n소개: %s (%s)" % (ref["name"], ref["code"]) if ref else ""), admin_url(r))
-    return "200 OK", {"ok": True, "state": state, "no": no, "plan": plan, "price": price}
+    p = pay.info(plan, member, no)
+    why = pay.send(member.get("email", ""), pay.renew_mail(member, p))
+    return "200 OK", {"ok": True, "state": state, "no": no, "plan": plan, "price": bizone.PLAN_PRICE[plan], "pay": p, "mailed": not why}
+
+
+def queue_renew(member, plan):
+    """연장(유료 전환) 신청을 renewals 에 '대기'로 (같은 회원 대기 건은 요금제만 고침) → (접수번호, 'requested'|'pending'). locked() 안에서"""
+    price = bizone.PLAN_PRICE[plan]
+    rows = bizone.renewal_rows()
+    bz = member.get("bizno", "")
+    old = next((x for x in rows if x.get("bizno") == bz and x.get("status") == "대기"), None)
+    if old:
+        old.update(plan=plan, price="{:,}".format(price), requested=now_str())
+        no, state = old.get("no"), "pending"
+    else:
+        no = str(max([int(x["no"]) for x in rows if str(x.get("no", "")).isdigit()] + [0]) + 1)
+        rows.append({"no": no, "requested": now_str(), "code": member.get("code", ""), "name": member.get("name", ""),
+                     "bizno": bz, "person": member.get("person", ""), "phone": member.get("phone", ""),
+                     "email": member.get("email", ""), "plan": plan, "price": "{:,}".format(price), "status": "대기"})
+        state = "requested"
+    bizone.write_renewals(rows)
+    return no, state
 
 
 def renew_message(m, plan, no=None):
@@ -619,7 +628,16 @@ def admin_api(r, a, me):
             if x.get("status") == "대기" and m and x.get("plan") in bizone.PLAN_MONTHS:
                 s, e = bizone.renew_period(m, x["plan"])
                 x["_newPeriod"] = "%s ~ %s" % (s, e)
-        return "200 OK", {"ok": True, "renewals": rows}
+        return "200 OK", {"ok": True, "renewals": rows, "pay": dict(pay.settings(), ready=pay.ready())}
+    if a == "pay" and r.method == "GET":           # 입금 안내 설정 (2026-12-08)
+        return "200 OK", dict(pay.settings(), ok=True, ready=pay.ready(), prices=bizone.PLAN_PRICE)
+    if a == "pay/save" and r.method == "POST":
+        try:
+            with locked():
+                d = pay.save(r.body if isinstance(r.body, dict) else {})
+        except ValueError as e:
+            return "400 Bad Request", {"ok": False, "error": str(e)}
+        return "200 OK", dict(d, ok=True, ready=pay.ready(d))
     if a == "weekly" and r.method == "GET":        # 주간 업종별 공고 글 목록 (홍보용 블로그 초안·홈페이지 페이지)
         weeks = weekly.list_weeks()
         out = []
@@ -962,7 +980,10 @@ def admin_api(r, a, me):
             c.update(status="승인" if a.endswith("approve") else "반려", handled_by=me["name"], handled_at=now_str(),
                      memo=_clean(r.body.get("memo", ""), 200) or c.get("memo", ""))
             bizone.write_renewals(rows)
-        return "200 OK", {"ok": True, "period": period}
+        mailed = None
+        if period:                                  # 승인 → '이용 시작' 메일 (2026-12-08)
+            mailed = not pay.send(m.get("email", ""), pay.start_mail(m, c["plan"], period))
+        return "200 OK", {"ok": True, "period": period, "mailed": mailed}
     return "404 Not Found", {"ok": False, "error": "없는 기능입니다."}
 
 
@@ -996,6 +1017,10 @@ def add_signup(r):
         return bad("공고 구분(용역·물품·공사)을 하나 이상 선택해 주세요.")
     if b.get("consent") is not True:
         return bad("개인정보 수집·이용에 동의해 주세요.")
+    plan = r.s("plan") or "무료"          # 2026-12-08 신청 때 요금제 선택 — 월간·연간은 무료 체험으로 시작 + 연장 신청(입금 대기)
+    if plan not in ("무료",) + tuple(bizone.PLAN_MONTHS):
+        return bad("요금제(무료·월간·연간)를 골라 주세요.")
+    paid = plan in bizone.PLAN_MONTHS
     with locked():
         if not rate_ok(r.ip):
             return TOO_MANY
@@ -1005,7 +1030,8 @@ def add_signup(r):
             return "409 Conflict", {"ok": False, "error": "이미 가입된 사업자등록번호예요. 처음 신청 때 입력한 연락처로 다시 신청하시거나, "
                                                           "연락처가 바뀌었으면 관리자에게 문의해 주세요."}
         # 새 신청·무료 회원은 키워드 3개까지 (유료 회원이 다시 신청하면 그 요금제대로)
-        err = bizone.free_keyword_error(include, old.get("plan", "") if old and not bizone._yes(old.get("cancelled"), False) else "")
+        cur_plan = old.get("plan", "") if old and not bizone._yes(old.get("cancelled"), False) else ""
+        err = bizone.free_keyword_error(include, cur_plan if not bizone.is_free(cur_plan) or not paid else plan)   # 유료를 고르면 키워드 제한 없이 저장
         if err:
             return bad(err)
         if len(bizone.member_rows()) >= SIGNUP_MAX:
@@ -1015,10 +1041,22 @@ def add_signup(r):
             "person": person, "phone": fmt_phone(phone), "email": email, "include": include, "exclude": exclude,
             "kinds": kinds, "pre": "Y" if b.get("pre") is True else "N"})
         ref = partners.record(bizno, r.s("ref"), "서비스 신청")
-    alert(signup_message({"name": name, "person": person, "phone": fmt_phone(phone), "kinds": kinds,
-                          "pre": "Y" if b.get("pre") is True else "N", "include": include, "exclude": exclude, "code": code},
-                         updated) + ("\n소개: %s (%s)" % (ref["name"], ref["code"]) if ref else ""), admin_url(r))
-    return "200 OK", {"ok": True, "already": updated, "code": code}
+        member = bizone.find_member(bizno) or {}
+        no = ""
+        if paid and bizone.is_free(member.get("plan")):          # 이미 유료 회원이 조건만 바꾸는 신청이면 연장 신청은 안 만듦
+            no, _ = queue_renew(member, plan)
+    msg = signup_message({"name": name, "person": person, "phone": fmt_phone(phone), "kinds": kinds,
+                          "pre": "Y" if b.get("pre") is True else "N", "include": include, "exclude": exclude, "code": code}, updated)
+    if no:
+        msg += "\n선택 요금제: %s (입금 대기 · 연장 신청 %s번)" % (plan, no)
+    alert(msg + ("\n소개: %s (%s)" % (ref["name"], ref["code"]) if ref else ""), admin_url(r))
+    p = pay.info(plan, member, no) if no else None
+    why = pay.send(email, pay.signup_mail(member, p, updated))
+    out = {"ok": True, "already": updated, "code": code, "plan": plan if no else ("무료" if bizone.is_free(member.get("plan")) else member.get("plan")),
+           "mailed": not why}
+    if p:
+        out["pay"] = p
+    return "200 OK", out
 
 
 def signup_message(m, updated=False):

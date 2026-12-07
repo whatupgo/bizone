@@ -133,7 +133,28 @@ async function loadRenewals(){
   const r = await get("api/admin/renewals");
   if (!r.ok) { $("#rnBody").innerHTML = `<tr><td class="empty" colspan="15">${esc(r.error || "불러오지 못했습니다")}</td></tr>`; return; }
   RENEWALS = r.renewals; renderRenewals(); stats();
+  if (r.pay) showPay(r.pay);
 }
+/* 입금 안내 설정 (2026-12-08) */
+function showPay(p){
+  $("#payBank").value = p.bank || ""; $("#payHolder").value = p.holder || ""; $("#payAccount").value = p.account || "";
+  $("#payDays").value = p.days || 7; $("#payVat").checked = p.vat !== false;
+  $("#payState").innerHTML = p.ready ? `<span class="pill p-on">설정됨</span> ${esc(p.bank)} ${esc(p.account)} (${esc(p.holder)})`
+    : `<span class="pill p-wait">미설정</span> 계좌를 넣기 전에는 "담당자가 연락처로 입금 안내"라고만 보여요`;
+  payPrices();
+}
+function payPrices(){
+  const won = n => n.toLocaleString("ko-KR") + "원", v = $("#payVat").checked;
+  $("#payPrices").textContent = v ? `(입금액 월간 ${won(10890)} · 연간 ${won(108900)})` : `(입금액 월간 ${won(9900)} · 연간 ${won(99000)})`;
+}
+$("#payVat").onchange = payPrices;
+$("#payForm").onsubmit = async e => {
+  e.preventDefault();
+  const r = await post("api/admin/pay/save", {bank: $("#payBank").value, holder: $("#payHolder").value, account: $("#payAccount").value,
+    days: +$("#payDays").value, vat: $("#payVat").checked});
+  if (!r.ok) { $("#payMsg").textContent = r.error; return; }
+  $("#payMsg").textContent = ""; showPay(r); toast("입금 안내 설정을 저장했습니다");
+};
 function renderRenewals(){
   const f = $("#rnFilter").value, rows = RENEWALS.filter(c => !f || c.status === f);
   const pill = s => `<span class="pill ${s === "대기" ? "p-wait" : s === "승인" ? "p-on" : "p-off"}">${esc(s)}</span>`;
@@ -154,7 +175,7 @@ $("#rnBody").onclick = async e => {
     if (!confirm(`${c.name} (${c.bizno}) — ${c.plan} ${c.price}원\n입금을 확인했고 연장을 승인할까요?\n\n· 이용기간 ${c._newPeriod || ""}\n· 회원 DB 요금제 ${c.plan}·이용종료일 기록, 사용 Y`)) return;
     const r = await post("api/admin/renewals/approve", {no: ok});
     if (!r.ok) { alert(r.error); return; }
-    toast(`승인했습니다 (${r.period})`); loadRenewals(); loadMembers();
+    toast(`승인했습니다 (${r.period})${r.mailed ? " · 이용 시작 메일 보냄" : r.mailed === false ? " · 메일은 못 보냄" : ""}`); loadRenewals(); loadMembers();
   } else if (no) {
     const memo = prompt("반려 사유(선택)를 입력하세요", "");
     if (memo === null) return;
