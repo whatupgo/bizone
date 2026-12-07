@@ -65,6 +65,12 @@ python dev\seed.py --reset   # dev/data 초기화
 .\dev\deploy.ps1 -Mark    # 확인 끝나면 배포 상태 기록 (dev/.deployed.json)
 ```
 
+- **업로드는 `dev\nas-deploy.ps1` (2026-12-07~, Chrome·DSM 로그인 필요 없음)** — 배포 전용 DSM 계정으로 File Station API:
+  백업(`/bizone-data/backup/deploy-날짜-<Label>`) → 업로드 → 내려받아 SHA-256 비교 → 로그아웃.
+  `-First`(다른 모듈이 import 하는 nara 파일, 올리고 8초) `-Nara`(nara 아래) `-Site`(홈페이지 bizone-home → /web/home) `-Web`(→ /web, APK)
+  예: `.\dev\nas-deploy.ps1 -First bizone.py,others.py -Nara app_api.py -Site index.html -Label lh-fix`
+  계정은 사용자가 `-SetAccount` 로 직접 넣음(DPAPI 암호화, `%LOCALAPPDATA%\wonpick\nas-deploy.cred.xml`) — Claude 는 비밀번호를 보거나 입력하지 않음.
+  `-Test` = 로그인·읽기만. 계정이 없거나 로그인 실패면 예전처럼 Chrome DSM 탭 방식으로.
 - **DSM 주소·업로드 방법·NAS 경로 등 운영 세부는 `dev/LOCAL_NOTES.md`** (git 제외 — 이 저장소는 GitHub 공개)
   File Station → web › blog › nara 에 덮어쓰기 업로드 (Claude in Chrome 으로는 FileStation.Upload API)
 - **업로드 금지**: `nara/data/`(운영 계정·키를 덮어씀), `nara/dev/`, `__pycache__/`, `.git/`, `.gitignore`
