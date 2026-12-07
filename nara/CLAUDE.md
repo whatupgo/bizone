@@ -380,7 +380,7 @@ python dev\seed.py --reset   # dev/data 초기화
 - **2026-12-07 고침**: ① '처음 본 날' 기록은 **예약 실행만**(`record=scheduled`) — 일요일 관리자 미리 돌려보기가 기록해 월요일 08시 LH·방사청 0건이 됨.
   운영 others_seen.json·안 쓰는 award_stats.db 는 `/bizone-data/backup/deploy-20261207-seenfix/` 로 옮김.
   ② 링크: LH 는 상세 화면 GET `ebid.lh.or.kr/<업무별 DetailListCmd>.dev?bidNum=&bidDegree=<2자리>&cstrtnJobGbCd=10|20|30|40` (`others.lh_url`, 차수 2자리 아니면 안 열림),
-  국방전자조달 상세는 내부 코드(dprtCode·dcsnNumb)를 POST 해야 열려 **업무별 입찰공고 목록**(`DAPA_LIST`)으로.
+  국방전자조달 상세는 POST(발주기관코드·공고구분·공고번호·차수·판단번호/공사번호·요구년도) + **그 사이트 세션**이 있어야 열려(처음 온 사람 500, 다른 사이트에서 대신 못 엶 — 12-07 중계 페이지 시험 후 폐기) → `others.d2b_link`: 업무별 목록에 GET `numb_divs=1&search_numb=<공고번호>&date_divs=0&date_from=&date_to=<공고일>` → **그 공고 한 건만 걸러진 목록**, 제목 누르면 상세. 앱 안내 문구도 search_numb 있으면 그렇게.
   ③ **개찰결과 연동**(`others.collect_awards`, 같은 날 운영 실제 응답으로 규칙 확인 → 낙찰정보 목록에 더함, 나라장터 낙찰정보 API 가 등록돼 있을 때만):
   LH 개찰(15159014 getOpenTenderopenList, openDtmStart/End)은 입찰업체별 줄·투찰금액 오름차순·상태 미심사|낙찰하한율미만|심사제외|예가초과뿐 →
   **'미심사' 중 최저가 = 개찰 1순위(적격심사 전)**, 낙찰업체 칸에 `RANK1` " (개찰 1순위·심사 전)" 붙임(확정 낙찰자 아님, 하루 수천 줄 → 999건씩 여러 페이지).

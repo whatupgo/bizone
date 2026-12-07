@@ -167,6 +167,23 @@ class TestRouting(Base):
 
 
 # ----------------------------------------------------------------------- 로그인·계정
+class TestD2bLink(Base):
+    """국방전자조달 원문 = 그 공고 한 건만 걸러진 업무별 목록 (2026-12-07)"""
+
+    def test_links(self):
+        import others
+        row = {"orntCode": "HDQ", "pblancSeCode": "A", "pblancNo": "HDQ0072", "pblancOdr": "1", "dcsNo": "51276",
+               "demandYear": "2026", "busiDivs": "물품", "bidNm": "식자재", "pblancDate": "20261127"}
+        u = others.dapa_bid(dict(row))["bidNtceDtlUrl"]
+        self.assertTrue(u.startswith(others.DAPA_LIST["물품"] + "&"))
+        for part in ("search_numb=HDQ0072", "numb_divs=1", "date_divs=0", "date_from=20261127", "date_to=20261127"):
+            self.assertIn(part, u)
+        f = others.dapa_bid({"pblancNo": "HDG0084", "pblancDate": "20261127", "busiDivs": "공사", "cntrwkNm": "방호벽", "cntrwkNo": "2026-19772"})
+        self.assertTrue(f["bidNtceDtlUrl"].startswith(others.DAPA_LIST["공사"] + "&"))
+        self.assertEqual(others.dapa_bid(dict(row, pblancDate=""))["bidNtceDtlUrl"], others.DAPA_LIST["물품"])   # 값이 모자라면 목록만
+        self.assertEqual(others.dapa_bid(dict(row, pblancNo="a&b"))["bidNtceDtlUrl"], others.DAPA_LIST["물품"])
+
+
 class TestAuth(Base):
     def test_setup_only_once_and_only_internal(self):
         r = Client(ip="8.8.8.8").post("/nara/api/setup", {"username": "admin", "password": "admin1234"})
@@ -711,7 +728,7 @@ class TestAutomate(Base):
                          ("용역", "000", "2026-12-10 10:00:00", "130000000", "한국토지주택공사 경기본부",
                           o.LH_URL + "ebid.et.tp.cmd.BidsrvcsDetailListCmd.dev?bidNum=2604411&bidDegree=00&cstrtnJobGbCd=20"))
         self.assertEqual(got["D2B2026SFG0142"]["bidClseDt"], "2026-12-08 10:00:00")
-        self.assertEqual(got["D2B2026SFG0142"]["bidNtceDtlUrl"], o.DAPA_LIST["용역"])              # 상세는 POST 전용 → 업무별 목록
+        self.assertTrue(got["D2B2026SFG0142"]["bidNtceDtlUrl"].startswith(o.DAPA_LIST["용역"] + "&numb_divs=1&search_numb=SFG0142"))  # 그 공고만 걸러진 업무별 목록
         pres = b.read_raw("prespec", "20261201", {})["items"]
         lp = [p for p in pres if p["bfSpecRgstNo"].startswith("LH")]
         self.assertEqual((len(lp), lp[0]["opninRgstClseDt"], lp[0]["rcptDt"]), (1, "2026-12-09 18:00:00", "2026-12-01 20:00:00"))

@@ -14,6 +14,7 @@ import datetime
 import hashlib
 import os
 import re
+import urllib.parse
 
 import core
 
@@ -31,6 +32,18 @@ LH_DETAIL = {"10": "ebid.et.tp.cmd.BidConstructDetailListCmd.dev", "20": "ebid.e
 DAPA_LIST = {"물품": DAPA_URL + "pdb/bid/goodsBidAnnounceList.do?key=129",
              "용역": DAPA_URL + "psb/bid/serviceBidAnnounceList.do?key=137",
              "공사": DAPA_URL + "peb/bid/announceList.do?key=541"}
+# 국방전자조달 공고 링크 (2026-12-07 실제 화면으로 확인): 상세는 POST 인데 그 사이트 세션이 있어야 열려(처음 온 사람은 500)
+# 다른 사이트에서 대신 열 수 없음 → 업무별 목록을 GET 검색값(공고번호·공고일)과 함께 열면 그 공고 한 건만 걸러져 나옴.
+# 거기서 제목을 누르면 상세(목록을 연 순간 세션이 생김)
+def d2b_link(kind, it):
+    base = DAPA_LIST.get(kind)
+    no = str(it.get("pblancNo") or "").strip()
+    day = re.sub(r"\D", "", str(it.get("pblancDate") or ""))[:8]
+    if not base or not re.fullmatch(r"[A-Z0-9]{3,15}", no) or len(day) != 8:
+        return base or DAPA_URL
+    return base + "&" + urllib.parse.urlencode({"numb_divs": "1", "search_numb": no, "date_divs": "0", "date_from": day, "date_to": day})
+
+
 LH_NAME = "한국토지주택공사"
 SPEC_DAYS = 30            # LH 사전규격: 의견마감이 이 날 수 안에 있는 것
 SEEN_FILE = "others_seen.json"
@@ -116,7 +129,8 @@ def dapa_bid(it):
             "bidNtceDt": _dt(it.get("pblancDate")), "bidClseDt": _dt(it.get("biddocPresentnClosDt")), "opengDt": _dt(it.get("opengDt")),
             "cntrctCnclsMthdNm": str(it.get("cntrctMth") or ""), "ntceKindNm": str(it.get("pblancSe") or ""),
             "_원번호": "%s-%s" % (str(it.get("pblancNo") or "").strip(), ord_),
-            "bidNtceDtlUrl": DAPA_LIST.get(kind, DAPA_URL), "_g2b": str(it.get("g2bPblancNo") or "")}
+            "bidNtceDtlUrl": d2b_link(kind, it),
+            "_g2b": str(it.get("g2bPblancNo") or "")}
 
 
 # ---------------------------------------------------------------- 개찰(낙찰) 결과 (2026-12-07, 실제 응답 보고 정함)
