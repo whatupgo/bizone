@@ -432,7 +432,7 @@ def notices(rec, days=DEFAULT_DAYS, today=None):
                 if nid in seen:
                     continue
                 seen.add(nid)
-                url = str(it.get("specDocFileUrl1", ""))
+                url = bizone.fix_url(it.get("specDocFileUrl1", ""))
                 got.append({"id": nid, "kind": "pre", "cat": it.get("_구분", ""), "title": str(it.get("prdctClsfcNoNm", "")).strip(),
                             "agency": it.get("orderInsttNm", ""), "demand": it.get("rlDminsttNm", ""),
                             "no": notice_no(it), "source": it.get("_출처") or "나라장터", "amount": bizone.item_amount(it) or None, "method": "",

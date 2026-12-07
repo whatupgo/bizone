@@ -242,7 +242,7 @@ def _bid_vals(it, today):
 
 def _pre_vals(it, today):
     return [dday(it.get("opninRgstClseDt"), today), it.get("_구분", ""), _src(it),
-            (str(it.get("prdctClsfcNoNm", "")).strip(), _url(it.get("specDocFileUrl1"))), it.get("orderInsttNm", ""),
+            (str(it.get("prdctClsfcNoNm", "")).strip(), _url(bizone.fix_url(it.get("specDocFileUrl1")))), it.get("orderInsttNm", ""),
             it.get("rlDminsttNm", ""), bizone.item_amount(it) or "", _short(it.get("rcptDt")), _short(it.get("opninRgstClseDt")),
             it.get("ofclNm", ""), it.get("ofclTelNo", ""), bizone.notice_no(it), it.get("_일치", "")]
 
@@ -359,7 +359,7 @@ def _item_rows(items, kind, today, limit):
                                           "마감 " + _short(it.get("bidClseDt"))) if x)
         else:
             label, left = dday(it.get("opninRgstClseDt"), today)
-            title, url = str(it.get("prdctClsfcNoNm", "")).strip(), _url(it.get("specDocFileUrl1"))
+            title, url = str(it.get("prdctClsfcNoNm", "")).strip(), _url(bizone.fix_url(it.get("specDocFileUrl1")))
             meta = " · ".join(x for x in (it.get("rlDminsttNm") or it.get("orderInsttNm"), _won(bizone.item_amount(it)),
                                           "의견마감 " + _short(it.get("opninRgstClseDt"))) if x)
         hot = left is not None and 0 <= left <= URGENT_DAYS

@@ -223,6 +223,12 @@ def shown_no(no):
     return no, "나라장터"
 
 
+def fix_url(u):
+    """12-07 이전에 모은 LH 사전규격은 LH 첫 화면 주소 → 사전규격공개 목록으로"""
+    u = str(u or "")
+    return others.LH_PRE_LIST if u.rstrip("/") == others.LH_URL.rstrip("/") else u
+
+
 def notice_no(it):
     """화면·메일에 보일 공고번호: LH·방위사업청은 기관 원번호(내부 구분용 LH·D2B 머리 없이)"""
     if it.get("_출처"):
@@ -1188,6 +1194,8 @@ def _cell(it, k):
         return it.get("_원번호") or ""
     if k == "bidNtceOrd" and it.get("_출처"):
         return ""
+    if k == "specDocFileUrl1":
+        return fix_url(it.get(k))
     if k == "_출처":
         return it.get("_출처") or "나라장터"
     return it.get(k)
