@@ -118,7 +118,7 @@
           <input id="payAccount" placeholder="숫자와 - 만" maxlength="40" inputmode="numeric" spellcheck="false">
           <label>입금 기한 <span class="hint">(신청일부터, 일)</span></label>
           <input id="payDays" type="number" min="1" max="30" value="7" style="max-width:110px">
-          <label style="display:flex;gap:8px;align-items:center;font-weight:500"><input id="payVat" type="checkbox" checked style="width:auto;min-height:0"> 부가세 10% 더해서 안내 <span class="hint" id="payPrices"></span></label>
+          <p class="hint" style="margin:4px 0 0">입금액: 월간 9,900원 · 연간 99,000원 (부가세 포함)</p>
           <button class="btn primary" type="submit">저장</button>
           <span class="msg" id="payMsg"></span>
         </form>

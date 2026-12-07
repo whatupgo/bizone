@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
 """
 유료 요금제 입금 안내 (2026-12-08) — 결제(PG) 연동 전까지 무통장 입금으로
-- 관리자 '🔄 연장 신청' 탭 '입금 안내 설정' → data/pay.json {bank, account, holder, days, vat}
+- 관리자 '🔄 연장 신청' 탭 '입금 안내 설정' → data/pay.json {bank, account, holder, days}
+- 요금(bizone.PLAN_PRICE)은 부가세 포함 금액 (2026-12-08 사용자 확인) — 따로 더하지 않음
   (계좌는 서버에만 — 홈페이지 코드·공개 저장소에 안 들어감. 신청 응답으로만 내려감)
 - 홈페이지 서비스 신청에서 월간·연간을 고르면: 무료 체험으로 바로 시작 + 연장 신청(대기) 자동 등록 + 완료 화면·메일로 입금 안내
 - 연장신청도 같은 입금 안내. 관리자가 입금 확인 → 승인하면 '이용 시작' 메일
@@ -25,7 +26,7 @@ def _path():
 def settings():
     d = bizone._jread(_path(), {}) or {}
     return {"bank": str(d.get("bank") or ""), "account": str(d.get("account") or ""), "holder": str(d.get("holder") or ""),
-            "days": int(d.get("days") or DEFAULT_DAYS), "vat": bool(d.get("vat", True))}
+            "days": int(d.get("days") or DEFAULT_DAYS)}
 
 
 def ready(s=None):
@@ -45,24 +46,17 @@ def save(body):
         raise ValueError("입금 기한(일)을 숫자로 넣어 주세요.")
     if not 1 <= days <= 30:
         raise ValueError("입금 기한은 1~30일로 넣어 주세요.")
-    d = {"bank": bank, "account": account, "holder": holder, "days": days, "vat": body.get("vat") is not False}
+    d = {"bank": bank, "account": account, "holder": holder, "days": days}
     bizone._jwrite(_path(), d)
     return d
-
-
-def amounts(plan, vat=True):
-    """(공급가, 부가세, 입금액)"""
-    price = bizone.PLAN_PRICE.get(plan, 0)
-    tax = price // 10 if vat else 0
-    return price, tax, price + tax
 
 
 def info(plan, member, no="", today=None):
     """신청 응답·메일에 넣을 입금 안내 (계좌 미설정이면 ready False — 화면은 '담당자가 연락' 문구)"""
     s = settings()
     today = today or datetime.date.today()
-    price, tax, total = amounts(plan, s["vat"])
-    out = {"plan": plan, "months": bizone.PLAN_MONTHS.get(plan, 0), "price": price, "vat": tax, "total": total,
+    price = bizone.PLAN_PRICE.get(plan, 0)               # 부가세 포함
+    out = {"plan": plan, "months": bizone.PLAN_MONTHS.get(plan, 0), "price": price, "total": price, "vatIncluded": True,
            "due": (today + datetime.timedelta(days=s["days"])).isoformat(), "payer": str(member.get("name") or "")[:20],
            "code": str(member.get("code") or ""), "no": str(no or ""), "ready": ready(s)}
     if out["ready"]:
@@ -76,7 +70,7 @@ def won(n):
 
 def _pay_lines(p):
     lines = ["요금제: %s (%d개월)" % (p["plan"], p["months"]),
-             "입금액: %s%s" % (won(p["total"]), " (공급가 %s + 부가세 %s)" % (won(p["price"]), won(p["vat"])) if p["vat"] else "")]
+             "입금액: %s (부가세 포함)" % won(p["total"])]
     if p["ready"]:
         lines += ["입금 계좌: %s %s (예금주 %s)" % (p["bank"], p["account"], p["holder"]),
                   "입금자명: %s (다른 이름으로 보내시면 회원번호 %s 를 함께 적어 주세요)" % (p["payer"], p["code"]),

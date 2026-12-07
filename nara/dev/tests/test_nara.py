@@ -1335,7 +1335,7 @@ class TestRenew(SignupBase):
             r = self.sign({"plan": "연간", "include": "가, 나, 다, 라, 마"})["json"]          # 유료를 고르면 키워드 제한 없이 저장
             self.assertTrue(r["ok"], r)
             p = r["pay"]
-            self.assertEqual((r["plan"], p["plan"], p["price"], p["vat"], p["total"], p["no"], p["ready"]), ("연간", "연간", 99000, 9900, 108900, "1", False))
+            self.assertEqual((r["plan"], p["plan"], p["price"], p["total"], p["no"], p["ready"]), ("연간", "연간", 99000, 99000, "1", False))   # 요금은 부가세 포함
             self.assertNotIn("account", p)                                                # 계좌 미설정 → 담당자 안내
             m = self.rows()[0]
             self.assertTrue(nara_app.bizone.is_free(m.get("plan")))                       # 입금 전엔 무료 체험
@@ -1347,7 +1347,7 @@ class TestRenew(SignupBase):
             self.assertEqual(a.post("/nara/api/admin/pay/save", {"bank": "국민", "account": "계좌", "holder": "원픽"})["status"], 400)
             self.assertTrue(a.post("/nara/api/admin/pay/save", {"bank": "국민은행", "account": "123-45-678", "holder": "주식회사 원픽", "days": 5})["json"]["ready"])
             r = self.renew({"bizno": self.BIZ1, "phone": "01012345678", "plan": "월간"})["json"]
-            self.assertEqual((r["state"], r["pay"]["account"], r["pay"]["total"], r["mailed"]), ("pending", "123-45-678", 10890, True))
+            self.assertEqual((r["state"], r["pay"]["account"], r["pay"]["total"], r["mailed"]), ("pending", "123-45-678", 9900, True))
             self.assertEqual(r["pay"]["due"], (nara_app.datetime.date.today() + nara_app.datetime.timedelta(days=5)).isoformat())
             self.assertIn("123-45-678", mails[-1][2])
             self.assertEqual(Client().get("/nara/api/admin/pay")["status"] in (401, 403), True)   # 설정은 관리자만

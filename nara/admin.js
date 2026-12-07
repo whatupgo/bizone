@@ -138,20 +138,14 @@ async function loadRenewals(){
 /* 입금 안내 설정 (2026-12-08) */
 function showPay(p){
   $("#payBank").value = p.bank || ""; $("#payHolder").value = p.holder || ""; $("#payAccount").value = p.account || "";
-  $("#payDays").value = p.days || 7; $("#payVat").checked = p.vat !== false;
+  $("#payDays").value = p.days || 7;
   $("#payState").innerHTML = p.ready ? `<span class="pill p-on">설정됨</span> ${esc(p.bank)} ${esc(p.account)} (${esc(p.holder)})`
     : `<span class="pill p-wait">미설정</span> 계좌를 넣기 전에는 "담당자가 연락처로 입금 안내"라고만 보여요`;
-  payPrices();
 }
-function payPrices(){
-  const won = n => n.toLocaleString("ko-KR") + "원", v = $("#payVat").checked;
-  $("#payPrices").textContent = v ? `(입금액 월간 ${won(10890)} · 연간 ${won(108900)})` : `(입금액 월간 ${won(9900)} · 연간 ${won(99000)})`;
-}
-$("#payVat").onchange = payPrices;
 $("#payForm").onsubmit = async e => {
   e.preventDefault();
   const r = await post("api/admin/pay/save", {bank: $("#payBank").value, holder: $("#payHolder").value, account: $("#payAccount").value,
-    days: +$("#payDays").value, vat: $("#payVat").checked});
+    days: +$("#payDays").value});
   if (!r.ok) { $("#payMsg").textContent = r.error; return; }
   $("#payMsg").textContent = ""; showPay(r); toast("입금 안내 설정을 저장했습니다");
 };

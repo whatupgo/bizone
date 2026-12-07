@@ -275,10 +275,10 @@ python dev\seed.py --reset   # dev/data 초기화
 ## 신청 요금제 선택 · 입금 안내 (`pay.py`, 2026-12-08) — 결제(PG) 연동 전까지 무통장 입금
 - 홈페이지 신청 폼 맨 위 **요금제**(무료·월간·연간, 요금제 표 버튼 `a[data-plan]` 이 미리 고름) → `api/signup` 의 `plan`.
   월간·연간 = 회원은 **무료 체험으로 바로 시작** + `queue_renew` 로 연장 신청 '대기' 자동 등록(이미 유료 회원이면 안 만듦), 포함 키워드 제한 없이 저장(입금 전엔 plan_limit 이 앞 3개만)
-- 응답·연장신청 응답 `pay` = `pay.info`: 요금제·공급가·부가세·입금액·기한(신청일+days)·입금자명(사업명)·회원번호·접수번호, 계좌는 `ready` 일 때만
+- 응답·연장신청 응답 `pay` = `pay.info`: 요금제·입금액(부가세 포함)·기한(신청일+days)·입금자명(사업명)·회원번호·접수번호, 계좌는 `ready` 일 때만
   (계좌 미설정이면 화면은 '담당자가 연락처로 안내'). 홈페이지 완료 화면·연장 완료 화면에 `payBox`(계좌 복사 버튼)
-- 계좌 설정: 관리자 '🔄 연장 신청' 탭 아래 **입금 안내 설정** → `data/pay.json` {bank, account, holder, days, vat}. API `GET api/admin/pay`·`POST pay/save`, `GET renewals` 에도 `pay`.
-  **계좌는 서버에만** — 홈페이지 코드·공개 저장소에 넣지 말 것. vat 기본 켬(요금제 표가 'VAT 별도')
+- 계좌 설정: 관리자 '🔄 연장 신청' 탭 아래 **입금 안내 설정** → `data/pay.json` {bank, account, holder, days}. API `GET api/admin/pay`·`POST pay/save`, `GET renewals` 에도 `pay`.
+  **계좌는 서버에만** — 홈페이지 코드·공개 저장소에 넣지 말 것. **요금은 부가세 포함**(12-08 사용자 확인, 홈페이지 '(부가세 포함)') — 따로 더하지 않음
 - 메일(mail.py 설정돼 있을 때, 실패해도 신청은 그대로, 응답 `mailed`): 신청 확인(`signup_mail`, 무료는 연장 안내·유료는 입금 안내) · 연장신청 입금 안내(`renew_mail`) · 관리자 승인 → 이용 시작(`start_mail`, 승인 응답 `mailed`)
 - 테스트 `TestRenew.test_signup_paid_plan_pay_guide`
 
