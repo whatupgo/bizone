@@ -382,6 +382,12 @@ python dev\seed.py --reset   # dev/data 초기화
   공사 orntCode·cntrwkNo·ntatPlanDate=opengDate) 호출: 비고 bidxNote '낙찰' = 확정 낙찰자, 순위확정은 순위 1 + RANK1. 물품·용역 구분은 이름에 '용역' 있으면 용역.
   others_seen.json 'a:<번호>-<차수>:<1순위|낙찰>' 로 처음 본 날만, 이미 넣은 결과는 업체 목록을 다시 안 부름(한 번에 최대 DAPA_AWARD_MAX 40). 앱 낙찰 링크는 `_출처` 있으면 bidNtceDtlUrl.
   운영 첫 미리 돌려보기(12-07 08:58): LH 개찰결과 5 · 방위사업청 입찰결과 10, 경고 없음
+- **출처·번호·링크 점검 (2026-12-07 오후)**: ① 앱 색인(`app_api.*_KEYS`)에 `_출처`가 빠져 LH·방사청 개찰결과 원문이
+  'LH2604263' 같은 엉터리 나라장터 주소로 감 → `_출처`·`_원번호`·(낙찰)`bidNtceDtlUrl` 보관, INDEX_V=3. 출처 있는 건 bid_link 안 씀.
+  ② 내부 번호(LH…·D2B…·LH+해시)가 화면·메일·엑셀에 그대로 보임 → `_원번호`(LH 'bidNum-차수2자리', 방사청 'pblancNo-차수') +
+  `bizone.notice_no(it)`(수집 항목)·`bizone.shown_no(no)`(기록 DB 문자열 → (번호, 출처)). LH 사전규격은 번호 없음(빈칸).
+  ③ 엑셀(BID/PRE/AWARD_COLS)·메일 시트·기록 엑셀에 **출처** 칸, 앱 API 항목에 `source`. ④ "나라장터" 고정 문구 → "원문(나라장터·LH·국방전자조달)".
+  ⑤ LH 사전규격 링크 = 사전규격공개 목록 `LH_PRE_LIST` (GET 검색어는 안 먹음). 앱은 출처별 버튼("LH 전자조달에서 원문 보기")·목록 안내 문구.
 
 ## 지난 공고 보충 (`bizone.backfill`, 2026-12-07)
 - 저녁 예약 실행(main, --no-state 아님)마다 **원본 일 파일이 없는 지난날**을 그제부터 거꾸로 `BACKFILL_DAYS`(4)일씩, `BACKFILL_FROM`(2026-06-01)까지

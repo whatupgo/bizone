@@ -332,7 +332,7 @@ def query(f, export=False):
     items = []
     for r in rows:
         x = {"cat": r[0], "date": r[1], "deadline": r[2], "title": r[3], "agency": r[4] or r[5], "inst": r[5], "amount": r[6] or None,
-             "no": r[7] or "", "url": r[8] or ""}
+             "no": bizone.shown_no(r[7])[0], "source": bizone.shown_no(r[7])[1], "url": r[8] or ""}
         if kind == "award":
             x.update(winner=r[9], rate=r[10], bidders=r[11], bizno=r[12] if str(r[12]).isdigit() else "")
         else:
@@ -346,18 +346,18 @@ def export_sheet(res):
     """query(export=True) 결과 → bizone.write_xlsx 시트"""
     kind = res["kind"]
     if kind == "award":
-        cols = [("개찰일시", 17, "s"), ("구분", 7, "s"), ("공고번호", 18, "s"), ("공고명", 60, "s"), ("발주기관", 28, "s"),
+        cols = [("개찰일시", 17, "s"), ("구분", 7, "s"), ("출처", 9, "s"), ("공고번호", 18, "s"), ("공고명", 60, "s"), ("발주기관", 28, "s"),
                 ("낙찰업체", 24, "s"), ("사업자번호", 13, "s"), ("낙찰금액", 15, "n"), ("낙찰률", 9, "s"), ("참가업체", 9, "n")]
-        rows = [[x["date"], x["cat"], x["no"], x["title"], x["agency"], x["winner"], x["bizno"], x["amount"] or "",
+        rows = [[x["date"], x["cat"], x["source"], x["no"], x["title"], x["agency"], x["winner"], x["bizno"], x["amount"] or "",
                  "" if x["rate"] is None else x["rate"], x["bidders"] or ""] for x in res["items"]]
         name = "낙찰"
     else:
         pre = kind == "pre"
-        cols = [("접수일시" if pre else "공고일시", 17, "s"), ("구분", 7, "s"), ("등록번호" if pre else "공고번호", 20, "s"),
+        cols = [("접수일시" if pre else "공고일시", 17, "s"), ("구분", 7, "s"), ("출처", 9, "s"), ("등록번호" if pre else "공고번호", 20, "s"),
                 ("품명" if pre else "공고명", 60, "s"), ("수요기관", 28, "s"), ("공고기관", 24, "s"), ("금액", 15, "n"),
                 ("의견마감" if pre else "입찰마감", 17, "s")] + ([] if pre else [("계약방법", 16, "s"), ("공고종류", 10, "s")]) \
-            + [("규격서" if pre else "나라장터", 10, "u")]
-        rows = [[x["date"], x["cat"], x["no"], x["title"], x["agency"], x["inst"], x["amount"] or "", x["deadline"]]
+            + [("규격서" if pre else "원문", 10, "u")]
+        rows = [[x["date"], x["cat"], x["source"], x["no"], x["title"], x["agency"], x["inst"], x["amount"] or "", x["deadline"]]
                 + ([] if pre else [x["method"], x["ntce"]]) + [x["url"]] for x in res["items"]]
         name = "사전규격" if pre else "입찰공고"
     fl = res["filters"]

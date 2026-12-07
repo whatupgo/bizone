@@ -22,6 +22,7 @@ DAPA_BID_PK = "15158416"
 LH_BID_OP, LH_PRE_OP = "getOpenBidInfo", "getOpenAdvcinfoReqList"
 DAPA_OPS = {"domestic": "getDmstcCmpetBidPblancList", "facility": "getFcltyCmpetBidPblancList"}  # 물품·용역 / 시설공사
 LH_URL = "https://ebid.lh.or.kr/"
+LH_PRE_LIST = LH_URL + "ebid.op.op.cmd.AdvcInfoReqListCmd.dev"   # 사전규격공개 목록 (API 에 상세 번호가 없어 목록으로)
 DAPA_URL = "https://www.d2b.go.kr/"
 # LH 공고 상세 (2026-12-07 확인: GET 으로 열림, 차수는 꼭 2자리 '00')
 LH_DETAIL = {"10": "ebid.et.tp.cmd.BidConstructDetailListCmd.dev", "20": "ebid.et.tp.cmd.BidsrvcsDetailListCmd.dev",
@@ -83,6 +84,7 @@ def lh_bid(it):
             "asignBdgtAmt": str(it.get("fdmtlAmt") or it.get("designPrc") or ""), "presmptPrce": str(it.get("presmtPrc") or ""),
             "bidNtceDt": _dt(it.get("tndrbidRegDt")), "bidClseDt": _dt(it.get("tndrdocAcptEndDtm")), "opengDt": _dt(it.get("openDtm")),
             "cntrctCnclsMthdNm": method, "ntceKindNm": str(it.get("bidKind") or ""),
+            "_원번호": "%s-%s" % (no, ord_.zfill(2)[-2:]),
             "bidNtceDtlUrl": lh_url(it), "orgUpmuNm": str(it.get("cstrtnJobGbNm") or "")}
 
 
@@ -96,7 +98,7 @@ def lh_pre(it, now):
             "prdctClsfcNoNm": name, "orderInsttNm": LH_NAME, "rlDminsttNm": (LH_NAME + " " + dept).strip(),
             "asignBdgtAmt": str(it.get("assignBudgetAmt") or ""), "rcptDt": now.strftime("%Y-%m-%d %H:%M:00"),
             "opninRgstClseDt": close, "ofclTelNo": str(it.get("chpsnTelNum") or ""),
-            "specDocFileUrl1": LH_URL}
+            "specDocFileUrl1": LH_PRE_LIST, "_원번호": ""}
 
 
 def dapa_bid(it):
@@ -113,6 +115,7 @@ def dapa_bid(it):
             "ntceInsttNm": unit, "dminsttNm": unit, "asignBdgtAmt": amt, "presmptPrce": "",
             "bidNtceDt": _dt(it.get("pblancDate")), "bidClseDt": _dt(it.get("biddocPresentnClosDt")), "opengDt": _dt(it.get("opengDt")),
             "cntrctCnclsMthdNm": str(it.get("cntrctMth") or ""), "ntceKindNm": str(it.get("pblancSe") or ""),
+            "_원번호": "%s-%s" % (str(it.get("pblancNo") or "").strip(), ord_),
             "bidNtceDtlUrl": DAPA_LIST.get(kind, DAPA_URL), "_g2b": str(it.get("g2bPblancNo") or "")}
 
 
@@ -152,7 +155,7 @@ def lh_awards(rows):
                     "bidwinnrNm": str(top.get("tndrVndrNm") or "").strip() + RANK1, "bidwinnrBizno": re.sub(r"\D", "", str(top.get("taxregno") or "")),
                     "bidwinnrCeoNm": "", "sucsfbidAmt": _won(top.get("decTndrAmt")), "sucsfbidRate": str(top.get("invtgtRate") or ""),
                     "rlOpengDt": _dt(f.get("openDtm")), "fnlSucsfDate": "", "asignBdgtAmt": _won(f.get("designPrc")),
-                    "presmptPrce": _won(f.get("expectPrc")), "bidNtceDtlUrl": lh_url(f)})
+                    "presmptPrce": _won(f.get("expectPrc")), "_원번호": "%s-%s" % (no, ord_.zfill(2)[-2:]), "bidNtceDtlUrl": lh_url(f)})
     return out
 
 
@@ -178,7 +181,7 @@ def dapa_award(row, firms, facility):
             "bidwinnrBizno": re.sub(r"\D", "", str(win.get("bznsRgnb") or "")), "bidwinnrCeoNm": str(win.get("rptrKore") or "").strip(),
             "sucsfbidAmt": _won(win.get("tbidAmnt")), "sucsfbidRate": str(win.get("bidnRate") or ""),
             "rlOpengDt": _dt(row.get("opengDt") or row.get("opengDate")), "fnlSucsfDate": "",
-            "bidNtceDtlUrl": DAPA_LIST.get(kind, DAPA_URL)}
+            "_원번호": "%s-%s" % (str(row.get("pblancNo") or "").strip(), ord_), "bidNtceDtlUrl": DAPA_LIST.get(kind, DAPA_URL)}
 
 
 def collect_awards(start, end, kinds, apis, data_dir, jread, jwrite, mask=lambda s: s, now=None, record=True):

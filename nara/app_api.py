@@ -45,13 +45,16 @@ def bid_link(no, ord_=""):
         return G2B
     return G2B_BID % (no, ord_.zfill(3))
 
+notice_no = bizone.notice_no
+
 BID_KEYS = ("_구분", "bidNtceNo", "bidNtceOrd", "bidNtceNm", "ntceInsttNm", "dminsttNm", "asignBdgtAmt", "presmptPrce",
-            "bidNtceDt", "bidClseDt", "opengDt", "cntrctCnclsMthdNm", "bidNtceDtlUrl")
+            "bidNtceDt", "bidClseDt", "opengDt", "cntrctCnclsMthdNm", "bidNtceDtlUrl", "_출처", "_원번호")
 PRE_KEYS = ("_구분", "bfSpecRgstNo", "prdctClsfcNoNm", "orderInsttNm", "rlDminsttNm", "asignBdgtAmt", "rcptDt",
-            "opninRgstClseDt", "specDocFileUrl1")
-INDEX_V = 2                                      # 2026-12-06 개찰결과에 bidwinnrBizno 추가
+            "opninRgstClseDt", "specDocFileUrl1", "_출처", "_원번호")
+INDEX_V = 3                                      # 2026-12-07 LH·방위사업청 출처·원번호·상세주소 보관
 AWARD_KEYS = ("_구분", "bidNtceNo", "bidNtceOrd", "bidClsfcNo", "rbidNo", "bidNtceNm", "ntceInsttNm", "dminsttNm",
-              "prtcptCnum", "bidwinnrNm", "bidwinnrBizno", "sucsfbidAmt", "sucsfbidRate", "rlOpengDt", "fnlSucsfDate")
+              "prtcptCnum", "bidwinnrNm", "bidwinnrBizno", "sucsfbidAmt", "sucsfbidRate", "rlOpengDt", "fnlSucsfDate",
+              "_출처", "_원번호", "bidNtceDtlUrl")
 
 
 def _p(name):
@@ -415,7 +418,7 @@ def notices(rec, days=DEFAULT_DAYS, today=None):
             seen.add(nid)
             got.append({"id": nid, "kind": "bid", "cat": it.get("_구분", ""), "title": str(it.get("bidNtceNm", "")).strip(),
                         "agency": it.get("ntceInsttNm", ""), "demand": it.get("dminsttNm", ""),
-                        "no": "%s-%s" % (it.get("bidNtceNo", ""), it.get("bidNtceOrd", "")) if it.get("bidNtceOrd") else it.get("bidNtceNo", ""),
+                        "no": notice_no(it), "source": it.get("_출처") or "나라장터",
                         "amount": bizone.item_amount(it) or None, "method": it.get("cntrctCnclsMthdNm", ""),
                         "deadline": _t(it.get("bidClseDt")), "opening": _t(it.get("opengDt")), "posted": _t(it.get("bidNtceDt")),
                         "keywords": [h for h in hits if h != "*"], "received": it.get("_got") or idx["received"],
@@ -432,7 +435,7 @@ def notices(rec, days=DEFAULT_DAYS, today=None):
                 url = str(it.get("specDocFileUrl1", ""))
                 got.append({"id": nid, "kind": "pre", "cat": it.get("_구분", ""), "title": str(it.get("prdctClsfcNoNm", "")).strip(),
                             "agency": it.get("orderInsttNm", ""), "demand": it.get("rlDminsttNm", ""),
-                            "no": it.get("bfSpecRgstNo", ""), "amount": bizone.item_amount(it) or None, "method": "",
+                            "no": notice_no(it), "source": it.get("_출처") or "나라장터", "amount": bizone.item_amount(it) or None, "method": "",
                             "deadline": _t(it.get("opninRgstClseDt")), "opening": "", "posted": _t(it.get("rcptDt")),
                             "keywords": [h for h in hits if h != "*"], "received": it.get("_got") or idx["received"],
                             "url": url if url.startswith("https://") else G2B})
@@ -450,7 +453,7 @@ def notices(rec, days=DEFAULT_DAYS, today=None):
             seen.add(nid)
             res.append({"id": nid, "kind": "result", "cat": it.get("_구분", ""), "title": str(it.get("bidNtceNm", "")).strip(),
                         "agency": it.get("ntceInsttNm") or it.get("dminsttNm", ""), "demand": it.get("dminsttNm", ""),
-                        "no": "%s-%s" % (it.get("bidNtceNo", ""), it.get("bidNtceOrd", "")) if it.get("bidNtceOrd") else it.get("bidNtceNo", ""),
+                        "no": notice_no(it), "source": it.get("_출처") or "나라장터",
                         "amount": bizone.item_amount(it) or None, "rate": _num(it.get("sucsfbidRate")),
                         "winner": str(it.get("bidwinnrNm", "")).strip(), "winnerBizno": _digits(it.get("bidwinnrBizno")),
                         "bidders": _int(it.get("prtcptCnum")),
@@ -458,7 +461,7 @@ def notices(rec, days=DEFAULT_DAYS, today=None):
                         "keywords": [h for h in hits if h != "*"], "received": it.get("_got") or idx["received"],
                         "url": bid_url.get((str(it.get("bidNtceNo", "")), str(it.get("bidNtceOrd", ""))))
                                or (it.get("bidNtceDtlUrl") if it.get("_출처") else "")      # LH·방위사업청 낙찰은 기관 링크
-                               or bid_link(it.get("bidNtceNo"), it.get("bidNtceOrd"))})
+                               or (G2B if it.get("_출처") else bid_link(it.get("bidNtceNo"), it.get("bidNtceOrd")))})
         res.sort(key=lambda x: (x["opening"], x["id"]), reverse=True)   # 최근 개찰 먼저
         out += got + res
     return out, ""

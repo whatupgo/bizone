@@ -62,18 +62,18 @@ AMOUNT_KEYS = ("asignBdgtAmt", "presmptPrce", "bdgtAmt", "sucsfbidAmt")  # 낙�
 PK_HOOK = None  # nara_app 이 사용량 카운트용 API 번호를 받으려고 연결 (fn(pk))
 
 # 결과 열: (키, 제목, 너비, 형식)  형식 s 문자열 / n 금액 / u 링크
-BID_COLS = [("_구분", "구분", 6, "s"), ("_일치", "일치 단어", 14, "s"), ("bidNtceNo", "공고번호", 15, "s"),
+BID_COLS = [("_구분", "구분", 6, "s"), ("_출처", "출처", 9, "s"), ("_일치", "일치 단어", 14, "s"), ("bidNtceNo", "공고번호", 15, "s"),
             ("bidNtceOrd", "차수", 5, "s"), ("bidNtceNm", "공고명", 60, "s"), ("ntceInsttNm", "공고기관", 24, "s"),
             ("dminsttNm", "수요기관", 24, "s"), ("asignBdgtAmt", "배정예산", 15, "n"), ("presmptPrce", "추정가격", 15, "n"),
             ("bidNtceDt", "공고일시", 17, "s"), ("bidClseDt", "입찰마감일시", 17, "s"), ("opengDt", "개찰일시", 17, "s"),
             ("cntrctCnclsMthdNm", "계약방법", 16, "s"), ("bidNtceDtlUrl", "공고상세", 10, "u")]
-PRE_COLS = [("_구분", "구분", 6, "s"), ("_일치", "일치 단어", 14, "s"), ("bfSpecRgstNo", "사전규격등록번호", 16, "s"),
+PRE_COLS = [("_구분", "구분", 6, "s"), ("_출처", "출처", 9, "s"), ("_일치", "일치 단어", 14, "s"), ("bfSpecRgstNo", "사전규격등록번호", 16, "s"),
             ("prdctClsfcNoNm", "품명(사업명)", 60, "s"), ("orderInsttNm", "발주기관", 24, "s"), ("rlDminsttNm", "실수요기관", 24, "s"),
             ("asignBdgtAmt", "배정예산", 15, "n"), ("rcptDt", "접수일시", 17, "s"), ("opninRgstClseDt", "의견등록마감", 17, "s"),
             ("swBizObjYn", "SW사업", 7, "s"), ("ofclNm", "담당자", 10, "s"), ("ofclTelNo", "전화", 14, "s"),
             ("bidNtceNoList", "입찰공고번호", 16, "s"), ("specDocFileUrl1", "규격문서1", 10, "u"), ("specDocFileUrl2", "규격문서2", 10, "u"),
             ("specDocFileUrl3", "규격문서3", 10, "u")]
-AWARD_COLS = [("_구분", "구분", 6, "s"), ("_일치", "일치 단어", 14, "s"), ("bidNtceNo", "공고번호", 15, "s"),
+AWARD_COLS = [("_구분", "구분", 6, "s"), ("_출처", "출처", 9, "s"), ("_일치", "일치 단어", 14, "s"), ("bidNtceNo", "공고번호", 15, "s"),
               ("bidNtceOrd", "차수", 5, "s"), ("bidNtceNm", "공고명", 60, "s"), ("dminsttNm", "수요기관", 24, "s"),
               ("prtcptCnum", "참가업체수", 9, "n"), ("bidwinnrNm", "낙찰업체", 24, "s"), ("bidwinnrBizno", "낙찰업체 사업자번호", 15, "s"),
               ("bidwinnrCeoNm", "대표자", 10, "s"), ("sucsfbidAmt", "낙찰금액", 15, "n"), ("sucsfbidRate", "낙찰률(%)", 9, "s"),
@@ -202,6 +202,35 @@ def parse_amount(s):
     if (not sep and lo is None) or (sep and lo is None and hi is None) or (lo is not None and hi is not None and lo > hi):
         raise ValueError("금액 형식을 읽을 수 없습니다 (예: 5000만~10억, 1억~, ~3억)")
     return (lo, hi if sep else None)
+
+
+_LH_NO = re.compile(r"LH(\d+)-?(\d{3})?")
+_LH_PRE = re.compile(r"LH[0-9A-F]{10}")
+_D2B_NO = re.compile(r"D2B\d{4}(\w+?)(?:-0*(\d+))?")
+
+
+def shown_no(no):
+    """기록 DB 에 저장된 내부 번호('LH…'·'D2B…') → (보일 번호, 출처). 나라장터 번호는 그대로"""
+    no = str(no or "")
+    if _LH_PRE.fullmatch(no):
+        return "", "LH"
+    m = _LH_NO.fullmatch(no)
+    if m:
+        return m.group(1) + ("-" + m.group(2)[-2:] if m.group(2) else ""), "LH"
+    m = _D2B_NO.fullmatch(no)
+    if m:
+        return m.group(1) + ("-" + m.group(2) if m.group(2) else ""), "방위사업청"
+    return no, "나라장터"
+
+
+def notice_no(it):
+    """화면·메일에 보일 공고번호: LH·방위사업청은 기관 원번호(내부 구분용 LH·D2B 머리 없이)"""
+    if it.get("_출처"):
+        return str(it.get("_원번호") or "")
+    if it.get("bfSpecRgstNo") and not it.get("bidNtceNo"):
+        return str(it.get("bfSpecRgstNo"))
+    no, ord_ = str(it.get("bidNtceNo") or ""), str(it.get("bidNtceOrd") or "")
+    return "%s-%s" % (no, ord_) if no and ord_ else no
 
 
 def item_amount(it):
@@ -1154,8 +1183,18 @@ def backfill(now=None, apis=None, days=BACKFILL_DAYS, floor=BACKFILL_FROM):
     return out
 
 
+def _cell(it, k):
+    if k in ("bidNtceNo", "bfSpecRgstNo") and it.get("_출처"):     # LH·방위사업청은 기관 원번호 (내부 LH·D2B 머리 빼고)
+        return it.get("_원번호") or ""
+    if k == "bidNtceOrd" and it.get("_출처"):
+        return ""
+    if k == "_출처":
+        return it.get("_출처") or "나라장터"
+    return it.get(k)
+
+
 def _rows(items, cols):
-    return [[it.get(k) for k, _, _, _ in cols] for it in items]
+    return [[_cell(it, k) for k, _, _, _ in cols] for it in items]
 
 
 def _xcols(cols):

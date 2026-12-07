@@ -508,7 +508,8 @@ class TestAutomate(Base):
         self.assertNotIn("pre", ac)                                 # 사전규격 N
         rows, rels = self.read_xlsx(os.path.join(self.dir, "000001", "20261201_000001.xlsx"))
         self.assertIn("공고번호", rows[1])
-        self.assertEqual(rows[2][2], "S3")                          # 마감 빠른 순
+        self.assertEqual(rows[2][3], "S3")                          # 마감 빠른 순 (출처 칸 뒤)
+        self.assertEqual(rows[2][1], "나라장터")
         self.assertIn("<정보화> 전략계획(ISP) 수립", rows[3])
         self.assertIn("https://www.g2b.go.kr/x?a=1&amp;b=2", rels)
         prow, prels = self.read_xlsx(os.path.join(self.dir, "000001", "20261201_000001_pre.xlsx"))
@@ -714,6 +715,16 @@ class TestAutomate(Base):
         pres = b.read_raw("prespec", "20261201", {})["items"]
         lp = [p for p in pres if p["bfSpecRgstNo"].startswith("LH")]
         self.assertEqual((len(lp), lp[0]["opninRgstClseDt"], lp[0]["rcptDt"]), (1, "2026-12-09 18:00:00", "2026-12-01 20:00:00"))
+        self.assertEqual(lp[0]["specDocFileUrl1"], o.LH_PRE_LIST)                                     # LH 첫 화면 말고 사전규격 목록
+        # 화면·메일·엑셀에 보일 번호는 기관 원번호, 내부 머리(LH·D2B)는 안 보임 (2026-12-07)
+        self.assertEqual((b.notice_no(x), b.notice_no(got["D2B2026SFG0142"]), b.notice_no(lp[0])), ("2604411-00", "SFG0142-1", ""))
+        self.assertEqual(b.notice_no({"bidNtceNo": "R26BK0001", "bidNtceOrd": "000"}), "R26BK0001-000")
+        rows, _ = self.read_xlsx(os.path.join(self.dir, "000001", "20261201_000001.xlsx"))
+        flat = [c for row in rows for c in row]
+        self.assertIn("출처", rows[1])
+        self.assertIn("2604411-00", flat)
+        self.assertIn("방위사업청", flat)
+        self.assertNotIn("LH2604411", flat)
         self.assertEqual(r["results"][0]["bid"]["count"], 3)                                          # S1 + LH + 방위사업청
         # 같은 날 다시 돌려도 그대로(누적), 다음 날엔 어제 본 공고를 '새 공고'로 다시 넣지 않음
         with mock.patch.object(nara_app, "_orig_call_api", fake), mock.patch.object(o, "_call", oc):

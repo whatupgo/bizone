@@ -60,9 +60,12 @@ def dday(s, today):
     return ("오늘" if n == 0 else "D-%d" % n), n
 
 
+def _src(it):
+    return it.get("_출처") or "나라장터"
+
+
 def _bid_no(it):
-    no, ord_ = str(it.get("bidNtceNo") or ""), str(it.get("bidNtceOrd") or "")
-    return "%s-%s" % (no, ord_) if no and ord_ else no
+    return bizone.notice_no(it)
 
 
 def _url(u):
@@ -220,32 +223,32 @@ def write_pretty(path, sheets):
 
 # ---- 시트 내용
 # (제목, 너비, 종류)  종류: dday / center / text / num / link
-BID_SHEET = [("마감", 8, "dday"), ("구분", 6, "center"), ("공고명 (누르면 나라장터)", 56, "link"), ("공고기관", 22, "text"),
+BID_SHEET = [("마감", 8, "dday"), ("구분", 6, "center"), ("출처", 9, "center"), ("공고명 (누르면 원문)", 56, "link"), ("공고기관", 22, "text"),
              ("수요기관", 22, "text"), ("금액(원)", 15, "num"), ("입찰마감", 16, "text"), ("개찰", 16, "text"),
              ("계약방법", 14, "text"), ("공고번호", 20, "text"), ("일치 단어", 14, "text")]
-PRE_SHEET = [("의견마감", 8, "dday"), ("구분", 6, "center"), ("품명·사업명 (누르면 규격서)", 56, "link"), ("발주기관", 22, "text"),
+PRE_SHEET = [("의견마감", 8, "dday"), ("구분", 6, "center"), ("출처", 9, "center"), ("품명·사업명 (누르면 규격서·원문)", 56, "link"), ("발주기관", 22, "text"),
              ("실수요기관", 22, "text"), ("배정예산(원)", 15, "num"), ("접수일시", 16, "text"), ("의견등록마감", 16, "text"),
              ("담당자", 10, "text"), ("전화", 14, "text"), ("등록번호", 14, "text"), ("일치 단어", 14, "text")]
-AWARD_SHEET = [("개찰일시", 16, "center"), ("구분", 6, "center"), ("공고명", 56, "text"), ("수요기관", 22, "text"),
+AWARD_SHEET = [("개찰일시", 16, "center"), ("구분", 6, "center"), ("출처", 9, "center"), ("공고명", 56, "text"), ("수요기관", 22, "text"),
                ("낙찰업체", 22, "text"), ("낙찰금액(원)", 15, "num"), ("낙찰률", 10, "center"), ("참가업체", 9, "num"),
                ("공고번호", 20, "text"), ("일치 단어", 14, "text")]
 
 
 def _bid_vals(it, today):
-    return [dday(it.get("bidClseDt"), today), it.get("_구분", ""), (str(it.get("bidNtceNm", "")).strip(), _url(it.get("bidNtceDtlUrl"))),
+    return [dday(it.get("bidClseDt"), today), it.get("_구분", ""), _src(it), (str(it.get("bidNtceNm", "")).strip(), _url(it.get("bidNtceDtlUrl"))),
             it.get("ntceInsttNm", ""), it.get("dminsttNm", ""), bizone.item_amount(it) or "", _short(it.get("bidClseDt")),
             _short(it.get("opengDt")), it.get("cntrctCnclsMthdNm", ""), _bid_no(it), it.get("_일치", "")]
 
 
 def _pre_vals(it, today):
-    return [dday(it.get("opninRgstClseDt"), today), it.get("_구분", ""),
+    return [dday(it.get("opninRgstClseDt"), today), it.get("_구분", ""), _src(it),
             (str(it.get("prdctClsfcNoNm", "")).strip(), _url(it.get("specDocFileUrl1"))), it.get("orderInsttNm", ""),
             it.get("rlDminsttNm", ""), bizone.item_amount(it) or "", _short(it.get("rcptDt")), _short(it.get("opninRgstClseDt")),
-            it.get("ofclNm", ""), it.get("ofclTelNo", ""), it.get("bfSpecRgstNo", ""), it.get("_일치", "")]
+            it.get("ofclNm", ""), it.get("ofclTelNo", ""), bizone.notice_no(it), it.get("_일치", "")]
 
 
 def _award_vals(it, today):
-    return [_short(it.get("rlOpengDt")), it.get("_구분", ""), str(it.get("bidNtceNm", "")).strip(), it.get("dminsttNm", ""),
+    return [_short(it.get("rlOpengDt")), it.get("_구분", ""), _src(it), str(it.get("bidNtceNm", "")).strip(), it.get("dminsttNm", ""),
             it.get("bidwinnrNm", ""), it.get("sucsfbidAmt", ""), _rate(it.get("sucsfbidRate")), it.get("prtcptCnum", ""),
             _bid_no(it), it.get("_일치", "")]
 
@@ -305,7 +308,7 @@ def write_member_book(path, m, got, today, period, cond):
             + [("", "value")] * 3, [],
             [None] + [(SHEET_LABEL[k], "stat_label") for k in keys] + [("마감 %d일 이내" % URGENT_DAYS, "stat_label")],
             [None] + [(sm[k], "stat") for k in keys] + [(len(sm["urgent"]), "stat")],
-            [("아래 시트 탭에 전체 목록이 있어요 · 공고명을 누르면 나라장터 원문이 열려요", "muted")],
+            [("아래 시트 탭에 전체 목록이 있어요 · 공고명을 누르면 원문(나라장터·LH·국방전자조달)이 열려요", "muted")],
             []]
     merges = ["A1:E1", "A2:E2"] + ["B%d:E%d" % (r, r) for r in range(4, 9)] + ["A12:E12"]
     if sm["per"]:
@@ -446,7 +449,7 @@ def build_mail(rec, m, got, today, stop=None):
         '<tr><td style="padding:18px 28px;border-top:1px solid #E6E4F2;font-size:11px;line-height:1.6;color:#6B6890">'
         '조건 변경·해지는 <a href="%s" style="color:#5B47F0">wonpick.dscloud.biz</a> 에서 할 수 있어요. '
         '이 메일은 원픽 서비스 신청 회원에게 매일 저녁 발송됩니다.<br>'
-        '원픽 조달정보 알림은 조달청·나라장터와 무관한 민간 서비스이며, 공고 내용은 반드시 나라장터 원문으로 확인하세요.'
+        '원픽 조달정보 알림은 조달청·나라장터와 무관한 민간 서비스이며, 공고 내용은 반드시 원문(나라장터·LH·국방전자조달)으로 확인하세요.'
         '</td></tr></table></td></tr></table></body></html>'
         % (_e(subject), HOME, LOGO, _e(when), _e(hello), tiles, renew, sec, _e(cond), HOME))
     lines = ["%s, %s 맞춤 조달정보입니다." % (hello, when), "", " · ".join(parts), ""]

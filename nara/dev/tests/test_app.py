@@ -339,11 +339,22 @@ class TestAppNotices(AppBase):
         def aw(no, name):
             return {"_구분": "용역", "bidNtceNo": no, "bidNtceOrd": "000", "bidClsfcNo": "1", "rbidNo": "0", "bidNtceNm": name,
                     "sucsfbidAmt": "88000000", "rlOpengDt": "2026-12-01 11:00:00"}
+        lh_url = "https://ebid.lh.or.kr/ebid.et.tp.cmd.BidsrvcsDetailListCmd.dev?bidNum=2604263&bidDegree=00&cstrtnJobGbCd=20"
+        lh_aw = dict(aw("LH2604263", "정보화 LH 용역"), _출처="LH", _원번호="2604263-00", bidNtceDtlUrl=lh_url)
+        d2b_aw = dict(aw("D2B2026SFG0142", "정보화 국방 용역"), _출처="방위사업청", _원번호="SFG0142-001",
+                      bidNtceDtlUrl="https://www.d2b.go.kr/psb/bid/serviceBidAnnounceList.do?key=137")
         self.raw(d0, bids=[self.bid("R26BK00000001", "정보화 사업")],
-                 awards=[aw("R26BK00000001", "정보화 사업"), aw("R26BK00000002", "정보화 다른 사업")])
-        url = {x["id"]: x["url"] for x in self.api("GET", "notices", tok)["json"]["items"]}
+                 awards=[aw("R26BK00000001", "정보화 사업"), aw("R26BK00000002", "정보화 다른 사업"), lh_aw, d2b_aw])
+        items = {x["id"]: x for x in self.api("GET", "notices", tok)["json"]["items"]}
+        url = {k: x["url"] for k, x in items.items()}
         self.assertEqual(url["r:R26BK00000001-000-1-0"], url["b:R26BK00000001-000"])
         self.assertEqual(url["r:R26BK00000002-000-1-0"], app_api.G2B_BID % ("R26BK00000002", "000"))
+        # LH·방위사업청 개찰결과 = 기관 원문 (색인에 출처·상세주소가 남아야 함 — 예전엔 빠져서 엉뚱한 나라장터 주소였음)
+        self.assertEqual(url["r:LH2604263-000-1-0"], lh_url)
+        self.assertTrue(url["r:D2B2026SFG0142-000-1-0"].startswith("https://www.d2b.go.kr/"))
+        x = items["r:LH2604263-000-1-0"]
+        self.assertEqual((x["source"], x["no"]), ("LH", "2604263-00"))
+        self.assertEqual((items["r:R26BK00000001-000-1-0"]["source"], items["b:R26BK00000001-000"]["no"]), ("나라장터", "R26BK00000001-000"))
 
     def test_results(self):
         """개찰결과(낙찰정보)도 회원 조건으로 골라 줌 — 금액 조건은 낙찰금액, 푸시 건수에는 안 셈"""
@@ -636,7 +647,7 @@ class TestAgency(AppBase):
         self.assertEqual(q(kind="award", cat="물품")["items"][0]["winner"], "병")
         # 엑셀 (관리자 API 경로는 로컬 서버에서 확인)
         name, sheets = history.export_sheet(history.query({"kind": "bid"}, export=True))
-        self.assertEqual((name, len(sheets[0]["rows"]), sheets[0]["cols"][-1][0]), ("입찰공고", 3, "나라장터"))
+        self.assertEqual((name, len(sheets[0]["rows"]), sheets[0]["cols"][-1][0]), ("입찰공고", 3, "원문"))
         name, sheets = history.export_sheet(history.query({"kind": "award"}, export=True))
         self.assertEqual((name, len(sheets[0]["rows"])), ("낙찰", 4))
         p = os.path.join(TMP, "x.xlsx")

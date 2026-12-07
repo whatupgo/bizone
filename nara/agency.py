@@ -314,7 +314,9 @@ def search(q, kind, limit=30):
                                "WHERE title LIKE ?1 ESCAPE '!' OR dminst LIKE ?1 ESCAPE '!' ORDER BY posted DESC LIMIT ?2",
                                (_like(q), limit * 3)).fetchall()
             items = [{"kind": r[0], "cat": r[1], "title": r[2], "agency": r[3] or r[4], "amount": r[5], "posted": r[6],
-                      "deadline": r[7], "method": r[8], "ntce": r[9], "no": r[10] + ("-" + r[11] if r[11] else "")} for r in rows]
+                      "deadline": r[7], "method": r[8], "ntce": r[9],
+                      "no": bizone.shown_no(r[10] + ("-" + r[11] if r[11] else ""))[0],
+                      "source": bizone.shown_no(r[10])[1]} for r in rows]
         else:
             rows = con.execute("SELECT %s FROM aw WHERE title LIKE ? ESCAPE '!' ORDER BY opened DESC LIMIT ?" % COLS,
                                (_like(q), limit * 3)).fetchall()

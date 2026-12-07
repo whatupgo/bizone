@@ -1,6 +1,7 @@
 "use strict";
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const src = x => x.source && x.source !== "나라장터" ? `<b>${esc(x.source)}</b> · ` : "";   // LH·방위사업청 표시 (2026-12-07)
 const get = u => fetch(u, {cache:"no-store"}).then(r => r.json());
 const post = (u, o) => fetch(u, {method:"POST", headers:{"Content-Type":"application/json","X-Requested-With":"nara"}, body:JSON.stringify(o || {})}).then(r => r.json());
 const yes = v => /^(y|yes|o|1|true|예|사용)$/i.test(String(v || "").trim());
@@ -298,7 +299,7 @@ async function bSearch(page){
   if (k === "award") {
     $("#bHead").innerHTML = "<tr><th>개찰일시</th><th>구분</th><th>공고명</th><th>발주기관</th><th>낙찰업체</th><th>낙찰금액</th><th>낙찰률</th><th>참가</th></tr>";
     $("#bBody").innerHTML = r.items.map(x => `<tr style="cursor:default"><td class="nowrap">${esc(x.date)}</td><td class="nowrap">${esc(x.cat)}</td>
-      <td>${esc(x.title)}<div class="no">${esc(x.no)}</div></td><td><a href="#" data-ag="${esc(x.agency)}">${esc(x.agency)}</a></td>
+      <td>${esc(x.title)}<div class="no">${src(x)}${esc(x.no)}</div></td><td><a href="#" data-ag="${esc(x.agency)}">${esc(x.agency)}</a></td>
       <td><a href="#" data-co="${esc(x.bizno)}" data-nm="${esc(x.winner)}">${esc(x.winner)}</a></td><td class="nowrap">${x.amount ? wonK(x.amount) : "-"}</td>
       <td class="nowrap">${x.rate != null ? x.rate + "%" : "-"}</td><td class="nowrap">${x.bidders ? x.bidders + "곳" : "-"}</td></tr>`).join("")
       || `<tr><td class="empty" colspan="8">조건에 맞는 낙찰이 없습니다</td></tr>`;
@@ -306,7 +307,7 @@ async function bSearch(page){
     const pre = k === "pre";
     $("#bHead").innerHTML = `<tr><th>${pre ? "접수일시" : "공고일시"}</th><th>구분</th><th>${pre ? "품명" : "공고명"}</th><th>수요기관</th><th>금액</th><th>${pre ? "의견마감" : "입찰마감"}</th>${pre ? "" : "<th>계약방법</th>"}</tr>`;
     $("#bBody").innerHTML = r.items.map(x => `<tr style="cursor:default"><td class="nowrap">${esc(x.date)}</td><td class="nowrap">${esc(x.cat)}</td>
-      <td>${link(x)}${x.ntce && x.ntce !== "등록공고" ? ` <span class="no">(${esc(x.ntce)})</span>` : ""}<div class="no">${esc(x.no)}${x.inst && x.inst !== x.agency ? " · 공고 " + esc(x.inst) : ""}</div></td>
+      <td>${link(x)}${x.ntce && x.ntce !== "등록공고" ? ` <span class="no">(${esc(x.ntce)})</span>` : ""}<div class="no">${src(x)}${esc(x.no)}${x.inst && x.inst !== x.agency ? " · 공고 " + esc(x.inst) : ""}</div></td>
       <td><a href="#" data-ag="${esc(x.agency)}">${esc(x.agency)}</a></td><td class="nowrap">${x.amount ? wonK(x.amount) : "-"}</td>
       <td class="nowrap">${esc(x.deadline || "-")}${dday(x.deadline)}</td>${pre ? "" : `<td class="nowrap" style="color:var(--muted)">${esc(x.method || "")}</td>`}</tr>`).join("")
       || `<tr><td class="empty" colspan="7">조건에 맞는 공고가 없습니다</td></tr>`;
