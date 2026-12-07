@@ -26,6 +26,7 @@
   <symbol id="i-cog" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></symbol>
   <symbol id="i-key" viewBox="0 0 24 24"><circle cx="7.5" cy="15.5" r="4.5"/><path d="m10.7 12.3 9.8-9.8M17 6l3 3M14.5 8.5l2 2"/></symbol>
   <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1"/></symbol>
+  <symbol id="i-mega" viewBox="0 0 24 24"><path d="M3 11v2a1 1 0 0 0 1 1h3l5 4V6L7 10H4a1 1 0 0 0-1 1z"/><path d="M16 8.5a5 5 0 0 1 0 7M19 5.5a9 9 0 0 1 0 13"/></symbol>
   <symbol id="i-home" viewBox="0 0 24 24"><path d="m3 11 9-8 9 8"/><path d="M5 10v10h14V10"/></symbol>
 </svg>
 <div class="shell">
@@ -41,6 +42,7 @@
     <button class="tab" role="tab" aria-selected="false" data-tab="data" data-desc="수집 원본(영구 보관)·이력 DB 현황, 월별 추이, 공고·기관·업체 이력 조회"><svg class="i"><use href="#i-db"/></svg><span class="lbl">데이터 현황</span></button>
     <button class="tab" role="tab" aria-selected="false" data-tab="browse" data-desc="쌓아 둔 입찰공고·사전규격·낙찰을 기간·구분·검색어·금액으로 찾고 엑셀로 받기"><svg class="i"><use href="#i-list"/></svg><span class="lbl">수집 정보 조회</span></button>
     <button class="tab" role="tab" aria-selected="false" data-tab="weekly" data-desc="업종별 주간 공고 글 — 블로그·홈페이지용"><svg class="i"><use href="#i-doc"/></svg><span class="lbl">주간 글</span><span class="badge" id="weeklyBadge" hidden>0</span></button>
+    <button class="tab" role="tab" aria-selected="false" data-tab="promo" data-desc="PC에서 도는 블로그 임시저장·쇼츠·카드뉴스 — 실행 확인·미리보기·다시 실행"><svg class="i"><use href="#i-mega"/></svg><span class="lbl">홍보 현황</span><span class="badge" id="promoBadge" hidden>!</span></button>
     <h6>발송 · 연결</h6>
     <button class="tab" role="tab" aria-selected="false" data-tab="notify" data-desc="신청·해지·오류를 관리자 텔레그램으로 받습니다"><svg class="i"><use href="#i-send"/></svg><span class="lbl">텔레그램 알림</span><span class="badge" id="notifyBadge" hidden>!</span></button>
     <button class="tab" role="tab" aria-selected="false" data-tab="mail" data-desc="앱 인증번호·매일 회원 메일 발송 설정"><svg class="i"><use href="#i-mail"/></svg><span class="lbl">메일 발송</span><span class="badge" id="mailBadge" hidden>!</span></button>
@@ -181,6 +183,31 @@
       이미 모아 둔 공고 원본만 쓰므로 API 사용량은 늘지 않습니다.<br>
       블로그 올리는 법: 글을 고르고 <b>제목 복사</b> → 네이버 블로그 제목에 붙여넣기 → <b>본문 복사</b> → 본문에 붙여넣기(표·링크 그대로) → <b>태그 복사</b> → 태그 칸에 붙여넣기 →
       발행 후 <b>블로그에 올림</b>을 누르면 다음 차례 업종이 표시됩니다. 사진 한 장(대표 이미지)을 넣으면 검색 노출에 더 좋습니다.</p>
+  </section>
+
+  <section id="pPromo" hidden>
+    <div class="infobox" id="prInfo">불러오는 중…</div>
+    <div class="prprob" id="prProb"></div>
+    <div class="tools">
+      <label style="font-weight:700">주</label>
+      <select id="prWeek"></select>
+      <span class="sp" style="flex:1"></span>
+      <button class="btn" data-run="all" title="PC에서 블로그 임시저장 → 쇼츠 → 카드뉴스 → 미리보기 올리기">▶ 전체 다시</button>
+      <button class="btn" data-run="blog">블로그 다시</button>
+      <button class="btn" data-run="shorts" data-force="1" title="이번 주 영상을 지우고 새로 만듦(약 10분)">쇼츠 새로</button>
+      <button class="btn" data-run="cards" data-force="1">카드뉴스 새로</button>
+      <button class="btn" data-run="upload">미리보기 올리기</button>
+      <button class="btn" id="prReload">↻</button>
+    </div>
+    <div class="kgrid">
+      <div class="kcard"><h3>📝 네이버 블로그</h3><div id="prBlog"></div></div>
+      <div class="kcard"><h3>📰 카드뉴스 (인스타그램)</h3><div id="prCards"></div></div>
+    </div>
+    <div class="kcard" style="margin-top:16px"><h3>🎬 쇼츠 영상 (유튜브)</h3><div id="prShorts"></div></div>
+    <div class="kcard" style="margin-top:16px"><h3>🖥 PC 실행 기록</h3><div id="prRuns"></div></div>
+    <p class="hint">PC(작업 스케줄러)가 로그인할 때 블로그 임시저장·쇼츠·카드뉴스를 만들고 단계마다 결과를 여기로 보냅니다.
+      '다시' 버튼은 명령을 남겨 두면 <b>켜져 있는 PC가 30분 안에</b> 가져가 실행합니다(PC가 꺼져 있으면 다음에 켤 때).
+      매주 월요일 낮 12시가 지나면 지난주 점검표가 텔레그램으로 옵니다. 쇼츠·카드는 미리보기를 보고 내려받아 올린 뒤 <b>올림</b>에 체크하세요.</p>
   </section>
 
   <section id="pNotify" hidden>

@@ -1520,6 +1520,11 @@ def _main_hourly(nara_app, data, started, no_state=False):
             wk = weekly.scheduled()
         except Exception as e:
             wk = {"error": "%s: %s" % (type(e).__name__, _mask(str(e)))}
+        try:  # 홍보 점검표: 월요일 12시 지나면 그 주 한 번 텔레그램 (PC 보고 없으면 경고) — 실패해도 수집 결과와 무관
+            import promo
+            promo.watchdog()
+        except Exception:
+            pass
     line = _log_line(res, started, mode="hourly", push=push, history=hist, **({"weekly": wk} if wk else {}))
     _append_log(data, line)
     bad = (not res.get("ok")) or any(r.get("error") for r in line["results"]) or (push or {}).get("errors") \

@@ -611,9 +611,21 @@ def mark_posted(week, slug, posted, url=""):
     return None
 
 
-def next_to_post(weeks=None, skip=()):
-    """블로그에 아직 안 올린 글 중 다음 차례 (최근 주부터, 업종 순서대로). skip: 건너뛸 "주/업종" (이미 임시저장한 글)"""
+def finished(week, today=None):
+    """그 주(월~일)가 다 지났는지 — 진행 중인 주는 숫자가 덜 모여 블로그·쇼츠에 쓰지 않음 (2026-12-07)"""
+    try:
+        mon = datetime.datetime.strptime(str(week), "%Y%m%d").date()
+    except ValueError:
+        return False
+    return mon + datetime.timedelta(days=6) < (today or datetime.date.today())
+
+
+def next_to_post(weeks=None, skip=(), done_only=False):
+    """블로그에 아직 안 올린 글 중 다음 차례 (최근 주부터, 업종 순서대로). skip: 건너뛸 "주/업종" (이미 임시저장한 글)
+    done_only: 다 지난 주만 (PC 자동 임시저장)"""
     for w in (list_weeks() if weeks is None else weeks):
+        if done_only and not finished(w.get("week")):
+            continue
         for p in w.get("posts") or []:
             if not p.get("blogPosted") and p["counts"]["bids"] and "%s/%s" % (w["week"], p["slug"]) not in skip:
                 return {"week": w["week"], "slug": p["slug"]}
@@ -685,7 +697,7 @@ def bot_ok(tok):
 
 def bot_next(skip=()):
     """다음에 올릴 글 전체 (블로그 붙여넣기용 html·text·tags 포함) 또는 None"""
-    nx = next_to_post(skip=skip)
+    nx = next_to_post(skip=skip, done_only=True)
     if not nx:
         return None
     p = next(x for x in load_week_posts(nx["week"])["posts"] if x["slug"] == nx["slug"])
@@ -697,7 +709,7 @@ def bot_week(week=""):
     """쇼츠 영상 만들기용 (PC dev/shorts) — 한 주의 업종 글 숫자·상위 공고만. week 없으면 가장 최근 주. 없으면 None (2026-12-05)"""
     if week and not re.match(r"^\d{8}$", week):
         return None
-    w = load_week_posts(week) if week else next(iter(list_weeks()), {})
+    w = load_week_posts(week) if week else next((x for x in list_weeks() if finished(x.get("week"))), {})   # 기본: 다 지난 주
     if not w or not w.get("posts"):
         return None
     keep = ("week", "slug", "sector", "label", "year", "period", "counts", "agencies", "tags", "url")

@@ -1819,6 +1819,111 @@ class TestWeekly(Base):
         a.post("/nara/api/admin/weekly/bot-token")                                     # 다시 발급 → 옛 토큰 무효
         self.assertEqual(c.get("/nara/api/blogbot/next", headers=good)["status"], 401)
 
+    def test_finished_week_only(self):
+        """진행 중인 주는 PC 자동 임시저장·쇼츠 기본값에서 뺌 (2026-12-07 주중에 만든 주가 덜 모인 숫자로 올라간 일 이후)"""
+        import datetime as dt
+        import weekly
+        self.assertFalse(weekly.finished("20261130", dt.date(2026, 12, 6)))   # 일요일까지는 진행 중
+        self.assertTrue(weekly.finished("20261130", dt.date(2026, 12, 7)))
+        self.assertFalse(weekly.finished("../x"))
+        posts = [{"slug": "it", "counts": {"bids": 3}, "blogPosted": ""}]
+        weeks = [{"week": "20991228", "posts": posts}, {"week": "20261130", "posts": posts}]
+        self.assertEqual(weekly.next_to_post(weeks)["week"], "20991228")                 # 관리자 화면은 그대로
+        self.assertEqual(weekly.next_to_post(weeks, done_only=True)["week"], "20261130")  # PC 자동 저장은 끝난 주만
+
+    def test_promo_status(self):
+        """📣 홍보 현황: PC 보고 → 관리자 화면, 다시 실행 명령, 미리보기 나눠 올리기·Range, 올림 표시, 월요일 점검표"""
+        import datetime as dt
+        import promo
+        import telegram
+        self.raw()
+        a = self.admin()
+        a.post("/nara/api/admin/weekly/make", {"week": "20261130"})
+        good = {"Authorization": "Bearer " + a.post("/nara/api/admin/weekly/bot-token")["json"]["token"]}
+        c = Client()
+        self.assertEqual(c.post("/nara/api/blogbot/status", {"step": "blog", "ok": True})["status"], 401)
+        self.assertEqual(c.post("/nara/api/blogbot/status", {"step": "rm -rf"}, headers=good)["status"], 400)
+        r = c.post("/nara/api/blogbot/status", {"step": "blog", "ok": False, "code": 2, "msg": "로그인 필요", "login": "need",
+                                                 "drafts": ["20261130/clean"]}, headers=good)["json"]
+        self.assertTrue(r["ok"])
+        c.post("/nara/api/blogbot/status", {"step": "shorts", "ok": False, "code": 1, "msg": "줄1\nffmpeg 없음\n", "week": "20261130", "made": 0}, headers=good)
+        ov = a.get("/nara/api/admin/promo")["json"]
+        self.assertEqual(ov["pc"]["login"], "need")
+        w = ov["weeks"][0]
+        self.assertEqual((w["week"], w["finished"], w["blog"]["drafted"]), ("20261130", True, 1))
+        texts = " / ".join(p["text"] for p in ov["problems"])
+        self.assertIn("로그인", texts)
+        self.assertIn("ffmpeg 없음", texts)                                       # 실패 마지막 줄
+        self.assertNotIn("블로그 임시저장 실패", texts)                           # 로그인 풀림(2)은 따로 한 번만
+        self.assertEqual(Client().get("/nara/api/admin/promo")["status"], 401)   # 관리자만
+        # 다시 실행 명령: 관리자가 남김 → PC가 가져감(한 번만) → 끝 보고
+        self.assertEqual(c.get("/nara/api/blogbot/command", headers=good)["json"]["command"], None)
+        self.assertEqual(a.post("/nara/api/admin/promo/run", {"action": "format c:"})["status"], 400)
+        cmd = a.post("/nara/api/admin/promo/run", {"action": "shorts", "force": True})["json"]["command"]
+        self.assertEqual((cmd["state"], cmd["force"]), ("wait", True))
+        got = c.get("/nara/api/blogbot/command", headers=good)["json"]["command"]
+        self.assertEqual((got["id"], got["state"]), (cmd["id"], "run"))
+        self.assertIsNone(c.get("/nara/api/blogbot/command", headers=good)["json"]["command"])
+        self.assertEqual(a.post("/nara/api/admin/promo/run", {"action": "all"})["status"], 400)   # 실행 중엔 또 못 남김
+        self.assertFalse(c.post("/nara/api/blogbot/command", {"id": "nope", "ok": True}, headers=good)["json"]["ok"])
+        self.assertTrue(c.post("/nara/api/blogbot/command", {"id": cmd["id"], "ok": True, "msg": "9개"}, headers=good)["json"]["ok"])
+        self.assertEqual(a.get("/nara/api/admin/promo")["json"]["command"]["state"], "done")
+        a.post("/nara/api/admin/promo/run", {"action": "blog"})
+        self.assertEqual(a.post("/nara/api/admin/promo/cancel")["json"]["command"]["state"], "cancel")
+        self.assertIsNone(c.get("/nara/api/blogbot/command", headers=good)["json"]["command"])
+        # 미리보기: 날 바이트를 나눠 올림 (JSON 아님)
+        data = bytes(range(256)) * 10
+        up = lambda f, off, chunk, total=len(data), w="20261130": c.req(
+            "POST", "/nara/api/blogbot/upload?w=%s&f=%s&off=%d&total=%d" % (w, f, off, total), headers=good, body=None) \
+            if chunk is None else self._raw(c, "/nara/api/blogbot/upload?w=%s&f=%s&off=%d&total=%d" % (w, f, off, total), chunk, good)
+        self.assertEqual(up("../x.mp4", 0, data[:10])["status"], 400)
+        self.assertEqual(up("01-it.exe", 0, data[:10])["status"], 400)
+        self.assertEqual(up("01-it.mp4", 0, data[:10], w="2026113")["status"], 400)
+        self.assertEqual(up("01-it.mp4", 5, data[:10])["status"], 400)                 # 처음 조각이 아님
+        self.assertFalse(up("01-it.mp4", 0, data[:1000])["json"]["done"])
+        self.assertEqual(c.get("/nara/api/blogbot/files?w=20261130", headers=good)["json"]["files"], {})   # 덜 올라간 건 안 보임
+        self.assertTrue(up("01-it.mp4", 1000, data[1000:])["json"]["done"])
+        self.assertTrue(self._raw(c, "/nara/api/blogbot/upload?w=20261130&f=%s&off=0&total=3" % "%EA%B8%80.txt", b"abc", good)["json"]["done"])
+        self.assertEqual(c.get("/nara/api/blogbot/files?w=20261130", headers=good)["json"]["files"], {"01-it.mp4": len(data), "글.txt": 3})
+        r = a.get("/nara/api/admin/promo/file?w=20261130&f=01-it.mp4")
+        self.assertEqual((r["status"], r["body"]), (200, data))
+        self.assertEqual(dict(r["headers"])["Content-Type"], "video/mp4")
+        r = a.get("/nara/api/admin/promo/file?w=20261130&f=01-it.mp4", headers={"Range": "bytes=10-19"})
+        self.assertEqual((r["status"], r["body"], dict(r["headers"])["Content-Range"]), (206, data[10:20], "bytes 10-19/%d" % len(data)))
+        self.assertEqual(a.get("/nara/api/admin/promo/file?w=20261130&f=01-it.mp4", headers={"Range": "bytes=-5"})["body"], data[-5:])
+        self.assertIn("attachment", dict(a.get("/nara/api/admin/promo/file?w=20261130&f=01-it.mp4&dl=1")["headers"])["Content-Disposition"])
+        self.assertEqual(a.get("/nara/api/admin/promo/file?w=20261130&f=../promo_status.json")["status"], 404)
+        self.assertEqual(Client().get("/nara/api/admin/promo/file?w=20261130&f=01-it.mp4")["status"], 401)
+        # 올림 표시
+        self.assertEqual(a.post("/nara/api/admin/promo/mark", {"week": "20261130", "kind": "short", "name": "../x", "on": True})["status"], 400)
+        a.post("/nara/api/admin/promo/mark", {"week": "20261130", "kind": "short", "name": "01-it", "on": True})
+        a.post("/nara/api/admin/promo/mark", {"week": "20261130", "kind": "insta", "on": True})
+        w = a.get("/nara/api/admin/promo")["json"]["weeks"][0]
+        self.assertTrue(w["shorts"][0]["mp4"] and w["shorts"][0]["uploaded"] and w["insta"] and w["caption"])
+        # 월요일 점검표: 12시 전엔 안 보냄, 그 뒤 주마다 한 번
+        sent = []
+        orig, telegram.notify = telegram.notify, lambda text, link_url=None: sent.append(text) or True
+        try:
+            self.assertIsNone(promo.watchdog(dt.datetime(2026, 12, 7, 9, 0)))
+            r = promo.watchdog(dt.datetime(2026, 12, 7, 12, 5))
+            self.assertTrue(r["sent"])
+            self.assertIn("2026년 12월 1주차 홍보 점검", sent[0])
+            self.assertIn("올림 1", sent[0])
+            self.assertIsNone(promo.watchdog(dt.datetime(2026, 12, 7, 15, 0)))
+            self.assertEqual(len(sent), 1)
+        finally:
+            telegram.notify = orig
+
+    def _raw(self, c, path, chunk, headers):
+        p, _, qs = path.partition("?")
+        out = {}
+        env = {"REQUEST_METHOD": "POST", "PATH_INFO": p, "QUERY_STRING": qs, "CONTENT_LENGTH": str(len(chunk)),
+               "wsgi.input": io.BytesIO(chunk), "REMOTE_ADDR": c.ip, "wsgi.url_scheme": "http", "HTTP_X_REQUESTED_WITH": "nara",
+               "HTTP_AUTHORIZATION": headers["Authorization"]}
+        body = b"".join(wsgi.application(env, lambda s, h: out.update(status=int(s.split()[0]))))
+        out["json"] = json.loads(body.decode())
+        return out
+
     def test_scheduled_once_a_week(self):
         import datetime as dt
         import weekly

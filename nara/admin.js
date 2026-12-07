@@ -524,6 +524,71 @@ $("#wMake").onclick = e => {
   makeWeek(wk, e.target);
 };
 
+/* ---------- 홍보 현황 (PC 블로그·쇼츠·카드뉴스) ---------- */
+let PROMO = null;
+const prFile = (w, f, dl) => `api/admin/promo/file?w=${encodeURIComponent(w)}&f=${encodeURIComponent(f)}${dl ? "&dl=1" : ""}`;
+const prAgo = s => { if (!s) return "없음"; const m = Math.round((Date.now() - new Date(s.replace(" ", "T"))) / 60000);
+  return m < 1 ? "방금" : m < 60 ? m + "분 전" : m < 1440 ? Math.round(m / 60) + "시간 전" : Math.round(m / 1440) + "일 전"; };
+async function loadPromo(keep){
+  const r = await get("api/admin/promo");
+  if (!r.ok) { $("#prInfo").textContent = r.error || "불러오지 못했습니다"; return; }
+  PROMO = r;
+  $("#promoBadge").hidden = !r.problems.length; $("#promoBadge").textContent = r.problems.length;
+  const cur = keep && $("#prWeek").value;
+  $("#prWeek").innerHTML = r.weeks.map(w => `<option value="${esc(w.week)}">${esc(w.label)} (${esc(w.period)})${w.finished ? "" : " · 진행 중"}</option>`).join("") || '<option value="">아직 없음</option>';
+  const fin = r.weeks.find(w => w.finished);
+  $("#prWeek").value = cur && r.weeks.some(w => w.week === cur) ? cur : (fin ? fin.week : (r.weeks[0] || {}).week || "");
+  const pc = r.pc || {}, c = r.command;
+  const cmdTxt = !c ? "" : c.state === "wait" ? `⏳ <b>${esc(c.action)}</b> 명령 대기 중 (${esc(c.at)}, PC가 켜져 있으면 30분 안에 시작) <button class="btn sm" id="prCancel">취소</button>`
+    : c.state === "run" ? `▶ <b>${esc(c.action)}</b> PC에서 실행 중 (${esc(c.started)} 시작)${c.stale ? " — 너무 오래 걸림" : ""}`
+    : c.state === "done" ? `${c.ok ? "✅" : "❌"} 마지막 명령 <b>${esc(c.action)}</b> ${esc(c.done)} 끝${c.msg ? " · " + esc(c.msg) : ""}` : `마지막 명령 ${esc(c.action)} 취소됨`;
+  $("#prInfo").innerHTML = `🖥 PC 마지막 연락 <b>${esc(prAgo(pc.seen))}</b>${pc.seen ? " (" + esc(pc.seen) + ")" : ""}` +
+    ` · 네이버 로그인 ${pc.login === "need" ? '<span class="pill p-err">풀림</span>' : pc.login === "ok" ? '<span class="pill p-on">정상</span>' : "확인 전"}` +
+    ` · 월요일 점검 알림 ${r.alert && r.alert.week ? esc(r.alert.at) + (r.alert.sent ? " 보냄" : " (텔레그램 안 됨)") : "아직"}` + (cmdTxt ? "<br>" + cmdTxt : "");
+  $("#prProb").innerHTML = r.problems.map(p => `<div class="pi">⚠️ <span>${esc(p.text)}</span>${p.fix ? `<button class="btn sm" data-run="${esc(p.fix)}" data-force="${p.fix === "shorts" || p.fix === "cards" ? 1 : ""}">다시 실행</button>` : ""}</div>`).join("");
+  const stepRow = s => { const x = r.steps[s]; return `<span>${esc(r.stepNames[s])}: ${x ? (x.ok ? "✅ " : "❌ ") + esc(x.at) : "기록 없음"}</span>`; };
+  $("#prRuns").innerHTML = `<div class="prrow">${["blog", "shorts", "cards", "upload"].map(stepRow).join(" · ")}</div>
+    <div class="prruns">${r.runs.map(x => `<div>${x.ok ? "✅" : "❌"} ${esc(x.at)} <b>${esc(r.stepNames[x.step] || x.step)}</b>${x.week ? " [" + esc(x.week) + "]" : ""} ${esc(x.msg || "")}</div>`).join("") || '<div class="empty">아직 PC 보고가 없습니다 — PC의 auto.ps1 이 새 버전으로 한 번 돌면 채워집니다.</div>'}</div>`;
+  renderPromo();
+}
+function renderPromo(){
+  const w = PROMO && PROMO.weeks.find(x => x.week === $("#prWeek").value);
+  if (!w) { ["#prBlog", "#prCards", "#prShorts"].forEach(s => $(s).innerHTML = '<div class="empty">주간 글이 없습니다</div>'); return; }
+  const b = w.blog;
+  $("#prBlog").innerHTML = `<div class="kstate"><span class="big">발행 ${b.posted}/${b.total}</span> · 임시저장 ${b.drafted}${w.finished ? "" : ' · <span class="pill p-wait">진행 중인 주 — 다 지난 뒤 자동 저장</span>'}</div>` +
+    b.posts.map(p => `<div class="prrow"><b>${esc(p.sector)}</b>${p.posted ? `<span class="pill p-on">발행 ${esc(p.posted.slice(5))}</span>${p.url ? ` <a href="${esc(p.url)}" target="_blank" rel="noopener">보기</a>` : ""}` : p.drafted ? '<span class="pill p-wait">임시저장</span>' : '<span class="pill p-off">아직</span>'}</div>`).join("") +
+    `<p class="hint">발행은 네이버 블로그 앱의 임시저장 목록에서 직접 → PC가 RSS로 확인해 자동 표시합니다.</p>`;
+  const cap = w.caption ? `<a class="btn sm" href="${prFile(w.week, "글.txt")}" target="_blank" rel="noopener">글·해시태그</a>` : "";
+  $("#prCards").innerHTML = w.cards.length ? `<div class="prcards">${w.cards.map(f => `<a href="${prFile(w.week, f)}" target="_blank" rel="noopener"><img loading="lazy" src="${prFile(w.week, f)}" alt="${esc(f)}"></a>`).join("")}</div>
+      <div class="kbtns">${w.cards.map((f, i) => `<a class="btn sm" href="${prFile(w.week, f, 1)}">${i + 1}장</a>`).join("")} ${cap}</div>
+      <label style="display:flex;gap:6px;align-items:center;margin-top:12px;cursor:pointer"><input type="checkbox" data-mark="insta" ${w.insta ? "checked" : ""}> 인스타그램에 올림 ${w.insta ? "(" + esc(w.insta) + ")" : ""}</label>`
+    : `<div class="empty" style="padding:24px">${w.cardsMade ? "PC에서 " + w.cardsMade + "장 만들었지만 미리보기가 아직 안 올라왔습니다" : "아직 없습니다"}</div>`;
+  const up = w.shorts.filter(s => s.uploaded).length, made = w.shorts.filter(s => s.mp4).length;
+  $("#prShorts").innerHTML = `<div class="kstate"><span class="big">올림 ${up}/${made || w.shortsMade || 0}</span>${!made && w.shortsMade ? " · PC에서 " + w.shortsMade + "개 만듦(미리보기 아직)" : ""}</div><div class="prshorts">` +
+    w.shorts.map(s => `<div class="prshort">${s.mp4 ? `<video controls preload="none" src="${prFile(w.week, s.name + ".mp4")}"></video>` : '<div class="nofile">영상 없음</div>'}
+      <b>${esc(s.sector)}</b><div class="kbtns" style="margin-top:4px">${s.mp4 ? `<a class="btn sm" href="${prFile(w.week, s.name + ".mp4", 1)}">영상</a>` : ""}${s.txt ? `<a class="btn sm" href="${prFile(w.week, s.name + ".txt")}" target="_blank" rel="noopener">제목·설명</a>` : ""}</div>
+      <label><input type="checkbox" data-mark="short" data-name="${esc(s.name)}" ${s.uploaded ? "checked" : ""} ${s.mp4 || s.uploaded ? "" : "disabled"}> 유튜브 올림</label></div>`).join("") + "</div>";
+}
+$("#prWeek").onchange = renderPromo;
+$("#prReload").onclick = () => loadPromo(true);
+$("#pPromo").addEventListener("click", async e => {
+  const b = e.target.closest("[data-run]");
+  if (b) {
+    const names = {all: "전체(블로그→쇼츠→카드뉴스→미리보기)", blog: "블로그 임시저장", shorts: "쇼츠 새로 만들기", cards: "카드뉴스 새로 만들기", upload: "미리보기 올리기"};
+    if (!confirm(`PC에 '${names[b.dataset.run] || b.dataset.run}' 명령을 남길까요?\n켜져 있는 PC가 30분 안에 가져가 실행합니다.`)) return;
+    const r = await post("api/admin/promo/run", {action: b.dataset.run, force: !!b.dataset.force});
+    if (!r.ok) { alert(r.error || "남기지 못했습니다"); return; }
+    toast("명령을 남겼습니다 — PC가 가져가면 여기 표시돼요"); loadPromo(true); return;
+  }
+  if (e.target.id === "prCancel") { await post("api/admin/promo/cancel"); toast("명령을 취소했습니다"); loadPromo(true); }
+});
+$("#pPromo").addEventListener("change", async e => {
+  const m = e.target.dataset.mark; if (!m) return;
+  const r = await post("api/admin/promo/mark", {week: $("#prWeek").value, kind: m, name: e.target.dataset.name || "", on: e.target.checked});
+  if (!r.ok) { alert(r.error || "저장하지 못했습니다"); e.target.checked = !e.target.checked; return; }
+  toast(e.target.checked ? "올림으로 표시했습니다" : "표시를 지웠습니다"); loadPromo(true);
+});
+
 /* ---------- 텔레그램 알림 ---------- */
 async function loadTelegram(){
   const s = await get("api/admin/telegram");
@@ -727,12 +792,13 @@ document.querySelectorAll(".tab").forEach(t => t.onclick = () => {
   if (t.dataset.tab === "sms") loadSms();
   if (t.dataset.tab === "reports") loadReports();
   if (t.dataset.tab === "weekly") loadWeekly();
+  if (t.dataset.tab === "promo") loadPromo(true);
   if (t.dataset.tab === "notify") loadTelegram();
   if (t.dataset.tab === "mail") loadMail();
   $("#pgTitle").textContent = t.querySelector(".lbl").textContent; $("#pgDesc").textContent = t.dataset.desc || "";
   history.replaceState(null, "", "#" + t.dataset.tab);
 });
-loadTelegram(); loadMail(); loadSms();
+loadTelegram(); loadMail(); loadSms(); loadPromo();
 if (location.hash.length > 1) { const t = document.querySelector(`.tab[data-tab="${location.hash.slice(1)}"]`); if (t) t.click(); }
 $("#logout").onclick = async () => { await post("api/logout"); location.href = "login"; };
 get("api/me").then(r => { $("#me").textContent = r.user || ""; if (r.user) $("#meIcon").textContent = r.user.slice(0, 1).toUpperCase(); });

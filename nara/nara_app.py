@@ -634,6 +634,20 @@ def admin_api(r, a, me):
         if not post:
             return "404 Not Found", {"ok": False, "error": "글이 없습니다."}
         return "200 OK", {"ok": True, "post": post, "html": weekly.blog_html(post), "text": weekly.blog_text(post)}
+    if a.startswith("promo"):                     # 📣 홍보 현황 (PC 블로그·쇼츠·카드뉴스) — promo.py
+        import promo
+        try:
+            if a == "promo" and r.method == "GET":
+                return "200 OK", promo.overview()
+            if a == "promo/run" and r.method == "POST":
+                return "200 OK", {"ok": True, "command": promo.set_command(r.s("action"), bool(r.body.get("force")), me["name"])}
+            if a == "promo/cancel" and r.method == "POST":
+                return "200 OK", {"ok": True, "command": promo.cancel_command()}
+            if a == "promo/mark" and r.method == "POST":
+                return "200 OK", {"ok": True, "week": promo.mark(r.s("week"), r.s("kind"), r.s("name"), bool(r.body.get("on")))}
+        except ValueError as e:
+            return "400 Bad Request", {"ok": False, "error": str(e)}
+        return "404 Not Found", {"ok": False, "error": "없는 기능입니다."}
     if r.method != "POST":
         return "404 Not Found", {"ok": False, "error": "없는 기능입니다."}
     if a == "telegram/token":
@@ -1086,6 +1100,27 @@ def _route(r, sr):
             BOT_NOTIFY.append(now)
             import telegram
             return reply(sr, {"ok": True, "sent": bool(telegram.notify("[원픽 블로그] " + text))})
+        # 홍보 현황 (2026-12-07) — PC 단계 보고 · 다시 실행 명령 · 미리보기 파일 (promo.py)
+        import promo
+        try:
+            if a == "blogbot/status" and r.method == "POST":
+                return reply(sr, {"ok": True, "saved": promo.report_step(r.body)})
+            if a == "blogbot/command" and r.method == "GET":
+                return reply(sr, {"ok": True, "command": promo.take_command()})
+            if a == "blogbot/command" and r.method == "POST":
+                cmd = promo.finish_command(r.s("id"), bool(r.body.get("ok")), r.s("msg"))
+                return reply(sr, {"ok": bool(cmd), "command": cmd})
+            if a == "blogbot/files" and r.method == "GET":
+                return reply(sr, {"ok": True, "files": promo.list_files(r.qs.get("w", ""))})
+            if a == "blogbot/upload" and r.method == "POST":   # 날 바이트 조각 (JSON 아님) — r.body 를 읽지 말 것
+                n = int(r.env.get("CONTENT_LENGTH") or 0)
+                if not 0 < n <= promo.CHUNK:
+                    return fail(sr, "조각 크기가 틀렸습니다.", "400 Bad Request")
+                done = promo.save_chunk(r.qs.get("w", ""), r.qs.get("f", ""), int(r.qs.get("off", "-1")),
+                                        int(r.qs.get("total", "0")), r.env["wsgi.input"].read(n))
+                return reply(sr, {"ok": True, "done": done})
+        except ValueError as e:
+            return fail(sr, str(e), "400 Bad Request")
         return fail(sr, "없는 기능입니다.", "404 Not Found")
 
     # ---------- 원픽 안드로이드 앱 (쿠키 대신 기기 토큰) — app_api.py
@@ -1200,6 +1235,35 @@ def _route(r, sr):
             sr("200 OK", [("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
                           ("Content-Length", str(len(body))),
                           ("Content-Disposition", "attachment; filename=\"%s\"" % f)] + SEC)
+            return [body]
+        if a == "admin/promo/file":                # 홍보 미리보기 (쇼츠 mp4·카드 png·글 txt) — 영상 넘겨 보기용 Range 지원
+            import promo
+            path = promo.file_path(r.qs.get("w", ""), r.qs.get("f", ""))
+            if not path:
+                return fail(sr, "파일이 없습니다.", "404 Not Found")
+            f = r.qs.get("f", "")
+            ctype = {"mp4": "video/mp4", "png": "image/png"}.get(f.rsplit(".", 1)[-1], "text/plain; charset=utf-8")
+            size = os.path.getsize(path)
+            start, end, status = 0, size - 1, "200 OK"
+            m = re.match(r"bytes=(\d*)-(\d*)$", r.env.get("HTTP_RANGE", ""))
+            if m and (m.group(1) or m.group(2)) and size:
+                if m.group(1):
+                    start, end = int(m.group(1)), min(int(m.group(2) or size - 1), size - 1)
+                else:
+                    start = max(0, size - int(m.group(2)))
+                if start > end:
+                    sr("416 Range Not Satisfiable", [("Content-Range", "bytes */%d" % size), ("Content-Length", "0")] + SEC)
+                    return [b""]
+                status = "206 Partial Content"
+            with open(path, "rb") as fh:
+                fh.seek(start)
+                body = fh.read(end - start + 1)
+            disp = ("attachment" if r.qs.get("dl") else "inline") + "; filename*=UTF-8''" + quote(f)
+            hdr = [("Content-Type", ctype), ("Content-Length", str(len(body))), ("Accept-Ranges", "bytes"),
+                   ("Content-Disposition", disp)]
+            if status.startswith("206"):
+                hdr.append(("Content-Range", "bytes %d-%d/%d" % (start, end, size)))
+            sr(status, hdr + SEC)
             return [body]
         if a == "admin/collected/xlsx":            # 수집 정보 조회 결과 엑셀 (지금 조건, 최대 EXPORT_MAX 줄)
             import history
