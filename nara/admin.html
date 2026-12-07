@@ -77,7 +77,7 @@
     <div class="stat warn"><span>해지 승인 대기</span><b id="sWait">-</b></div>
   </div>
     <div class="tools">
-      <input type="search" id="q" placeholder="사업명·사업자번호·이름·연락처·이메일·포함 단어 검색">
+      <input type="search" id="q" autocomplete="off" placeholder="사업명·사업자번호·이름·연락처·이메일·포함 단어 검색">
       <select id="filter">
         <option value="">전체</option><option value="on">사용 중</option><option value="off">사용 안 함</option>
         <option value="expired">⏸ 기간 만료(발송 중지)</option><option value="cancel">해지</option><option value="err">조건 오류</option>
@@ -136,7 +136,7 @@
     <h3 class="sec">이력 조회</h3>
     <div class="tools">
       <select id="dKind"><option value="agency">🏛 발주기관 이름</option><option value="company">🏆 낙찰업체 이름·사업자번호</option><option value="title">📄 공고명 (낙찰 목록)</option><option value="notice">📢 입찰공고·사전규격 (공고명·기관)</option></select>
-      <input type="search" id="dQ" placeholder="두 글자 이상 — 예: 교통공사, 정보통신, 123-45-67890, CCTV">
+      <input type="search" id="dQ" autocomplete="off" placeholder="두 글자 이상 — 예: 교통공사, 정보통신, 123-45-67890, CCTV">
       <button class="btn primary" id="dGo">조회</button>
     </div>
     <div class="dsplit">
@@ -155,7 +155,7 @@
       <label>구분<select id="bCat"><option value="">전체</option><option>용역</option><option>물품</option><option>공사</option></select></label>
       <label>금액<select id="bMin"><option value="">전체</option><option value="10000000">1천만원 이상</option><option value="50000000">5천만원 이상</option><option value="100000000">1억원 이상</option><option value="500000000">5억원 이상</option><option value="1000000000">10억원 이상</option></select></label>
       <label>정렬<select id="bSort"><option value="new">최신순</option><option value="old">오래된순</option><option value="amount">금액 큰 순</option><option value="deadline">마감 빠른 순</option></select></label>
-      <label class="grow">검색어<input type="search" id="bQ" placeholder="공고명·기관 (낙찰은 낙찰업체도)"></label>
+      <label class="grow">검색어<input type="search" id="bQ" autocomplete="off" placeholder="공고명·기관 (낙찰은 낙찰업체도)"></label>
       <div class="fbtns"><button class="btn primary" id="bGo">조회</button><button class="btn" id="bXlsx" title="지금 조건으로 최대 5,000건">⬇ 엑셀</button></div>
     </div>
     <div class="bsum" id="bSum"></div>
@@ -481,22 +481,24 @@
       <div class="kcard">
         <h3>로그인 계정</h3>
         <table class="qut"><thead><tr><th>아이디</th><th>권한</th><th>등록일</th><th>오늘 호출</th><th></th></tr></thead><tbody id="acRows"></tbody></table>
-        <div class="kform" style="margin-top:14px">
+        <form class="kform" style="margin-top:14px" autocomplete="off" onsubmit="return false">
           <label>계정 추가</label>
           <div class="qinline"><input id="acName" placeholder="아이디" autocomplete="off"><input id="acPw" type="password" placeholder="초기 비밀번호 (8자 이상, 문자+숫자)" autocomplete="new-password"></div>
           <label class="qchk"><input type="checkbox" id="acAdmin"> 관리자 권한</label>
           <button type="button" class="btn primary" id="acAdd">추가</button>
-        </div>
+        </form>
         <p class="hint">관리자 계정은 바깥(인터넷)에서 로그인할 때 텔레그램 인증번호를 한 번 더 받습니다. 일반 계정은 관리자 페이지를 열 수 없습니다.</p>
       </div>
       <div class="kcard">
         <h3>내 비밀번호 변경</h3>
-        <div class="kform">
+        <!-- 크롬 자동 채우기가 저장된 아이디를 회원 검색창(#q)에 넣지 않게: 비밀번호 칸은 form 으로 묶고 아이디는 숨은 칸에 (2026-12-07) -->
+        <form class="kform" onsubmit="return false">
+          <input type="text" id="acUser" name="username" autocomplete="username" hidden>
           <label>현재 비밀번호</label><input id="acOld" type="password" autocomplete="current-password">
           <label>새 비밀번호 (8자 이상, 문자+숫자)</label><input id="acNew" type="password" autocomplete="new-password">
           <label>새 비밀번호 확인</label><input id="acNew2" type="password" autocomplete="new-password">
           <button type="button" class="btn primary" id="acSave">변경</button>
-        </div>
+        </form>
       </div>
     </div>
   </section>

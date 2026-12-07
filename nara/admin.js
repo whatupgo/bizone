@@ -839,5 +839,5 @@ document.querySelectorAll(".tab").forEach(t => t.onclick = () => {
 loadTelegram(); loadMail(); loadSms(); loadPromo();
 if (location.hash.length > 1) { const t = document.querySelector(`.tab[data-tab="${location.hash.slice(1)}"]`); if (t) t.click(); }
 $("#logout").onclick = async () => { await post("api/logout"); location.href = "login"; };
-get("api/me").then(r => { $("#me").textContent = r.user || ""; if (r.user) $("#meIcon").textContent = r.user.slice(0, 1).toUpperCase(); });
+get("api/me").then(r => { $("#me").textContent = r.user || ""; if ($("#acUser")) $("#acUser").value = r.user || ""; if (r.user) $("#meIcon").textContent = r.user.slice(0, 1).toUpperCase(); });
 loadMembers(); loadCancels(); loadRenewals();
