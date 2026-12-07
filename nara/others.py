@@ -168,6 +168,9 @@ DAPA_AWARD_PK = "15158417"
 DAPA_AWARD_OPS = {"domestic": ("getDmstcCmpetBidResultList", "getDmstcCmpetBidResultMnufList"),
                   "facility": ("getFcltyCmpetBidResultList", "getFcltyCmpetBidResultMnufList")}
 DAPA_AWARD_MAX = 40       # 한 번 실행에 업체 목록(MnufList) 부르는 한도 — 이미 넣은 결과는 다시 안 부름
+DAPA_AWARD_HOURS = (9, 12, 15, 18, 20)   # 방사청 입찰결과는 이 시각 예약 실행만 (하루 한도 ~100건, 2026-12-07 127번 불러 14시부터 실패)
+DAPA_AWARD_DAYS = 2       # 입찰결과 목록은 오늘·어제 개찰만 (월요일에 금요일부터 다시 훑지 않게)
+DAPA_CACHE = "others_dapa_cache.json"   # 오늘 업체 목록으로 만든 결과 {day, items: {키: 결과|null}} — 같은 날 다시 안 부름
 RANK1 = " (개찰 1순위·심사 전)"   # 확정 낙찰자가 아님을 낙찰업체 칸에 그대로 보임
 
 
@@ -247,35 +250,52 @@ def collect_awards(start, end, kinds, apis, data_dir, jread, jwrite, mask=lambda
         except Exception as e:
             warns.append("LH 개찰결과 수집 실패 (건너뜀): %s" % mask(str(e)))
     if want and has(DAPA_AWARD_PK):
-        budget = DAPA_AWARD_MAX
-        for part, (list_op, firm_op) in DAPA_AWARD_OPS.items():
-            facility = part == "facility"
-            if (facility and "공사" not in want) or (not facility and not (want & {"용역", "물품"})):
-                continue
-            try:
-                rows = _call(DAPA_AWARD_PK, list_op, {"opengDateBegin": d0, "opengDateEnd": d1})
-                called = True
-                for row in rows:
-                    res = str(row.get("bidResult") or "")
-                    if res not in ("낙찰", "순위확정"):
-                        continue
-                    year = re.sub(r"\D", "", str(row.get("demandYear") or row.get("opengDate") or ""))[:4]
-                    base = "a:D2B%s%s-%s:" % (year, re.sub(r"\W", "", str(row.get("pblancNo") or "")),
-                                             (re.sub(r"\D", "", str(row.get("pblancOdr") or "")) or "0").zfill(3)[-3:])
-                    if seen.get(base + ("낙찰" if res == "낙찰" else "1순위"), today) != today:
-                        continue                          # 예전에 넣은 결과 → 업체 목록 다시 안 부름
-                    if budget <= 0:
-                        warns.append("방위사업청 입찰결과: 한 번에 %d건까지만 조회 (나머지는 다음 실행)" % DAPA_AWARD_MAX)
-                        break
-                    budget -= 1
-                    p = ({"orntCode": row.get("orntCode"), "cntrwkNo": row.get("cntrwkNo"), "ntatPlanDate": row.get("opengDate")} if facility else
-                         {"dcsNo": row.get("dcsNo"), "demandYear": row.get("demandYear"), "iemNo": row.get("iemNo"),
-                          "opengDate": row.get("opengDate"), "orntCode": row.get("orntCode")})
-                    it = dapa_award(row, _call(DAPA_AWARD_PK, firm_op, p), facility)
-                    if it and it["_구분"] in want and it["bidNtceNm"]:
-                        out.append(it)
-            except Exception as e:
-                warns.append("방위사업청 입찰결과 수집 실패 (건너뜀): %s" % mask(str(e)))
+        # 업체 목록(MnufList)은 결과 1건마다 1번 → 오늘 만든 결과는 캐시에서 다시 씀 (매시간 같은 결과를 다시 부르던 문제)
+        cache = jread(os.path.join(data_dir, DAPA_CACHE), {}) or {}
+        cache = cache.get("items") if cache.get("day") == today and isinstance(cache.get("items"), dict) else {}
+        n_cache = len(cache)
+        if record and now.hour not in DAPA_AWARD_HOURS:
+            out += [it for it in cache.values() if it and it["_구분"] in want]      # 이번 시각은 안 부름 — 오늘 원본엔 그대로 남게
+        else:
+            b0 = max(d0, (now - datetime.timedelta(days=DAPA_AWARD_DAYS - 1)).strftime("%Y%m%d"))
+            budget = DAPA_AWARD_MAX
+            for part, (list_op, firm_op) in DAPA_AWARD_OPS.items():
+                facility = part == "facility"
+                if (facility and "공사" not in want) or (not facility and not (want & {"용역", "물품"})):
+                    continue
+                try:
+                    rows = _call(DAPA_AWARD_PK, list_op, {"opengDateBegin": b0, "opengDateEnd": d1})
+                    called = True
+                    for row in rows:
+                        res = str(row.get("bidResult") or "")
+                        if res not in ("낙찰", "순위확정"):
+                            continue
+                        year = re.sub(r"\D", "", str(row.get("demandYear") or row.get("opengDate") or ""))[:4]
+                        base = "a:D2B%s%s-%s:" % (year, re.sub(r"\W", "", str(row.get("pblancNo") or "")),
+                                                 (re.sub(r"\D", "", str(row.get("pblancOdr") or "")) or "0").zfill(3)[-3:])
+                        ck = base + ("낙찰" if res == "낙찰" else "1순위")
+                        if seen.get(ck, today) != today:
+                            continue                          # 예전에 넣은 결과 → 업체 목록 다시 안 부름
+                        if ck in cache:                       # 오늘 이미 부름 (낙찰자 못 찾은 것도 null 로 기억)
+                            it = cache[ck]
+                        else:
+                            if budget <= 0:
+                                warns.append("방위사업청 입찰결과: 한 번에 %d건까지만 조회 (나머지는 다음 실행)" % DAPA_AWARD_MAX)
+                                break
+                            budget -= 1
+                            p = ({"orntCode": row.get("orntCode"), "cntrwkNo": row.get("cntrwkNo"), "ntatPlanDate": row.get("opengDate")} if facility else
+                                 {"dcsNo": row.get("dcsNo"), "demandYear": row.get("demandYear"), "iemNo": row.get("iemNo"),
+                                  "opengDate": row.get("opengDate"), "orntCode": row.get("orntCode")})
+                            it = cache[ck] = dapa_award(row, _call(DAPA_AWARD_PK, firm_op, p), facility)
+                        if it and it["_구분"] in want and it["bidNtceNm"]:
+                            out.append(it)
+                except Exception as e:
+                    warns.append("방위사업청 입찰결과 수집 실패 (건너뜀): %s" % mask(str(e)))
+            if record and len(cache) != n_cache:
+                try:
+                    jwrite(os.path.join(data_dir, DAPA_CACHE), {"day": today, "items": cache})
+                except OSError as e:
+                    warns.append("방위사업청 입찰결과 캐시 저장 실패: %s" % e)
     uniq = {}
     for it in out:
         uniq.setdefault(key(it), it)

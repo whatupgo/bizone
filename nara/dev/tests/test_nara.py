@@ -694,6 +694,43 @@ class TestAutomate(Base):
             aw, cnt, w = o.collect_awards(day, nxt, ["물품"], apis, TMP, nara_app.jread, nara_app.jwrite, now=nxt)
             self.assertEqual([(x["bidNtceNo"], x["bidwinnrNm"]) for x in aw], [("D2B2026HDG0030", "주식회사 디아이티")])
 
+    def test_dapa_awards_call_budget(self):
+        """방사청 입찰결과 호출 줄이기 (2026-12-07 하루 한도 초과): 같은 날 업체 목록 다시 안 부름·정해진 시각만·오늘·어제만"""
+        import datetime as dt
+        o = nara_app.bizone.others
+        dom = [{"bidNm": "26-정보화 설계용역", "bidResult": "낙찰", "dcsNo": "1", "demandYear": "2026", "opengDate": "20261207",
+                "ornt": "수도군단", "orntCode": "LPN", "pblancNo": "LPN0001", "pblancOdr": "1"},
+               {"bidNm": "26-낙찰자 없는 용역", "bidResult": "순위확정", "dcsNo": "2", "demandYear": "2026", "opengDate": "20261207",
+                "ornt": "공군", "orntCode": "HDG", "pblancNo": "HDG0002", "pblancOdr": "1"}]
+        firms = {"1": [{"bidxNote": "낙찰", "mfkrName": "확정업체", "tbidAmnt": "1000"}], "2": [{"bidnRank": "", "mfkrName": "순위없음"}]}
+        calls = []
+
+        def oc(pk, op, params):
+            calls.append((op, params))
+            if op == o.DAPA_AWARD_OPS["domestic"][0]:
+                return dom
+            if op == o.DAPA_AWARD_OPS["domestic"][1]:
+                return firms[params["dcsNo"]]
+            return []
+        apis = [o.DAPA_AWARD_PK]
+        start = dt.datetime(2026, 12, 4, 20, 0)                       # 월요일: 지난 저녁 실행이 금요일
+        run = lambda h, record=True: o.collect_awards(start, dt.datetime(2026, 12, 7, h, 0), ["용역"], apis, TMP,
+                                                      nara_app.jread, nara_app.jwrite, now=dt.datetime(2026, 12, 7, h, 0), record=record)
+        firm_calls = lambda: [c for c in calls if c[0] == o.DAPA_AWARD_OPS["domestic"][1]]
+        with mock.patch.object(o, "_call", oc):
+            aw, cnt, w = run(9)
+            self.assertEqual(([x["bidwinnrNm"] for x in aw], w), (["확정업체"], []))
+            self.assertEqual(len(firm_calls()), 2)                    # 결과 2건 → 업체 목록 2번 (낙찰자 없는 것도)
+            self.assertEqual(calls[0][1]["opengDateBegin"], "20261206")  # 금요일부터가 아니라 어제부터
+            calls.clear()
+            aw, cnt, w = run(10)                                      # 정해진 시각 아님 → 아예 안 부름, 오늘 결과는 그대로
+            self.assertEqual((calls, [x["bidwinnrNm"] for x in aw]), ([], ["확정업체"]))
+            aw, cnt, w = run(12)                                      # 다시 부르는 시각: 목록만, 업체 목록은 안 부름
+            self.assertEqual((len(calls), firm_calls(), [x["bidwinnrNm"] for x in aw]), (1, [], ["확정업체"]))
+            calls.clear()
+            run(11, record=False)                                     # 관리자 미리 돌려보기는 시각 상관없이 (캐시는 씀)
+            self.assertEqual((len(calls), firm_calls()), (1, []))
+
     def test_backfill_fills_only_missing_past_days(self):
         """지난 공고 보충: 원본 없는 날만 최근부터 days 일씩, 있는 날은 그대로 (2026-12-07)"""
         import datetime as dt
