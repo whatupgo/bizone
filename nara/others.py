@@ -44,6 +44,25 @@ def d2b_link(kind, it):
     return base + "&" + urllib.parse.urlencode({"numb_divs": "1", "search_numb": no, "date_divs": "0", "date_from": day, "date_to": day})
 
 
+# 앱 안 화면(웹뷰)은 그 사이트 세션을 만든 뒤 상세를 POST 로 바로 열 수 있음 (2026-12-07 에뮬레이터로 확인)
+# → 상세에 꼭 필요한 6칸을 'k=p|e&c=&s=&n=&o=&d=&y=' 로 보관해 앱에 줌 (앱 D2bViewerActivity.postOf 와 같은 규칙)
+D2B_RULES = (("c", r"[A-Z0-9]{2,6}"), ("s", r"[A-Z]"), ("n", r"[A-Z0-9]{3,15}"), ("o", r"\d{1,3}"),
+             ("d", r"[0-9A-Za-z-]{1,20}"), ("y", r"\d{4}"))
+
+
+def d2b_query(kind, it):
+    """방위사업청 입찰공고 API 한 줄 → 앱 상세 값. 모자라면 ''"""
+    facility = kind == "공사"
+    v = {"c": it.get("orntCode"), "s": it.get("pblancSeCode"), "n": it.get("pblancNo"),
+         "o": str(int(re.sub(r"\D", "", str(it.get("pblancOdr") or "")) or "0")),
+         "d": it.get("cntrwkNo") if facility else it.get("dcsNo"),
+         "y": re.sub(r"\D", "", str((it.get("pblancYear") if facility else it.get("demandYear")) or ""))[:4]}
+    v = {k: str(x or "").strip() for k, x in v.items()}
+    if kind not in DAPA_LIST or not all(re.fullmatch(r, v[k]) for k, r in D2B_RULES):
+        return ""
+    return urllib.parse.urlencode([("k", "e" if facility else "p")] + [(k, v[k]) for k, _ in D2B_RULES])
+
+
 def fix_d2b_url(it):
     """예전에 수집한 방위사업청 입찰공고(업무별 목록 주소)도 걸러진 목록 주소로 — 원번호(공고번호-차수)·공고일로 다시 만듦"""
     url = str(it.get("bidNtceDtlUrl") or "")
@@ -139,7 +158,7 @@ def dapa_bid(it):
             "bidNtceDt": _dt(it.get("pblancDate")), "bidClseDt": _dt(it.get("biddocPresentnClosDt")), "opengDt": _dt(it.get("opengDt")),
             "cntrctCnclsMthdNm": str(it.get("cntrctMth") or ""), "ntceKindNm": str(it.get("pblancSe") or ""),
             "_원번호": "%s-%s" % (str(it.get("pblancNo") or "").strip(), ord_),
-            "bidNtceDtlUrl": d2b_link(kind, it),
+            "bidNtceDtlUrl": d2b_link(kind, it), "_d2b": d2b_query(kind, it),
             "_g2b": str(it.get("g2bPblancNo") or "")}
 
 

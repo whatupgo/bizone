@@ -183,6 +183,18 @@ class TestD2bLink(Base):
         self.assertEqual(others.dapa_bid(dict(row, pblancDate=""))["bidNtceDtlUrl"], others.DAPA_LIST["물품"])   # 값이 모자라면 목록만
         self.assertEqual(others.dapa_bid(dict(row, pblancNo="a&b"))["bidNtceDtlUrl"], others.DAPA_LIST["물품"])
 
+    def test_app_detail_query(self):
+        """앱 안 화면용 상세값 — 물품·용역은 판단번호·요구년도, 공사는 공사번호·공고년도 (2026-12-07)"""
+        import others
+        row = {"orntCode": "HDQ", "pblancSeCode": "A", "pblancNo": "HDQ0072", "pblancOdr": "01", "dcsNo": "51276",
+               "demandYear": "2026", "busiDivs": "물품", "bidNm": "식자재", "pblancDate": "20261127"}
+        self.assertEqual(others.dapa_bid(dict(row))["_d2b"], "k=p&c=HDQ&s=A&n=HDQ0072&o=1&d=51276&y=2026")
+        f = others.dapa_bid({"orntCode": "HDG", "pblancSeCode": "B", "pblancNo": "HDG0084", "pblancOdr": "0", "pblancYear": "2026",
+                             "cntrwkNo": "2026-19772", "busiDivs": "공사", "cntrwkNm": "방호벽"})
+        self.assertEqual(f["_d2b"], "k=e&c=HDG&s=B&n=HDG0084&o=0&d=2026-19772&y=2026")
+        self.assertEqual(others.dapa_bid(dict(row, dcsNo=""))["_d2b"], "")          # 모자라면 빈 값 → 앱은 걸러진 목록
+        self.assertEqual(others.dapa_bid(dict(row, orntCode="a&b"))["_d2b"], "")
+
     def test_old_links_fixed(self):
         """예전에 모은 방위사업청 공고(업무별 목록 주소)도 앱 사본·수집 정보 조회에서 걸러진 목록으로"""
         import others, bizone

@@ -49,10 +49,10 @@ def bid_link(no, ord_=""):
 notice_no = bizone.notice_no
 
 BID_KEYS = ("_구분", "bidNtceNo", "bidNtceOrd", "bidNtceNm", "ntceInsttNm", "dminsttNm", "asignBdgtAmt", "presmptPrce",
-            "bidNtceDt", "bidClseDt", "opengDt", "cntrctCnclsMthdNm", "bidNtceDtlUrl", "_출처", "_원번호")
+            "bidNtceDt", "bidClseDt", "opengDt", "cntrctCnclsMthdNm", "bidNtceDtlUrl", "_출처", "_원번호", "_d2b")
 PRE_KEYS = ("_구분", "bfSpecRgstNo", "prdctClsfcNoNm", "orderInsttNm", "rlDminsttNm", "asignBdgtAmt", "rcptDt",
             "opninRgstClseDt", "specDocFileUrl1", "_출처", "_원번호")
-INDEX_V = 4                                      # 2026-12-07 LH·방위사업청 출처·원번호·상세주소 보관 / 4: 예전 방위사업청 공고 주소도 걸러진 목록으로
+INDEX_V = 5                                      # 2026-12-07 LH·방위사업청 출처·원번호·상세주소 보관 / 4: 예전 방위사업청 공고 주소도 걸러진 목록으로 / 5: 방위사업청 앱 상세값 _d2b
 AWARD_KEYS = ("_구분", "bidNtceNo", "bidNtceOrd", "bidClsfcNo", "rbidNo", "bidNtceNm", "ntceInsttNm", "dminsttNm",
               "prtcptCnum", "bidwinnrNm", "bidwinnrBizno", "sucsfbidAmt", "sucsfbidRate", "rlOpengDt", "fnlSucsfDate",
               "_출처", "_원번호", "bidNtceDtlUrl")
@@ -425,7 +425,8 @@ def notices(rec, days=DEFAULT_DAYS, today=None):
                         "amount": bizone.item_amount(it) or None, "method": it.get("cntrctCnclsMthdNm", ""),
                         "deadline": _t(it.get("bidClseDt")), "opening": _t(it.get("opengDt")), "posted": _t(it.get("bidNtceDt")),
                         "keywords": [h for h in hits if h != "*"], "received": it.get("_got") or idx["received"],
-                        "url": it.get("bidNtceDtlUrl") if str(it.get("bidNtceDtlUrl", "")).startswith("https://") else G2B})
+                        "url": it.get("bidNtceDtlUrl") if str(it.get("bidNtceDtlUrl", "")).startswith("https://") else G2B,
+                        "d2b": it.get("_d2b") or ""})                       # 방위사업청: 앱 안에서 상세를 바로 여는 값
         if m["pre"]:
             for it in idx["pres"]:
                 hits = bizone.match(m, it, "prdctClsfcNoNm")
