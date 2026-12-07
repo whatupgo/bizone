@@ -31,10 +31,10 @@ $CURL = Join-Path $env:SystemRoot 'System32\curl.exe'
 
 if ($SetAccount) {
     New-Item -ItemType Directory -Force $CONF_DIR | Out-Null
-    $url = Read-Host 'DSM 접속 주소 (예: https://내도메인:포트)'
-    $url = $url.Trim().TrimEnd('/')
+    if (Test-Path $ADDR) { $url = (Get-Content $ADDR -Raw).Trim(); "DSM 주소: 저장된 것 사용" }
+    else { $url = (Read-Host 'DSM 접속 주소 (예: https://내도메인:포트)').Trim().TrimEnd('/') }
     if ($url -notmatch '^https://') { throw 'https:// 로 시작하는 DSM 주소를 넣어 주세요' }
-    $c = Get-Credential -Message '원픽 NAS 배포 전용 계정 (DSM 아이디·비밀번호)'
+    $c = Get-Credential -UserName 'wonpick-deploy' -Message '원픽 NAS 배포 전용 계정 — 비밀번호만 넣어 주세요'
     if (-not $c) { throw '취소됨' }
     Set-Content -Path $ADDR -Value $url -Encoding UTF8
     $c | Export-Clixml $CRED
@@ -115,7 +115,7 @@ try {
     function Send-One($p) {
         $out = & $CURL -s -S --max-time 600 -X POST "$DSM" --form-string 'api=SYNO.FileStation.Upload' --form-string 'version=2' `
             --form-string 'method=upload' --form-string "path=$($p.Dir)" --form-string 'create_parents=true' --form-string 'overwrite=true' `
-            --form-string "_sid=$SID" -F "file=@$($p.Local);filename=$($p.Name)"
+            -b "id=$SID" -F "file=@$($p.Local);filename=$($p.Name)"
         $r = $out | ConvertFrom-Json
         if (-not $r.success) { throw "업로드 실패: $($p.Dir)/$($p.Name) (코드 $($r.error.code))" }
         $dl = Join-Path $tmp $p.Name
