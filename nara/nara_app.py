@@ -614,7 +614,9 @@ def admin_api(r, a, me):
     if a == "sms" and r.method == "GET":           # 문자 발송(솔라피) 설정 상태 — Secret 은 안 내려감
         return "200 OK", dict(sms.status(), ok=True)
     if a == "fcm" and r.method == "GET":           # 앱 푸시(Firebase) 설정 상태 + 등록 기기 수 — 개인키는 안 내려감
-        return "200 OK", dict(fcm.status(), ok=True, **app_api.push_stats(sys.modules[__name__]))
+        import favorites
+        return "200 OK", dict(fcm.status(), ok=True, fav=favorites.stats(sys.modules[__name__]),
+                              **app_api.push_stats(sys.modules[__name__]))
     if a == "cancels" and r.method == "GET":
         rows = bizone.cancel_rows()
         rows.sort(key=lambda c: (c.get("status") != "대기", -(int(c["no"]) if str(c.get("no", "")).isdigit() else 0)))

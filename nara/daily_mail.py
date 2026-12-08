@@ -373,9 +373,27 @@ def _item_rows(items, kind, today, limit):
     return "".join(out)
 
 
-def build_mail(rec, m, got, today, stop=None):
-    """(제목, 텍스트 본문, HTML 본문)"""
+def _fav_html(fav):
+    """'★ 내 즐겨찾기 소식' 칸 (favorites.mail_news 줄)"""
+    if not fav:
+        return ""
+    colors = {"정정": "#B07600", "취소": "#E5484D", "본공고": "#5B47F0", "개찰결과": "#00A57A"}
+    rows = "".join(
+        '<tr><td style="padding:9px 0;border-top:1px solid #EFE3B8;vertical-align:top;width:64px">'
+        '<span style="display:inline-block;padding:2px 8px;border-radius:999px;background:%s;color:#FFFFFF;font-size:11px;font-weight:700;white-space:nowrap">%s</span></td>'
+        '<td style="padding:9px 0 9px 8px;border-top:1px solid #EFE3B8;font-size:14px;line-height:1.5">'
+        '<b>%s</b><div style="font-size:12px;color:#6B6890">%s</div></td></tr>'
+        % (colors.get(x["tag"], "#E5484D"), _e(x["tag"]), _e(x["title"]), _e(x.get("text", ""))) for x in fav)
+    return ('<div style="margin:22px 0 0;padding:14px 16px 6px;border-radius:12px;background:#FFF9E6;border:1px solid #F2E2A6">'
+            '<div style="font-size:15px;font-weight:800;color:#140F3D">★ 내 즐겨찾기 소식</div>'
+            '<div style="font-size:12px;color:#6B6890;margin:2px 0 6px">앱에서 알림 받기로 찜한 공고예요. 급한 소식은 앱 푸시로도 바로 알려 드려요.</div>'
+            '<table role="presentation" width="100%%" cellspacing="0" cellpadding="0">%s</table></div>' % rows)
+
+
+def build_mail(rec, m, got, today, stop=None, fav=None):
+    """(제목, 텍스트 본문, HTML 본문). fav = 즐겨찾기 소식(favorites.mail_news). 맞춤 공고 없이 소식만이면 짧은 메일"""
     sm = summary(m, got, today)
+    only_fav = bool(fav) and not any(got.get(k) for k in ("bid", "pre", "award"))
     when = "%d월 %d일(%s)" % (today.month, today.day, WEEK[today.weekday()])
     parts = ["입찰공고 %d건" % sm["bid"]]
     if sm["pre"] is not None:
@@ -383,6 +401,10 @@ def build_mail(rec, m, got, today, stop=None):
     if sm["award"] is not None:
         parts.append("낙찰결과 %d건" % sm["award"])
     subject = "[원픽] %s 맞춤 조달정보 — %s" % (when, " · ".join(parts))
+    if fav:
+        subject += " · ★즐겨찾기 소식 %d건" % len(fav)
+    if only_fav:
+        subject = "[원픽] %s 즐겨찾기 소식 %d건" % (when, len(fav))
     name = rec.get("name", "") or m.get("name", "")
     person = rec.get("person", "")
     hello = "%s %s님" % (name, person) if person else "%s 담당자님" % name
@@ -424,6 +446,14 @@ def build_mail(rec, m, got, today, stop=None):
     if m.get("exclude"):
         cond += " / 제외: " + ", ".join(m["exclude"])
     cond += " / " + "·".join(m.get("kinds") or [])
+    sec = _fav_html(fav) + sec
+    intro = "찜해 두신 공고 소식을 알려 드려요." if only_fav else "오늘 조건에 맞는 공고를 정리해 드려요."
+    box = ('<span style="color:#6B6890">오늘은 조건에 맞는 새 공고가 없어 즐겨찾기 소식만 보내 드려요. 받는 조건 · %s</span>' % _e(cond)
+           if only_fav else
+           '📎 <b>전체 목록은 첨부한 엑셀</b>에 있어요 — 요약 · 입찰공고 · 사전규격 · 낙찰결과 시트.<br>'
+           '<span style="color:#6B6890">받는 조건 · %s</span>' % _e(cond))
+    if only_fav:
+        tiles = ""
     body = (
         '<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
         '<title>%s</title></head>'
@@ -439,26 +469,32 @@ def build_mail(rec, m, got, today, stop=None):
         '<div style="font-size:13px;opacity:.85">원픽 조달정보 알림</div>'
         '<div style="font-size:22px;font-weight:800;margin-top:4px">%s 맞춤 조달정보</div></td></tr>'
         '<tr><td style="padding:24px 28px">'
-        '<p style="margin:0 0 16px;font-size:15px">%s, 오늘 조건에 맞는 공고를 정리해 드려요.</p>'
+        '<p style="margin:0 0 16px;font-size:15px">%s, %s</p>'
         '<table role="presentation" width="100%%" cellspacing="0" cellpadding="0"><tr>%s</tr></table>'
         '%s%s'
         '<div style="margin-top:24px;padding:14px 16px;border-radius:12px;background:#F1EFFF;font-size:13px;line-height:1.6">'
-        '📎 <b>전체 목록은 첨부한 엑셀</b>에 있어요 — 요약 · 입찰공고 · 사전규격 · 낙찰결과 시트.<br>'
-        '<span style="color:#6B6890">받는 조건 · %s</span></div>'
+        '%s</div>'
         '</td></tr>'
         '<tr><td style="padding:18px 28px;border-top:1px solid #E6E4F2;font-size:11px;line-height:1.6;color:#6B6890">'
         '조건 변경·해지는 <a href="%s" style="color:#5B47F0">wonpick.kr</a> 에서 할 수 있어요. '
         '이 메일은 원픽 서비스 신청 회원에게 매일 저녁 발송됩니다.<br>'
         '원픽 조달정보 알림은 조달청·나라장터와 무관한 민간 서비스이며, 공고 내용은 반드시 원문(나라장터·LH·국방전자조달)으로 확인하세요.'
         '</td></tr></table></td></tr></table></body></html>'
-        % (_e(subject), HOME, LOGO, _e(when), _e(hello), tiles, renew, sec, _e(cond), HOME))
+        % (_e(subject), HOME, LOGO, _e(when), _e(hello), _e(intro), tiles, renew, sec, box, HOME))
     lines = ["%s, %s 맞춤 조달정보입니다." % (hello, when), "", " · ".join(parts), ""]
+    if only_fav:
+        lines = ["%s, %s 즐겨찾기 소식입니다." % (hello, when), ""]
+    if fav:
+        lines.append("★ 내 즐겨찾기 소식")
+        for x in fav:
+            lines.append("[%s] %s — %s" % (x["tag"], x["title"], x.get("text", "")))
+        lines.append("")
     for it in bids[:7]:
         lines.append("[%s] %s — %s" % (dday(it.get("bidClseDt"), today)[0] or "-", str(it.get("bidNtceNm", "")).strip(),
                                       _url(it.get("bidNtceDtlUrl"))))
     for it in pres[:5]:
         lines.append("[사전 %s] %s" % (dday(it.get("opninRgstClseDt"), today)[0] or "-", str(it.get("prdctClsfcNoNm", "")).strip()))
-    lines += ["", "전체 목록은 첨부한 엑셀 파일에 있어요.", "받는 조건: " + cond, "",
+    lines += ["", "받는 조건: " + cond if only_fav else "전체 목록은 첨부한 엑셀 파일에 있어요.\n받는 조건: " + cond, "",
               "— 원픽 조달정보 알림 (조달청·나라장터와 무관한 민간 서비스)", HOME]
     return subject, "\n".join(lines), body
 
@@ -496,18 +532,28 @@ def member_items(m, day, pre=True):
     return got
 
 
-def send_one(rec, m, today, path, to=None):
-    """회원 한 명에게 (또는 to 로 시험) 메일. 오류는 mail.MailError"""
+def send_one(rec, m, today, path, to=None, fav=None, attach=True):
+    """회원 한 명에게 (또는 to 로 시험) 메일. fav = 그 사람 즐겨찾기 소식, attach=False 면 엑셀 없이(즐겨찾기 소식만). 오류는 mail.MailError"""
     import mail
     day = today.strftime("%Y%m%d")
     m = bizone.plan_limit(m)
-    got = member_items(m, day)
-    subject, text, body = build_mail(rec, m, got, today, bizone.stop_date(rec))
-    data = _read_back(path)
-    mail.send(to or str(rec.get("email", "")).strip(), subject, text, html=body,
-              attachments=[(attach_name(today), data,
-                            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")])
+    got = member_items(m, day) if attach else {}
+    subject, text, body = build_mail(rec, m, got, today, bizone.stop_date(rec), fav=fav)
+    files = [(attach_name(today), _read_back(path), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")] if attach else []
+    mail.send(to or str(rec.get("email", "")).strip(), subject, text, html=body, attachments=files)
     return subject
+
+
+def _fav_for(na, rec, to, folder, today=None):
+    """받는 주소의 사람(대표·함께 쓰는 사람) 즐겨찾기 소식 — (연락처, 줄들)"""
+    import favorites
+    u = next((x for x in bizone.member_users(rec, folder) if x["active"] and x["email"].lower() == to.lower()), None)
+    if not u or not u["phone"]:
+        return "", []
+    try:
+        return u["phone"], favorites.mail_news(na, rec.get("bizno"), u["phone"], today)
+    except Exception:                               # 즐겨찾기 기록 문제로 매일 메일이 멈추면 안 됨
+        return "", []
 
 
 def send_daily(res, folder=None, today=None):
@@ -517,6 +563,7 @@ def send_daily(res, folder=None, today=None):
     today = today or datetime.date.today()
     day = today.strftime("%Y%m%d")
     out = {"sent": 0, "skipped": 0, "noItems": 0, "noEmail": 0, "errors": []}
+    import nara_app as na                           # 즐겨찾기 기록(data/app_fav*.json) 읽기·잠금
     if not mail.configured():
         out["error"] = "메일 발송 미설정"
         return out
@@ -539,18 +586,23 @@ def send_daily(res, folder=None, today=None):
         if state.get(code) == day:
             out["skipped"] += 1
             continue
-        if not sum((r.get(k) or {}).get("count", 0) for k in ("bid", "pre", "award")):
-            out["noItems"] += 1                     # 오늘 맞춤 공고 0건 → 메일 안 보냄
-            continue
+        has_items = bool(sum((r.get(k) or {}).get("count", 0) for k in ("bid", "pre", "award")))
         tos = recipients(rec, folder)               # 대표 + 함께 쓰는 사람(연간 요금제, 쉬지 않는 사람)
+        favs = {to: _fav_for(na, rec, to, folder, today) for to in tos}
+        if not has_items and not any(f for _, f in favs.values()):
+            out["noItems"] += 1                     # 오늘 맞춤 공고 0건 + 즐겨찾기 소식 없음 → 메일 안 보냄
+            continue
         if not tos:
             out["noEmail"] += 1
             continue
         path = os.path.join(folder, code, r["mail"]["file"])
         ok = 0
         for to in tos:
+            phone, fav = favs[to]
+            if not has_items and not fav:           # 공고 없는 날은 즐겨찾기 소식 있는 사람에게만
+                continue
             try:
-                send_one(rec, m, today, path, to=to)
+                send_one(rec, m, today, path, to=to, fav=fav, attach=has_items)
             except (mail.MailError, OSError) as e:
                 out["errors"].append("%s: %s" % (code, str(e)[:120]))
                 if len(out["errors"]) >= 3:         # 설정 문제면 계속 해도 다 실패
@@ -558,6 +610,10 @@ def send_daily(res, folder=None, today=None):
                 continue
             ok += 1
             out["sent"] += 1
+            if fav:
+                out["fav"] = out.get("fav", 0) + 1
+                import favorites
+                favorites.mark_mailed(na, rec.get("bizno"), phone, {x["k"] for x in fav if x.get("k")})
         if ok:
             state[code] = day
             bizone._jwrite(state_path, state)

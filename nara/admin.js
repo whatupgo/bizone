@@ -896,6 +896,14 @@ async function loadPush(){
     `<br>앱 로그인 기기 ${s.devices}대 (회원 ${s.members}명) · 푸시 받는 기기 ${s.pushOn}대` +
     (d.day ? `<br>마지막 매일 알림: ${esc(d.day)} — ${d.sent}대 발송` + (d.gone ? `, 만료 ${d.gone}` : "") : "") +
     (s.lastSent ? `<br>마지막 발송: ${esc(s.lastSent)}` : "") + (s.lastError ? `<br><span class="msg err">⚠ ${esc(s.lastError)}</span>` : "");
+  const f = s.fav || {}, k = f.kinds || {}, w = f.week || {};
+  $("#favState").innerHTML = !f.people ? `<span class="hint">아직 앱에서 알림 받기로 찜한 사람이 없습니다.</span>` :
+    `<span class="big">🔔 ${f.people}명</span> (회사 ${f.companies}곳) · 알림 받는 즐겨찾기 <b>${f.items}건</b>
+     — 입찰공고 ${k.bid || 0} · 사전규격 ${k.pre || 0}` +
+    `<br>최근 7일 보낸 소식: 정정 ${w.change || 0} · 취소 ${w.cancel || 0} · 본공고 ${w.main || 0} · 개찰결과 ${w.result || 0}` +
+    `<table class="mini" style="margin-top:10px"><tr><th>회원</th><th>사람</th><th>즐겨찾기</th></tr>` +
+    (f.top || []).map(t => `<tr><td>${esc(t.name || "-")} <span class="hint">${esc(t.code || "")}</span></td><td>${t.people}</td><td>${t.items}</td></tr>`).join("") +
+    `</table>`;
   $("#fTestBtn").disabled = !s.configured;
   $("#pushBadge").hidden = !s.lastError;
 }

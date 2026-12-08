@@ -99,6 +99,8 @@ def drop_devices(na, bizno, phone=None):
             devs.pop(k, None)
         if gone:
             na.jwrite(_p("app_devices.json"), devs)
+    import favorites
+    favorites.drop_person(na, bizno, phone)                # 그 사람의 알림 즐겨찾기도
     return len(gone)
 
 
@@ -400,6 +402,19 @@ def _days(n, today=None):
     return sorted({x[:8] for x in names if re.fullmatch(r"\d{8}\.json", x) and x[:8] >= since}, reverse=True)
 
 
+def bid_item(it, hits, received):
+    """입찰공고 원본 한 줄 → 앱 공고 모양 (notices · 즐겨찾기 알림 favorites 가 같이 씀)"""
+    return {"id": "b:%s-%s" % (it.get("bidNtceNo", ""), it.get("bidNtceOrd") or "000"), "kind": "bid", "cat": it.get("_구분", ""),
+            "title": str(it.get("bidNtceNm", "")).strip(),
+            "agency": it.get("ntceInsttNm", ""), "demand": it.get("dminsttNm", ""),
+            "no": notice_no(it), "source": it.get("_출처") or "나라장터",
+            "amount": bizone.item_amount(it) or None, "method": it.get("cntrctCnclsMthdNm", ""),
+            "deadline": _t(it.get("bidClseDt")), "opening": _t(it.get("opengDt")), "posted": _t(it.get("bidNtceDt")),
+            "keywords": [h for h in hits if h != "*"], "received": received or _t(it.get("bidNtceDt")),
+            "url": it.get("bidNtceDtlUrl") if str(it.get("bidNtceDtlUrl", "")).startswith("https://") else G2B,
+            "d2b": it.get("_d2b") or ""}                       # 방위사업청: 앱 안에서 상세를 바로 여는 값
+
+
 def notices(rec, days=DEFAULT_DAYS, today=None):
     """회원 조건에 맞는 최근 days 일 공고 (최신 수집일 먼저, 같은 날은 마감 빠른 순) — 무료 요금제 제한(plan_limit) 적용"""
     m = bizone.plan_limit(bizone._member(rec, 0))
@@ -419,14 +434,7 @@ def notices(rec, days=DEFAULT_DAYS, today=None):
             if nid in seen:
                 continue
             seen.add(nid)
-            got.append({"id": nid, "kind": "bid", "cat": it.get("_구분", ""), "title": str(it.get("bidNtceNm", "")).strip(),
-                        "agency": it.get("ntceInsttNm", ""), "demand": it.get("dminsttNm", ""),
-                        "no": notice_no(it), "source": it.get("_출처") or "나라장터",
-                        "amount": bizone.item_amount(it) or None, "method": it.get("cntrctCnclsMthdNm", ""),
-                        "deadline": _t(it.get("bidClseDt")), "opening": _t(it.get("opengDt")), "posted": _t(it.get("bidNtceDt")),
-                        "keywords": [h for h in hits if h != "*"], "received": it.get("_got") or idx["received"],
-                        "url": it.get("bidNtceDtlUrl") if str(it.get("bidNtceDtlUrl", "")).startswith("https://") else G2B,
-                        "d2b": it.get("_d2b") or ""})                       # 방위사업청: 앱 안에서 상세를 바로 여는 값
+            got.append(bid_item(it, hits, it.get("_got") or idx["received"]))
         if m["pre"]:
             for it in idx["pres"]:
                 hits = bizone.match(m, it, "prdctClsfcNoNm")
@@ -609,6 +617,13 @@ def route(na, r, a):
                 devs[th]["push"] = bool(r.body.get("enabled", True)) if isinstance(r.body, dict) else True
                 na.jwrite(_p("app_devices.json"), devs)
         return "200 OK", {"ok": True}
+    if a == "favorites":                          # 알림 받는 즐겨찾기 (favorites.py, 2026-12-09) — 사람마다 따로
+        import favorites
+        phone = (user or {}).get("phone") or dev.get("phone") or rec.get("phone")
+        if r.method == "GET":
+            return "200 OK", favorites.state(na, rec.get("bizno"), phone)
+        if r.method == "POST":
+            return favorites.save(na, rec.get("bizno"), phone, (r.body or {}).get("items") if isinstance(r.body, dict) else None)
     if a == "conditions" and r.method == "POST":
         return update_conditions(na, r, rec, user)
     if a == "logout" and r.method == "POST":
@@ -752,6 +767,12 @@ def push_new(na, today=None):
     day = today.strftime("%Y%m%d")
     res = {"day": day, "devices": 0, "sent": 0, "new": 0, "gone": 0, "errors": [], "skipped": 0}
     _day_index(day)                     # 매 수집 뒤 사본을 갱신해야 공고별 처음 들어온 시각(_got)이 그 수집 시각으로 남음
+    try:                                # 즐겨찾기 알림: 정정·취소·본공고·개찰결과 (FCM 미설정이어도 메일용 기록은 남김)
+        import favorites
+        res["fav"] = favorites.check(na, today)
+        res["fav"]["errors"] = res["fav"]["errors"][:3]
+    except Exception as e:              # 알림이 실패해도 새 공고 푸시는 그대로
+        res["fav"] = {"error": "%s: %s" % (type(e).__name__, str(e)[:160])}
     if not fcm.configured():
         res["error"] = "앱 푸시 미설정"
         return res

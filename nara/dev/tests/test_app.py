@@ -1279,3 +1279,89 @@ class TestVisits(SignupBase):
                                                          "https://www.example.com/a", "http://localhost:8792/")],
                          ["직접", "직접", "네이버", "구글", "example.com", "직접"])
 
+
+
+class TestFavorites(TestPush):
+    """즐겨찾기 알림 (favorites.py): 저장·정정·본공고·개찰결과 푸시·매일 메일 칸"""
+
+    def test_flow(self):
+        import favorites
+        fcm.set_config(json.dumps(service_account()))
+        tok = self.login()
+        self.api("POST", "fcm", tok, {"token": "fcm_" + "a" * 40, "enabled": True})
+        today = datetime.date.today()
+        day = today.strftime("%Y%m%d")
+        r = self.api("POST", "favorites", tok, {"items": [
+            {"id": "b:R1-000", "title": "정보화 사업 하나", "deadline": "2026-12-20 10:00", "amount": 100000000},
+            {"id": "p:P1", "title": "전산 유지보수", "deadline": "2026-12-04 00:00"},
+            {"id": "bad id", "title": "x"}]})
+        self.assertEqual(r["status"], 200, r["json"])
+        self.assertEqual(r["json"]["items"], ["b:R1-000", "p:P1"])
+        self.assertEqual(self.api("GET", "favorites", tok)["json"]["items"], ["b:R1-000", "p:P1"])
+        # 정정 공고(차수 001, 마감·금액 바뀜) + 사전규격 P1 의 본공고 R7
+        self.raw(day, bids=[
+            {"_구분": "용역", "bidNtceNo": "R1", "bidNtceOrd": "001", "bidNtceNm": "정보화 사업 하나", "ntceKindNm": "변경공고",
+             "bidClseDt": "2026-12-22 10:00:00", "asignBdgtAmt": "120000000"},
+            {"_구분": "용역", "bidNtceNo": "R7", "bidNtceOrd": "000", "bidNtceNm": "○○시 통합유지관리 용역", "bfSpecRgstNo": "P1",
+             "bidClseDt": "2026-12-18 10:00:00", "asignBdgtAmt": "320000000", "bidNtceDt": "2026-12-09 09:00:00"}])
+        res = nara_app.app_api.push_new(nara_app, today)
+        self.assertEqual((res["fav"]["events"], res["fav"]["sent"]), (2, 2), res)
+        fav = [p for p in self.pushed if (p["data"] or {}).get("type") == "fav"]
+        by = {p["data"]["event"]: p for p in fav}
+        self.assertEqual(by["change"]["title"], "🔔 찜한 공고가 정정됐어요")
+        self.assertIn("마감 12.20 10:00 → 12.22 10:00", by["change"]["body"])
+        self.assertIn("1억원 → 1억 2천만원", by["change"]["body"])
+        self.assertEqual(by["main"]["title"], "🔔 찜한 사전규격이 본공고로 올라왔어요")
+        self.assertEqual(by["main"]["body"], "○○시 통합유지관리 용역 · 마감 12.18(금) · 3억 2천만원")
+        self.assertEqual(by["main"]["data"]["notice_id"], "b:R7-000")
+        self.assertEqual(json.loads(by["main"]["data"]["notice"])["title"], "○○시 통합유지관리 용역")
+        st = self.api("GET", "favorites", tok)["json"]                     # 즐겨찾기가 새 공고로 옮겨짐
+        self.assertEqual(st["items"], ["b:R1-001", "b:R7-000"])
+        self.assertEqual(st["moved"], {"b:R1-000": "b:R1-001", "p:P1": "b:R7-000"})
+        self.assertIn("b:R7-000", st["notices"])
+        # 앱이 예전 id 로 다시 보내도 새 id 로
+        self.assertEqual(self.api("POST", "favorites", tok, {"items": [{"id": "p:P1"}, {"id": "b:R1-000"}]})["json"]["items"],
+                         ["b:R1-001", "b:R7-000"])
+        n = len(self.pushed)
+        self.assertEqual(nara_app.app_api.push_new(nara_app, today)["fav"]["events"], 0)     # 같은 소식 두 번 안 보냄
+        self.assertEqual(len(self.pushed), n)
+        # 개찰결과
+        self.raw(day, bids=[], awards=[{"bidNtceNo": "R7", "bidNtceOrd": "000", "bidNtceNm": "○○시 통합유지관리 용역",
+                                         "bidwinnrNm": "가나다(주)", "sucsfbidAmt": "290000000", "sucsfbidRate": "88.123", "prtcptCnum": "12"}])
+        res = nara_app.app_api.push_new(nara_app, today)
+        self.assertEqual(res["fav"]["events"], 1, res)
+        self.assertEqual(self.pushed[-1]["body"], "○○시 통합유지관리 용역 · 낙찰 가나다(주) · 2억 9천만원 · 낙찰률 88.123% · 12곳 참가")
+        # 매일 메일: 맞춤 공고 0건이어도 즐겨찾기 소식이 있으면 (엑셀 없이) 보냄, 보낸 소식은 다음 날 다시 안 넣음
+        sent = []
+
+        def fake_send(to, subject, text, html=None, attachments=None):
+            sent.append({"to": to, "subject": subject, "html": html, "att": attachments})
+        res = {"results": [{"code": "000001", "mail": {"file": "none.xlsx"}, "bid": {"count": 0}}]}
+        with mock.patch.object(mail, "configured", lambda: True), mock.patch.object(mail, "send", fake_send), \
+                mock.patch.object(mail, "load", lambda: {"daily_on": True}):
+            out = daily_mail.send_daily(res, today=today)
+            self.assertEqual((out["sent"], out.get("fav")), (1, 1), out)
+            self.assertIn("즐겨찾기 소식 3건", sent[0]["subject"])
+            self.assertIn("★ 내 즐겨찾기 소식", sent[0]["html"])
+            self.assertIn("가나다(주)", sent[0]["html"])
+            self.assertIn("사전규격 「전산 유지보수」 → 본공고", sent[0]["html"])
+            self.assertEqual(sent[0]["att"], [])
+            os.remove(os.path.join(TMP, "mail_daily.json"))
+            out = daily_mail.send_daily(res, today=today)
+        self.assertEqual((out["sent"], out["noItems"]), (0, 1))             # 이미 알린 소식 → 안 보냄
+        # 마감 3일 이내는 메일 칸에
+        soon = (today + datetime.timedelta(days=1)).strftime("%Y-%m-%d 10:00")
+        self.api("POST", "favorites", tok, {"items": [{"id": "b:R9-000", "title": "내일 마감", "deadline": soon}]})
+        news = favorites.mail_news(nara_app, self.BIZ1, self.PHONE, today)
+        self.assertEqual([(x["tag"], x["title"]) for x in news], [("D-1", "내일 마감")])
+        # 관리자 현황
+        s = self.admin().get("/nara/api/admin/fcm")["json"]["fav"]
+        self.assertEqual((s["people"], s["items"], s["week"]["result"]), (1, 1, 1))
+        # 빈 목록 → 기록 지움
+        self.api("POST", "favorites", tok, {"items": []})
+        self.assertEqual(self.api("GET", "favorites", tok)["json"]["items"], [])
+
+    def test_won(self):
+        import favorites
+        self.assertEqual([favorites.won(v) for v in (320000000, 100000000, 45000000, 9500000, 0, 123456789)],
+                         ["3억 2천만원", "1억원", "4,500만원", "950만원", "", "1억 2,345만원"])

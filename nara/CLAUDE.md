@@ -489,3 +489,12 @@ python dev\seed.py --reset   # dev/data 초기화
 - 앱 `GET app/status` → {notices: 지금 보이는 공지(장애→점검→안내), down: 응답 없는 사이트}. 앱(`StatusRepository`)은 피드가 보일 때 1분 간격으로 받아
   피드 맨 위 띠·상세 '원문 보기' 위(그 사이트만)·원문 화면 오류 안내·설정 '공지사항'. 같은 사이트에 장애·점검 공지가 있으면 자동 안내는 숨김
 - 테스트 `dev/tests/test_app.py` TestNoticeStatus (probe 를 가짜로)
+
+## 앱 즐겨찾기 알림 (`favorites.py`, 2026-12-09)
+- 앱에서 ☆ → '🔔 알림 받기 / 저장만'(다음부터 묻지 않기 가능) → 알림 받는 즐겨찾기만 `POST app/favorites {items:[{id,title,deadline,amount}]}`(전체 교체, 최대 200) · `GET app/favorites`.
+  사람(사업자번호+그 사람 연락처)마다 따로 `data/app_favorites.json` {items, moved(예전 id→새 id), notices(새 공고 앱 모양)}. 사람 빼거나 기기 정리 때 `drop_devices` 가 같이 지움
+- `app_api.push_new` 첫머리(매시간·저녁) `favorites.check()`: 오늘·어제 원본에서 ① 같은 공고번호 더 큰 차수 = 정정/취소(마감·금액 전→후) ② 입찰공고 `bfSpecRgstNo` = 사전규격 → 본공고 ③ 낙찰정보 = 개찰결과
+  → 소식 `data/app_fav_events.json`(같은 소식 한 번, 14일) + 그 사람 기기로 바로 푸시(data type=fav, notice_id, 새 공고면 notice JSON). ①② 는 즐겨찾기를 새 공고로 옮김(moved) → 앱이 다음 동기화에서 바꿈
+- 마감 D-1 알림은 앱(DeadlineReminders, 알림 켠 즐겨찾기만). 매일 메일 '★ 내 즐겨찾기 소식'(`favorites.mail_news`: 아직 메일로 안 알린 소식 + 마감·의견마감 3일 이내, 받는 주소 = 그 사람 이메일),
+  **맞춤 공고 0건이어도 소식이 있으면 엑셀 없이 보냄**(그 사람에게만), 보낸 소식은 mailed. 관리자 📱 앱 푸시 탭 '즐겨찾기 알림 현황'(`api/admin/fcm` 의 `fav`)
+- 테스트 `TestFavorites`

@@ -275,3 +275,7 @@ dialog::backdrop{background:rgba(22,19,46,.45);backdrop-filter:blur(2px)}
 .prcards img{width:100%;border-radius:6px;border:1px solid var(--line);cursor:zoom-in}
 .prruns{font-size:12.5px;max-height:260px;overflow:auto}
 .prruns div{padding:5px 0;border-bottom:1px solid var(--line);white-space:pre-wrap}
+/* 즐겨찾기 알림 현황 (앱 푸시 탭) */
+table.mini{border-collapse:collapse;font-size:13px;width:100%}
+table.mini th,table.mini td{padding:5px 8px;border-bottom:1px solid var(--line,#E6E4F2);text-align:left}
+table.mini th{color:var(--muted,#6B6890);font-weight:600}
