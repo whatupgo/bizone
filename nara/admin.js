@@ -19,12 +19,18 @@ function state(m){
 
 /* ---------- 회원 ---------- */
 const SHOW = [["code","코드"],["_plan","요금제"],["joined","가입일"],["renewed","갱신일"],["_lastDay","이용 마지막 날"],["name","사업명"],["bizno","사업자번호"],
-  ["person","이름"],["phone","연락처"],["email","이메일"],["include","포함"],["exclude","제외"],["kinds","구분"],["pre","사전규격"]];
+  ["person","이름"],["_team","함께 쓰는 사람"],["phone","연락처"],["email","이메일"],["include","포함"],["exclude","제외"],["kinds","구분"],["pre","사전규격"]];
 const PLAN_CLS = {"무료": "p-free", "월간": "p-month", "연간": "p-year"};
 function cell(m, k){
   if (k === "_plan") return `<span class="pill ${PLAN_CLS[m._plan] || "p-off"}">${esc(m._plan || "무료")}</span>`;
   if (k === "joined") return esc(String(m.joined || "").slice(0, 10));
   if (k === "renewed") return m.renewed ? esc(m.renewed) : '<span class="hint">-</span>';
+  if (k === "_team") {   /* 함께 쓰는 사람 (연간 대표 포함 최대 3명, 2026-12-09) — 누르면 회원 창의 '함께 쓰는 사람'으로 */
+    const us = m._users || [], max = m._maxUsers || 1;
+    if (!us.length) return max > 1 ? `<span class="team" data-team="1">👥 1/${max} <span class="hint">추가 ›</span></span>` : '<span class="hint">-</span>';
+    const tip = us.map(u => `${u.name} ${fmtPhone(u.phone)} ${u.email}${u.active ? "" : " (쉼)"}`).join("\n");
+    return `<span class="team" data-team="1" title="${esc(tip)}">👥 ${1 + us.filter(u => u.active).length}/${max} · ${esc(us.map(u => u.name).join(", "))}</span>`;
+  }
   if (k === "_lastDay") return m._lastDay ? esc(m._lastDay) + (m._plan === "무료" ? ' <span class="hint">(체험)</span>' : "") : '<span class="hint">기한 없음</span>';
   return esc(m[k]);
 }
@@ -40,7 +46,8 @@ function renderMembers(){
   $("#smsAllBtn").hidden = f !== "expired" || !MEMBERS.some(m => state(m)[0] === "expired");
   const pf = $("#planFilter").value;
   const rows = MEMBERS.filter(m => (!f || state(m)[0] === f) && (!pf || m._plan === pf) &&
-    (!q || ["name","bizno","person","phone","email","include","code"].some(k => String(m[k] || "").toLowerCase().replace(/-/g, "").includes(q))));
+    (!q || ["name","bizno","person","phone","email","include","code"].some(k => String(m[k] || "").toLowerCase().replace(/-/g, "").includes(q)) ||
+      (m._users || []).some(u => [u.name, u.phone, u.email].some(v => String(v || "").toLowerCase().replace(/-/g, "").includes(q)))));
   $("#mBody").innerHTML = rows.length ? rows.map(m => `<tr data-code="${esc(m.code)}">` +
     SHOW.map(c => `<td class="${c[0] === "include" || c[0] === "exclude" ? "kw" : "nowrap"}">${cell(m, c[0])}</td>`).join("") +
     `<td class="nowrap">${state(m)[1]}${m._smsAt ? ` <span class="hint" title="마지막 문자 ${esc(m._smsAt)}">💬 ${esc(m._smsAt.slice(5, 10))}</span>` : ""}</td></tr>`).join("")
@@ -98,7 +105,11 @@ $("#dlgBody").addEventListener("click", async e => {
   if (!r.ok) { $("#dlgMsg").textContent = r.error || "처리하지 못했습니다"; $("#dlgMsg").className = "msg err"; return; }
   $("#dlgMsg").textContent = ""; renderUsers(r.users.filter(u => !u.owner)); toast(add ? "추가했습니다" : "뺐습니다"); loadMembers();
 });
-$("#mBody").onclick = e => { const tr = e.target.closest("tr[data-code]"); if (tr) openMember(MEMBERS.find(m => m.code === tr.dataset.code)); };
+$("#mBody").onclick = e => {
+  const tr = e.target.closest("tr[data-code]"); if (!tr) return;
+  openMember(MEMBERS.find(m => m.code === tr.dataset.code));
+  if (e.target.closest("[data-team]")) { const b = $("#usersBox"); if (b) { b.scrollIntoView({block: "center"}); b.classList.add("flash"); setTimeout(() => b.classList.remove("flash"), 1500); } }
+};
 $("#addBtn").onclick = () => openMember(null);
 $("#cancelBtn").onclick = () => $("#dlg").close();
 $("#q").oninput = renderMembers; $("#filter").onchange = renderMembers; $("#planFilter").onchange = renderMembers;
