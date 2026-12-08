@@ -72,7 +72,7 @@ if ($Kind -eq "congrats") {
         foreach ($x in $k.top) { $i++; $lines += ("{0}. {1} — {2} 원 ({3})" -f $i, $x.winner, (Eok $x.amount), $x.agency) }
         $lines += ""
     }
-    $lines += @("우리 회사 낙찰 성적표는 원픽에서 무료로 확인할 수 있어요 👉 https://wonpick.dscloud.biz/#score", "",
+    $lines += @("우리 회사 낙찰 성적표는 원픽에서 무료로 확인할 수 있어요 👉 https://wonpick.kr/#score", "",
         "※ 나라장터·LH·국방전자조달 공개 개찰결과 기준. 같은 회사는 업종마다 가장 큰 1건만 실었습니다.", "",
         "#낙찰 #입찰 #공공입찰 #나라장터 #조달 #낙찰축하 #입찰공고 #원픽")
     [IO.File]::WriteAllText((Join-Path $dir "글.txt"), ($lines -join "`r`n"), $utf8)
@@ -100,7 +100,7 @@ if ($Kind -eq "congrats") {
         "",
         "원픽은 나라장터·LH·방위사업청(국방전자조달)의 입찰공고·사전규격·개찰결과를 매시간 모아 회사별 관심 조건에 맞는 공고를 메일과 안드로이드 앱으로 알려 주는 서비스다. 누구나 홈페이지에서 회사 이름만 넣으면 최근 12개월 낙찰 실적을 무료로 확인할 수 있는 '낙찰 성적표'도 제공한다.",
         "",
-        "※ 자료: 원픽(https://wonpick.dscloud.biz) — 공개 개찰결과 분석. 떨어진 입찰은 포함되지 않음.",
+        "※ 자료: 원픽(https://wonpick.kr) — 공개 개찰결과 분석. 떨어진 입찰은 포함되지 않음.",
         "※ 첨부: report.png (한 장 리포트)"
     ) | Where-Object { $_ -ne $null }
     [IO.File]::WriteAllText((Join-Path $dir "보도자료.txt"), ($pr -join "`r`n"), $utf8)

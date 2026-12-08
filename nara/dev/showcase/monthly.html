@@ -73,7 +73,7 @@ const html = `<div class="pg">
       <h3>낙찰 금액 TOP 5 회사</h3>
       <table>${(D.topCompanies || []).map((c, i) => `<tr><td class="n">${i + 1}</td><td class="nm">${esc(c.name)}</td><td class="r">${c.n}건 · ${eokT(c.amount)}</td></tr>`).join("")}</table>
       <div class="big" style="background:#fffaf0;color:#1a1a1a;border:2px solid #1a1a1a;margin-top:26px"><span style="color:#b3261e">우리 회사는 몇 등일까?</span>
-        <p>회사 이름만 넣으면 최근 12개월 낙찰 실적·순위·경쟁 업체를 무료로 보여 드려요.</p><b style="color:#1a1a1a;font-size:28px">wonpick.dscloud.biz/#score</b></div>
+        <p>회사 이름만 넣으면 최근 12개월 낙찰 실적·순위·경쟁 업체를 무료로 보여 드려요.</p><b style="color:#1a1a1a;font-size:28px">wonpick.kr/#score</b></div>
     </div>
     <div>
       <h3>발주 금액 TOP 10 기관</h3>
@@ -83,7 +83,7 @@ const html = `<div class="pg">
       ${D.biggest ? `<div class="big"><span>이달의 최대 낙찰</span><p>${esc(D.biggest.title)}</p><p style="font-size:17px;color:#cfc8b8;font-weight:500">${/^각 /.test(D.biggest.agency || "") ? "" : esc(D.biggest.agency) + " → "}${esc(D.biggest.winner)}</p><b>${eokT(D.biggest.amount)} 원</b></div>` : ""}
     </div>
   </div>
-  <div class="foot"><span>자료: <b>원픽(WONPICK)</b> — 나라장터·LH·국방전자조달 공개 개찰결과 분석. 떨어진 입찰은 포함되지 않습니다.</span><span><b>wonpick.dscloud.biz</b></span></div>
+  <div class="foot"><span>자료: <b>원픽(WONPICK)</b> — 나라장터·LH·국방전자조달 공개 개찰결과 분석. 떨어진 입찰은 포함되지 않습니다.</span><span><b>wonpick.kr</b></span></div>
 </div>`;
 window.PAGES = 1;
 window.SIZE = [1240, 1754];
