@@ -37,6 +37,7 @@
     <button class="tab" role="tab" aria-selected="true" data-tab="members" data-desc="회원 조건·요금제·이용기간을 보고 고칩니다"><svg class="i"><use href="#i-users"/></svg><span class="lbl">회원 관리</span></button>
     <button class="tab" role="tab" aria-selected="false" data-tab="renewals" data-desc="홈페이지 연장신청 — 입금 확인 뒤 승인"><svg class="i"><use href="#i-renew"/></svg><span class="lbl">연장 신청</span><span class="badge" id="renewBadge" hidden>0</span></button>
     <button class="tab" role="tab" aria-selected="false" data-tab="cancels" data-desc="홈페이지 해지신청 — 승인하면 자동 수집에서 빠집니다"><svg class="i"><use href="#i-exit"/></svg><span class="lbl">해지 신청</span><span class="badge" id="waitBadge" hidden>0</span></button>
+    <button class="tab" role="tab" aria-selected="false" data-tab="visits" data-desc="홈페이지 방문·들어온 곳·신청 전환 — 서버에서 하루 단위로만 셈(IP 저장 안 함)"><svg class="i"><use href="#i-chart"/></svg><span class="lbl">방문 통계</span></button>
     <h6>데이터</h6>
     <button class="tab" role="tab" aria-selected="false" data-tab="reports" data-desc="연간 회원 월간 낙찰 결과 리포트"><svg class="i"><use href="#i-chart"/></svg><span class="lbl">낙찰 리포트</span></button>
     <button class="tab" role="tab" aria-selected="false" data-tab="data" data-desc="수집 원본(영구 보관)·이력 DB 현황, 월별 추이, 공고·기관·업체 이력 조회"><svg class="i"><use href="#i-db"/></svg><span class="lbl">데이터 현황</span></button>
@@ -262,6 +263,22 @@
     <div class="tablewrap"><table style="min-width:860px"><thead><tr><th>상태</th><th>종류</th><th>대상</th><th>제목</th><th>보이는 기간</th><th>올린 사람</th><th></th></tr></thead><tbody id="ntList"></tbody></table></div>
     <p class="hint">올린 공지는 앱 <b>맞춤 알림 맨 위 띠</b>와 <b>설정 → 공지사항</b>에 보이고, 대상 사이트를 고르면 그 사이트 공고의 <b>상세·원문 화면</b>에도 안내가 붙습니다.
       자동 점검이 '응답 없음'으로 본 사이트는 공지가 없어도 앱에 자동 안내가 뜨고, 다시 응답하면 저절로 사라집니다(텔레그램으로도 알려 드려요).</p>
+  </section>
+
+  <section id="pVisits" hidden>
+    <div class="tools">
+      <select id="vsDays"><option value="7">최근 7일</option><option value="30" selected>최근 30일</option><option value="90">최근 90일</option><option value="365">최근 1년</option></select>
+      <button class="btn" id="vsReload">↻</button>
+    </div>
+    <div class="stats" id="vsStats"></div>
+    <div class="kcard" style="margin-bottom:14px"><h3>날짜별 (막대 = 방문자, 숫자 위 ● = 신청)</h3><div id="vsChart" style="display:flex;align-items:flex-end;gap:2px;height:160px"></div><div id="vsAxis" style="display:flex;justify-content:space-between;color:var(--muted);font-size:12px;margin-top:6px"></div></div>
+    <div class="kgrid" style="display:grid;grid-template-columns:repeat(3,1fr);gap:14px">
+      <div class="kcard"><h3>들어온 곳</h3><div id="vsRefs"></div></div>
+      <div class="kcard"><h3>많이 본 페이지</h3><div id="vsPages"></div></div>
+      <div class="kcard"><h3>홍보 링크 (utm_source)</h3><div id="vsUtm"></div></div>
+    </div>
+    <p class="hint">홈페이지·주간 글을 열 때 한 번씩 셉니다(검색 로봇 제외). <b>방문자</b>는 하루에 같은 사람을 한 번으로 센 값의 합이고, IP 는 저장하지 않습니다.
+      홍보 글에 <code>https://wonpick.kr/?utm_source=blog</code> 처럼 붙이면 '홍보 링크'에 따로 잡힙니다. 신청·연장·성적표 조회는 서버가 처리할 때 셉니다.</p>
   </section>
 
   <section id="pPartners" hidden>

@@ -1236,3 +1236,46 @@ class TestNoticeStatus(AppBase):
         import notice
         with mock.patch.object(notice, "check", lambda *x, **k: False):
             return self.api("GET", "status", tok)["json"]
+
+
+class TestVisits(SignupBase):
+    """홈페이지 방문 통계 (visits.py, 2026-12-08) — 우리 사이트에서 온 조회만, 봇 제외, 하루 방문자, 신청 사건, 관리자 요약"""
+
+    UA = {"User-Agent": "Mozilla/5.0 (iPhone) Safari", "Referer": "https://wonpick.kr/"}
+
+    def hit(self, ip="1.2.3.4", qs="p=/&r=https%3A%2F%2Fsearch.naver.com%2Fx&u=", **h):
+        return Client(ip).get("/nara/api/public/hit?" + qs, headers=dict(self.UA, **h))
+
+    def test_visits(self):
+        import visits
+        self.assertEqual(self.hit()["status"], 204)
+        self.hit()                                                                   # 같은 사람 두 번째 조회
+        self.hit(ip="1.2.3.5", qs="p=/weekly/x.html&r=&u=blog")                      # 다른 사람, 직접 + utm
+        self.hit(ip="1.2.3.6", **{"User-Agent": "Googlebot/2.1"})                    # 봇 → 안 셈
+        self.hit(ip="1.2.3.7", **{"Referer": "https://evil.example/"})               # 다른 사이트에서 부름 → 안 셈
+        self.assertEqual(Client("1.2.3.8").get("/nara/api/public/hit?p=/", headers={"User-Agent": "Mozilla"})["status"], 204)  # Referer 없음 → 안 셈
+        self.assertEqual(self.sign({})["json"]["ok"], True)                         # 신청 → 사건
+        self.assertTrue(self.sign({})["json"]["already"])                           # 같은 사업자번호 고침 → 안 셈
+        s = visits.summary(nara_app.DATA, 7)
+        t = s["total"]
+        self.assertEqual((t["views"], t["visitors"], t["signups"]), (3, 2, 1))
+        self.assertEqual(t["rate"], 50.0)
+        self.assertEqual({x["name"]: x["n"] for x in s["refs"]}, {"네이버": 1, "직접": 1})
+        self.assertEqual({x["name"]: x["n"] for x in s["pages"]}, {"/": 2, "/weekly/x.html": 1})
+        self.assertEqual(s["utm"], [{"name": "blog", "n": 1}])
+        # IP 는 저장하지 않음 — 저장 파일 어디에도 IP 문자열이 없어야 함
+        vdir = os.path.join(nara_app.DATA, "visits")
+        for name in os.listdir(vdir):
+            with open(os.path.join(vdir, name), encoding="utf-8", errors="ignore") as f:
+                self.assertNotIn("1.2.3.4", f.read(), name)
+        # 관리자만
+        self.assertNotEqual(Client().get("/nara/api/admin/visits")["status"], 200)
+        r = self.admin().get("/nara/api/admin/visits?days=30")["json"]
+        self.assertEqual((r["days"], len(r["series"]), r["total"]["visitors"]), (30, 30, 2))
+
+    def test_ref_name(self):
+        import visits
+        self.assertEqual([visits.ref_name(x) for x in ("", "https://wonpick.kr/weekly/", "https://m.search.naver.com/a", "https://www.google.co.kr/",
+                                                         "https://www.example.com/a", "http://localhost:8792/")],
+                         ["직접", "직접", "네이버", "구글", "example.com", "직접"])
+

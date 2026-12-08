@@ -671,6 +671,27 @@ $("#pNotices").addEventListener("click", async e => {
   }
 });
 
+/* ---------- 홈페이지 방문 통계 (visits.py) ---------- */
+async function loadVisits(){
+  const r = await get("api/admin/visits?days=" + $("#vsDays").value);
+  if (!r.ok) { $("#vsStats").innerHTML = `<div class="empty">${esc(r.error || "불러오지 못했습니다")}</div>`; return; }
+  const t = r.total, ev = t.events || {}, n = x => (x || 0).toLocaleString("ko-KR");
+  $("#vsStats").innerHTML = [["조회", n(t.views)], ["방문자(하루 기준 합)", n(t.visitors)], ["신청", n(t.signups) + (ev.signup_paid ? ` <small style="font-size:13px">(유료 ${ev.signup_paid})</small>` : "")],
+    ["신청 전환율", t.rate == null ? "-" : t.rate + "%"], ["연장 · 성적표 조회", n(ev.renew) + " · " + n(ev.score)]]
+    .map(([k, v]) => `<div class="stat"><span>${k}</span><b>${v}</b></div>`).join("");
+  const max = Math.max(1, ...r.series.map(s => s.u));
+  $("#vsChart").innerHTML = r.series.map(s => `<div title="${s.day.slice(4, 6)}.${s.day.slice(6)} · 방문자 ${s.u} · 조회 ${s.v} · 신청 ${s.signup}" style="flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;height:100%">
+    ${s.signup ? '<span style="color:var(--hot);font-size:10px;line-height:1">●</span>' : ""}<div style="width:100%;max-width:22px;background:var(--brand,#5B47F0);border-radius:3px 3px 0 0;height:${Math.max(s.u ? 3 : 1, 100 * s.u / max)}%;opacity:${s.u ? 1 : .2}"></div></div>`).join("");
+  const f = r.series[0].day, l = r.series[r.series.length - 1].day;
+  $("#vsAxis").innerHTML = `<span>${f.slice(4, 6)}.${f.slice(6)}</span><span>${l.slice(4, 6)}.${l.slice(6)}</span>`;
+  const list = (a, empty) => a.length ? `<table style="min-width:0;width:100%"><tbody>${a.map(x => `<tr><td>${esc(x.name)}</td><td style="text-align:right;font-variant-numeric:tabular-nums">${n(x.n)}</td></tr>`).join("")}</tbody></table>` : `<p class="hint">${empty}</p>`;
+  $("#vsRefs").innerHTML = list(r.refs, "아직 기록이 없습니다");
+  $("#vsPages").innerHTML = list(r.pages, "아직 기록이 없습니다");
+  $("#vsUtm").innerHTML = list(r.utm, "utm_source 를 붙인 링크로 들어온 방문이 아직 없습니다");
+}
+$("#vsDays").onchange = loadVisits;
+$("#vsReload").onclick = loadVisits;
+
 /* ---------- 파트너 소개 코드 ---------- */
 async function loadPartners(){
   const r = await get("api/admin/partners");
@@ -912,6 +933,7 @@ document.querySelectorAll(".tab").forEach(t => t.onclick = () => {
   if (t.dataset.tab === "weekly") loadWeekly();
   if (t.dataset.tab === "promo") loadPromo(true);
   if (t.dataset.tab === "partners") loadPartners();
+  if (t.dataset.tab === "visits") loadVisits();
   if (t.dataset.tab === "notices") loadNotices();
   if (t.dataset.tab === "notify") loadTelegram();
   if (t.dataset.tab === "mail") loadMail();

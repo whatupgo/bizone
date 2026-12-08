@@ -1,0 +1,33 @@
+# 원픽 외부 감시 (2026-12-08) — 집 NAS·인터넷이 멈추면 GitHub 가 실패 메일을 보냄
+# 15분마다 홈페이지와 서버 상태를 바깥(GitHub 서버)에서 확인. 실패하면 1분 뒤 한 번 더 보고 그래도 안 되면 작업 실패.
+# 알림: 예약 작업이 실패하면 GitHub 가 이 파일을 마지막으로 올린 계정에 메일 (GitHub 설정 → Notifications → Actions).
+name: uptime
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch: {}
+
+permissions: {}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: 홈페이지·서버 확인
+        run: |
+          check() {
+            ok=1
+            home=$(curl -fsS -m 20 https://wonpick.kr/ | grep -c "원픽" || true)
+            [ "${home:-0}" -gt 0 ] || { echo "홈페이지 https://wonpick.kr/ 응답 이상"; ok=0; }
+            health=$(curl -fsS -m 20 https://blog.wonpick.kr/nara/healthz || true)
+            echo "$health" | grep -q '"ok": true' || { echo "서버 상태 이상: $health"; ok=0; }
+            echo "$health" | grep -q '"writable": true' || { echo "서버 데이터 폴더 쓰기 불가: $health"; ok=0; }
+            [ $ok -eq 1 ]
+          }
+          if check; then echo "정상"; exit 0; fi
+          sleep 60
+          if check; then echo "잠깐 끊겼다가 정상"; exit 0; fi
+          echo "::error::원픽 홈페이지 또는 서버가 응답하지 않습니다"
+          exit 1

@@ -10,12 +10,13 @@
 #     .\dev\nas-deploy.ps1 -First bizone.py,others.py -Nara app_api.py,history.py -Label lh-fix
 #        -First : nara 아래 먼저 올릴 파일(다른 모듈이 import 하는 것). 올린 뒤 8초 쉬고 나머지
 #        -Nara  : nara 아래 파일 (하위 폴더는 'dev/x.py' 처럼) → /web/blog/nara/...
+#        -Blog  : blog 아래 파일(D:\projects\weblog, 예: index.html·wsgi.py) → /web/blog/...
 #        -Site  : 홈페이지(D:\projects\web\bizone-home) 아래 파일 → /web/home/...
 #        -Web   : 아무 로컬 파일(절대 경로) → /web 바로 아래 (휴대폰 시험용 APK 등)
 #        -Label : 백업 폴더 이름 뒤에 붙는 말. 백업 = /bizone-data/backup/deploy-YYYYMMDD-HHMM-<Label>
 #
 # 비밀번호는 명령줄·URL·로그에 쓰지 않음 (로그인은 POST 본문, 세션 id 는 폼 칸).
-param([switch]$SetAccount, [switch]$Test, [string[]]$First = @(), [string[]]$Nara = @(), [string[]]$Site = @(),
+param([switch]$SetAccount, [switch]$Test, [string[]]$First = @(), [string[]]$Nara = @(), [string[]]$Site = @(), [string[]]$Blog = @(),
       [string[]]$Web = @(), [string]$Label = 'files')
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -82,6 +83,7 @@ try {
     $plan = @()
     foreach ($f in $First) { $plan += New-Item2 (Join-Path $NARA_DIR $f) '/web/blog/nara' $f $true }
     foreach ($f in $Nara) { $plan += New-Item2 (Join-Path $NARA_DIR $f) '/web/blog/nara' $f $false }
+    foreach ($f in $Blog) { $plan += New-Item2 (Join-Path (Split-Path $NARA_DIR -Parent) $f) '/web/blog' $f $false }
     foreach ($f in $Site) { $plan += New-Item2 (Join-Path $SITE_DIR $f) '/web/home' $f $false }
     foreach ($f in $Web) { $plan += New-Item2 $f '/web' (Split-Path $f -Leaf) $false }
     if (-not $plan) { throw '올릴 파일이 없음 (-First/-Nara/-Site/-Web)' }

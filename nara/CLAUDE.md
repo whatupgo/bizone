@@ -424,6 +424,17 @@ python dev\seed.py --reset   # dev/data 초기화
 - `admin.html`(뼈대) + `admin.css` + `admin.js`(회원 관리 등) + `admin-tools.js`(도구·설정). 순서 그대로 일반 `<script src>` 라 전역 함수 공유는 예전과 같음
 - `nara_app.ADMIN_ASSETS` — `/nara/<파일>`·`/nara/admin/<파일>` 모두 **관리자 로그인 + admin_ip_ok** 일 때만 200, 아니면 404. 배포 때 4개 함께 올릴 것
 
+## 방문 통계 · 외부 감시 · PC 백업 (2026-12-08, 전체 검토 후)
+- **방문 통계** `visits.py`: 홈페이지(index.html)·주간 글(`weekly._CANON_JS`)이 `GET api/public/hit?p=&r=&u=`(Image 비컨, Referer 가 우리 사이트일 때만 셈, 봇 UA 제외) →
+  `data/visits/YYYYMM.json` 날짜별 조회·방문자·들어온 곳(`ref_name`: 네이버·구글…/도메인)·페이지·utm_source. 방문자 = 그날 salt+IP+UA sha256(앞 16자)을 `_seen_<날>.json` 에만, 이틀 뒤 salt·seen 삭제 → **IP 저장 안 함**.
+  사건(`event`): 신청(새 접수만, 유료 = signup_paid)·연장·해지 새 접수·성적표 조회는 라우터가 처리 성공 때 셈. 관리자 '📈 방문 통계' 탭(`GET api/admin/visits?days=`)
+- **대표 주소 이동**: 홈페이지 3개 파일·주간 글 머리의 스크립트가 http·www.wonpick.kr·옛 wonpick.dscloud.biz → `https://wonpick.kr`(정적 nginx 라 서버 리다이렉트 대신, 로컬 미리보기는 그대로)
+- `/nara/`·`index.html`: 로그인 안 한 방문자 → 302 `HOME_URL`(옛 조회기 화면 숨김). 로그인 화면 제목 '원픽 관리자'(noindex)
+- **외부 감시** `.github/workflows/uptime.yml`(저장소 루트): GitHub Actions 15분마다 홈페이지('원픽' 글자)·`nara/healthz`(ok·writable) 확인, 실패 시 1분 뒤 재확인 → 작업 실패 = GitHub 가 메일
+- **PC 백업** `dev/nas-backup.ps1`: 배포 계정으로 `/bizone-data/nara`·`/bizone-data/bizone` 폴더를 File Station Download(폴더 → zip) → `D:\wonpick-backup\YYYYMMDD-*.zip`(14일, 기록 backup.log),
+  실패 시 텔레그램(blogbot/notify). 작업 스케줄러 '원픽 NAS 백업' 매일 21:30(놓치면 PC 켤 때). 12-08 첫 실행 약 205MB. NAS 안 Hyper Backup(클라우드)은 아직 없음
+- `nas-deploy.ps1 -Blog index.html` = `/web/blog/...`(blog 루트 파일). 같은 이름 파일(index.html 등)을 -Site 와 한 번에 올리면 백업 단계가 실패하니 따로
+
 ## 알려진 사항 / 개선 후보
 - `nara_app.py` 의 `NARA_DATA` 환경변수 지원은 로컬 개발용으로 추가됨(2026-11-30). NAS 동작은 동일
 - `index.html` 연결 실패 메시지에 PC판 문구("server.py가 실행 중인지") 남아 있음

@@ -34,6 +34,7 @@ import core  # noqa: E402
 import bizone  # noqa: E402
 import report  # noqa: E402
 import telegram  # noqa: E402
+import visits  # noqa: E402
 import mail  # noqa: E402
 import sms  # noqa: E402
 import app_api  # noqa: E402
@@ -60,6 +61,7 @@ USERS = os.path.join(DATA, "users.json")
 SESSIONS = os.path.join(DATA, "sessions.json")
 USAGE = os.path.join(DATA, "usage.json")
 FAILS = os.path.join(DATA, "fails.json")
+HOME_URL = "https://wonpick.kr/"   # 원픽 홈페이지(로그인 안 한 /nara/ 방문자를 보냄)
 # 원픽 홈페이지 신청 → bizone/members.xlsx (개인정보 — 웹 공개 금지, blog wsgi.py 가 bizone 폴더 차단)
 SIGNUP_RATE = os.path.join(DATA, "signup_rate.json")
 SIGNUP_ORIGINS = {"https://wonpick.kr", "http://wonpick.kr", "https://www.wonpick.kr", "http://www.wonpick.kr",   # 공식 도메인 (2026-12-08)
@@ -659,6 +661,12 @@ def admin_api(r, a, me):
         if not post:
             return "404 Not Found", {"ok": False, "error": "글이 없습니다."}
         return "200 OK", {"ok": True, "post": post, "html": weekly.blog_html(post), "text": weekly.blog_text(post)}
+    if a == "visits" and r.method == "GET":       # 📈 홈페이지 방문 통계 — visits.py
+        try:
+            days = int(r.qs.get("days", "30"))
+        except ValueError:
+            days = 30
+        return "200 OK", visits.summary(DATA, days)
     if a.startswith("partners"):                  # 🤝 파트너 소개 코드 — partners.py
         try:
             if a == "partners" and r.method == "GET":
@@ -1094,6 +1102,9 @@ def _route(r, sr):
             if me and me["admin"] and admin_ip_ok(r.ip):
                 sr("302 Found", [("Location", r.prefix + "admin"), ("Content-Length", "0")] + SEC)
                 return [b""]
+            if not me:                             # 로그인 안 한 방문자에겐 옛 조회기 화면 대신 홈페이지(2026-12-08). 관리자는 /nara/admin·login 으로
+                sr("302 Found", [("Location", HOME_URL), ("Content-Length", "0")] + SEC)
+                return [b""]
         return page(sr, STATIC[p])
     asset = p[6:] if p.startswith("admin/") else p
     if asset in ADMIN_ASSETS:                       # 관리자 화면의 CSS·JS (2026-12-07 admin.html 에서 나눔) — 관리자만
@@ -1136,7 +1147,22 @@ def _route(r, sr):
         if r.method != "POST" or r.env.get("HTTP_X_REQUESTED_WITH") != "nara":
             return reply(sr, {"ok": False, "error": "잘못된 요청입니다."}, "403 Forbidden", cors)
         status, obj = add_signup(r) if a == "signup" else add_cancel(r) if a == "cancel" else add_renew(r)
+        if status.startswith("200") and obj.get("ok") and not obj.get("already") and obj.get("state", "requested") == "requested":   # 방문 통계의 사건(새 접수만)
+            visits.event(DATA, ("signup_paid" if obj.get("pay") else "signup") if a == "signup" else a)
         return reply(sr, obj, status, cors)
+
+    # ---------- 원픽 홈페이지 방문 통계 — 화면 그릴 때 한 번 (visits.py, IP 는 저장 안 함). 우리 사이트에서 온 것만 셈
+    if a == "public/hit":
+        if r.method == "GET":
+            m = re.match(r"^https?://([^/:]+)", r.env.get("HTTP_REFERER", ""))
+            host = m.group(1).lower() if m else ""
+            if host.endswith(visits.OWN_HOSTS) or (host in ("localhost", "127.0.0.1") and is_private(r.ip)):
+                try:
+                    visits.hit(DATA, r.ip, r.env.get("HTTP_USER_AGENT", ""), r.qs.get("p", "/"), r.qs.get("r", ""), r.qs.get("u", ""))
+                except Exception:
+                    pass
+        sr("204 No Content", [("Cache-Control", "no-store"), ("Content-Length", "0")] + SEC)
+        return [b""]
 
     # ---------- 원픽 홈페이지 '실시간 예시' — 금액 큰 공고 TOP10 (공개 공고 정보만, 로그인 없이 GET)
     if a == "public/top":
@@ -1163,7 +1189,10 @@ def _route(r, sr):
             return reply(sr, TOO_MANY[1], TOO_MANY[0], cors)
         import showcase
         try:
-            return reply(sr, showcase.scorecard(r.qs.get("q", "")), "200 OK", cors)
+            res = showcase.scorecard(r.qs.get("q", ""))
+            if res.get("ok"):
+                visits.event(DATA, "score")
+            return reply(sr, res, "200 OK", cors)
         except Exception:
             return reply(sr, {"ok": False, "error": "잠시 후 다시 시도해 주세요."}, "200 OK", cors)
 

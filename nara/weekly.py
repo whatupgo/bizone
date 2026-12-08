@@ -380,8 +380,18 @@ _PUBLISHER = {"@type": "Organization", "name": "원픽", "url": SITE_URL + "/",
               "logo": {"@type": "ImageObject", "url": SITE_URL + "/icon-512.png"}}
 
 
+# 대표 주소로: http·www.wonpick.kr·옛 wonpick.dscloud.biz → https://wonpick.kr (홈페이지 index.html 과 같은 코드, 정적 nginx 라 서버 리다이렉트 대신)
+_CANON_JS = ('<script>(function(l){var h=l.hostname;if(/^(www\\.)?wonpick\\.kr$|^wonpick\\.dscloud\\.biz$/.test(h)'
+             '&&(l.protocol==="http:"||h!=="wonpick.kr"))l.replace("https://wonpick.kr"+l.pathname+l.search+l.hash);'
+             # 방문 통계 (visits.py) — 운영 주소에서만
+             'else if(h==="wonpick.kr"){var q=/[?&]utm_source=([^&#]*)/.exec(l.search);(new Image()).src="https://blog.wonpick.kr/nara/api/public/hit?p="'
+             '+encodeURIComponent(l.pathname)+"&r="+encodeURIComponent((document.referrer||"").slice(0,200))+"&u="+(q?q[1].slice(0,40):"");}'
+             '})(location);</script>\n')
+
+
 def _page(title, desc, canonical, body, cls="news", og_type="website", ld=""):
     return ('<!DOCTYPE html>\n<html lang="ko">\n<head>\n<meta charset="UTF-8">\n'
+            + _CANON_JS +
             '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
             '<title>%(t)s</title>\n<meta name="description" content="%(d)s">\n<link rel="canonical" href="%(c)s">\n'
             '<meta name="robots" content="index,follow,max-image-preview:large">\n'

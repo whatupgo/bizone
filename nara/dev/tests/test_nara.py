@@ -141,7 +141,10 @@ class TestRouting(Base):
         r = c.get("/nara")
         self.assertEqual(r["status"], 301)
         self.assertIn(("Location", "/nara/"), r["headers"])
-        for p in ("/nara/", "/nara/index.html", "/nara/login", "/nara/login.html"):
+        for p in ("/nara/", "/nara/index.html"):          # 로그인 안 한 방문자 → 홈페이지 (2026-12-08)
+            r = c.get(p)
+            self.assertEqual((r["status"], dict(r["headers"])["Location"]), (302, nara_app.HOME_URL), p)
+        for p in ("/nara/login", "/nara/login.html"):
             r = c.get(p)
             self.assertEqual(r["status"], 200, p)
             self.assertIn("text/html", dict(r["headers"])["Content-Type"])
@@ -1181,7 +1184,7 @@ class TestCancelAdmin(SignupBase):
             r = a.get(p)
             self.assertEqual((r["status"], dict(r["headers"])["Location"]), (302, "/nara/admin"))
             self.assertEqual(u.get(p)["status"], 200)
-        self.assertEqual(Client().get("/nara/")["status"], 200)
+        self.assertEqual(Client().get("/nara/")["status"], 302)                   # 로그인 안 함 → 홈페이지
         # 허용 IP 목록이 있으면 그 밖에서는 관리자도 404
         with open(nara_app.ADMIN_IPS, "w", encoding="utf-8") as f:
             f.write("192.168.0.0/24  # 집\n")
