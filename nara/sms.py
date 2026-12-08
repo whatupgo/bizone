@@ -30,7 +30,7 @@ MAX_TEXT = 1000
 
 DEFAULT_TEMPLATE = ("[원픽] {사업명} {이름}님, 이용기간이 끝나 {중지일}부터 조달정보 알림 발송이 중지되었습니다.\n"
                     "계속 받아보시려면 월간(9,900원)·연간(99,000원)으로 연장신청해 주세요.\n"
-                    "연장신청: https://wonpick.dscloud.biz/#renew")
+                    "연장신청: https://wonpick.kr/#renew")
 
 
 class SmsError(Exception):

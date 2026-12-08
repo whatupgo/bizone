@@ -116,7 +116,7 @@ def member_state(rec, today=None):
     return ""
 
 
-RENEW_URL = "https://wonpick.dscloud.biz/#renew"
+RENEW_URL = "https://wonpick.kr/#renew"
 
 
 def _blocked(rec, msg, today=None):
@@ -188,7 +188,7 @@ def request_code(na, r):
         mail.send(email, "[원픽] 앱 로그인 인증번호 %s" % code,
                   "원픽 앱 로그인 인증번호입니다.\n\n    %s\n\n5분 안에 앱에 입력해 주세요.\n"
                   "본인이 요청하지 않았다면 이 메일은 무시하셔도 됩니다.\n\n"
-                  "— 원픽 조달정보 알림 (조달청·나라장터와 무관한 민간 서비스)\nhttps://wonpick.dscloud.biz/" % code)
+                  "— 원픽 조달정보 알림 (조달청·나라장터와 무관한 민간 서비스)\nhttps://wonpick.kr/" % code)
     except mail.MailError as e:
         with na.locked():
             codes = na.jread(_p("app_codes.json"), {})

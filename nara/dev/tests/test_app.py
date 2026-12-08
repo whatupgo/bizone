@@ -318,6 +318,9 @@ class TestAppNotices(AppBase):
         h = dict(r["headers"])                                                   # 보안 헤더 (HSTS 포함)
         self.assertEqual((h.get("Strict-Transport-Security"), h.get("X-Content-Type-Options"), h.get("X-Frame-Options")),
                          ("max-age=31536000", "nosniff", "DENY"))
+        for o in ("https://wonpick.kr", "https://www.wonpick.kr"):                  # 공식 도메인 (2026-12-08)
+            r = Client().get("/nara/api/public/top", headers={"Origin": o})
+            self.assertIn(("Access-Control-Allow-Origin", o), r["headers"])
         r = Client().get("/nara/api/public/top", headers={"Origin": "https://evil.example"})
         self.assertEqual(r["status"], 200)
         self.assertNotIn("Access-Control-Allow-Origin", dict(r["headers"]))
@@ -1152,6 +1155,32 @@ class TestPartners(SignupBase):
         self.assertIsNone(nara_app.partners.lookup(q["code"]))
         self.assertEqual(a.post("/nara/api/admin/partners/off", {"code": "NOPE99"})["status"], 400)
         self.assertEqual(Client().get("/nara/api/admin/partners")["status"], 401)                # 관리자만
+
+
+class TestDomainCheck(unittest.TestCase):
+    """wonpick.kr A 레코드 ↔ DDNS IP 비교 알림 (domaincheck.py, 2026-12-08)"""
+
+    def test_alert_once_and_recover(self):
+        import domaincheck
+        d = os.path.join(TMP, "domaincheck")
+        os.makedirs(d, exist_ok=True)
+        ips = {"wonpick.kr": ["1.1.1.1"], "wonpick.dscloud.biz": ["1.1.1.1"]}
+        sent = []
+        run = lambda: domaincheck.check(d, resolve=lambda h: ips[h], notify=sent.append)
+        self.assertTrue(run()["ok"])
+        self.assertEqual(sent, [])                                    # 처음부터 같으면 조용
+        ips["wonpick.dscloud.biz"] = ["2.2.2.2"]
+        self.assertFalse(run()["ok"])
+        run()
+        self.assertEqual(len(sent), 1)                                # 바뀐 동안 한 번만
+        self.assertIn("2.2.2.2", sent[0])
+        ips["wonpick.dscloud.biz"] = []
+        self.assertTrue(run()["ok"])                                  # 조회 실패는 판단 안 함
+        ips["wonpick.dscloud.biz"] = ["1.1.1.1"]
+        run()
+        run()
+        self.assertEqual(len(sent), 2)                                # 돌아오면 한 번
+        self.assertIn("다시", sent[1])
 
 
 class TestNoticeStatus(AppBase):

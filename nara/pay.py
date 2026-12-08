@@ -16,7 +16,7 @@ import bizone
 
 PAY_FILE = "pay.json"
 DEFAULT_DAYS = 7          # 입금 기한(신청일부터)
-SITE = "https://wonpick.dscloud.biz/"
+SITE = "https://wonpick.kr/"
 
 
 def _path():

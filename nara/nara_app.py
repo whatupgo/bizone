@@ -62,7 +62,8 @@ USAGE = os.path.join(DATA, "usage.json")
 FAILS = os.path.join(DATA, "fails.json")
 # 원픽 홈페이지 신청 → bizone/members.xlsx (개인정보 — 웹 공개 금지, blog wsgi.py 가 bizone 폴더 차단)
 SIGNUP_RATE = os.path.join(DATA, "signup_rate.json")
-SIGNUP_ORIGINS = {"https://wonpick.dscloud.biz", "http://wonpick.dscloud.biz",
+SIGNUP_ORIGINS = {"https://wonpick.kr", "http://wonpick.kr", "https://www.wonpick.kr", "http://www.wonpick.kr",   # 공식 도메인 (2026-12-08)
+                  "https://wonpick.dscloud.biz", "http://wonpick.dscloud.biz",
                   "https://bizone.dscloud.biz", "http://bizone.dscloud.biz",   # 옛 주소 (2026-12-06 wonpick 으로 이전)
                   "http://127.0.0.1:8792", "http://localhost:8792"}   # 뒤 둘은 로컬 미리보기
 SIGNUP_KINDS = ("용역", "물품", "공사")                 # 홈페이지 체크박스 (여러 개 선택 → "용역, 물품")
@@ -531,7 +532,7 @@ def cancel_message(m, no=None):
 def base_url(r):
     """이 서버의 바깥 주소 (알림의 관리자 페이지 링크) — 운영 도메인은 항상 https"""
     host = re.sub(r"[^A-Za-z0-9.:\-]", "", r.env.get("HTTP_HOST") or r.env.get("SERVER_NAME") or "localhost")
-    scheme = "https" if host.split(":")[0].endswith(".dscloud.biz") or r.https else "http"
+    scheme = "https" if host.split(":")[0].endswith((".dscloud.biz", "wonpick.kr")) or r.https else "http"
     return "%s://%s" % (scheme, host)
 
 

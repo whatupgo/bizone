@@ -5,7 +5,12 @@
 로컬 `D:\projects\web` 은 NAS `web` 공유 폴더의 사본이다 (자동 동기화 아님).
 **2026-12-06 원픽(WONPICK) 리브랜딩 + 주소 이전**: Synology DDNS `bizone.dscloud.biz` → `wonpick.dscloud.biz`(옛 이름은 반납, 리다이렉트 없음).
 가상 호스트 3개 = `wonpick.dscloud.biz`(web/home) · `blog.wonpick.dscloud.biz`(web/blog) · `app.wonpick.dscloud.biz`(web/app, 가나안 페이지),
-인증서 Let's Encrypt `*.wonpick.dscloud.biz`. 신청 CORS 는 옛 주소 출처도 당분간 허용. 화면·문구의 이름은 '원픽', 코드 식별자·파일 이름(bizone.py 등)은 그대로.
+인증서 Let's Encrypt `*.wonpick.dscloud.biz`. 신청 CORS 는 옛 주소 출처도 당분간 허용.
+**2026-12-08 공식 도메인 `wonpick.kr`** (whois 기본 DNS): A `wonpick.kr` → 집 IP(고정 입력), CNAME `www`·`blog` → wonpick.dscloud.biz.
+Web Station 호스트 `wonpick.kr`·`www.wonpick.kr`(web/home) · `blog.wonpick.kr`(web/blog), 인증서 Let's Encrypt(세 주소) 따로.
+코드의 대표 주소(canonical·메일·링크·SITE)는 `https://wonpick.kr`, 홈페이지는 접속한 도메인에 맞는 `blog.` 서버로 API 호출(`API_HOST`).
+옛 dscloud 주소도 그대로 동작(앱은 아직 blog.wonpick.dscloud.biz). 집 IP 가 바뀌면 루트 A 레코드는 안 따라감 →
+매시간 수집 끝 `domaincheck.check()` 가 DDNS IP 와 비교해 다르면 텔레그램(한 번, 복구 때 한 번, `data/domain_ip.json`). 화면·문구의 이름은 '원픽', 코드 식별자·파일 이름(bizone.py 등)은 그대로.
 
 ## 구조
 

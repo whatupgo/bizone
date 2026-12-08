@@ -95,7 +95,7 @@ CANCEL_COLS = [("no", "접수번호", 9), ("requested", "해지신청일시", 17
                ("bizno", "사업자번호", 14), ("person", "이름", 10), ("phone", "연락처", 15), ("email", "이메일", 26),
                ("status", "상태", 8), ("cancel_date", "해지일자", 17), ("handled_by", "처리자", 10), ("memo", "메모", 30)]
 CANCEL_GUIDE = [
-    "해지 신청 목록 — wonpick.dscloud.biz 홈페이지 '해지신청'(사업자번호+연락처가 회원목록과 일치할 때만 접수)",
+    "해지 신청 목록 — wonpick.kr 홈페이지 '해지신청'(사업자번호+연락처가 회원목록과 일치할 때만 접수)",
     "",
     "상태: 대기 → 관리자 페이지에서 승인(해지) 또는 반려",
     "해지일자: 승인한 날짜·시각. 승인하면 members.xlsx 의 그 회원 줄에 해지여부 Y·해지일자·사용 N 이 들어갑니다.",
@@ -108,7 +108,7 @@ RENEW_COLS = [("no", "접수번호", 9), ("requested", "연장신청일시", 17)
               ("plan", "신청 요금제", 10), ("price", "금액", 10), ("status", "상태", 8), ("period", "이용기간", 24),
               ("handled_by", "처리자", 10), ("handled_at", "처리일시", 17), ("memo", "메모", 30)]
 RENEW_GUIDE = [
-    "연장(유료 전환) 신청 목록 — wonpick.dscloud.biz 홈페이지 '연장신청'(사업자번호+연락처가 회원목록과 일치할 때만 접수)",
+    "연장(유료 전환) 신청 목록 — wonpick.kr 홈페이지 '연장신청'(사업자번호+연락처가 회원목록과 일치할 때만 접수)",
     "",
     "상태: 대기 → 입금 확인 후 관리자 페이지에서 승인 또는 반려",
     "승인하면 members.xlsx 의 그 회원 요금제·이용종료일이 바뀌고(남은 기간이 있으면 그 뒤로 이어 붙임) 사용 Y 가 됩니다.",
@@ -119,7 +119,7 @@ PLAN_PRICE = {"월간": 9900, "연간": 99000}
 GUIDE = [
     "회원 목록 작성 방법 — 첫 시트(회원목록)에 업체 한 줄씩",
     "",
-    "wonpick.dscloud.biz 홈페이지에서 신청하면 이 파일 맨 아래에 한 줄이 자동으로 추가됩니다(같은 사업자번호는 그 줄을 고침).",
+    "wonpick.kr 홈페이지에서 신청하면 이 파일 맨 아래에 한 줄이 자동으로 추가됩니다(같은 사업자번호는 그 줄을 고침).",
     "",
     "회원코드: 비워 두세요. 신청 즉시·평일 20시 자동 실행(또는 관리자 '⚙ 자동화') 때 000001 부터 순서대로 발급해 채워 넣습니다.",
     "          결과 폴더·파일 이름이 회원코드입니다 → bizone/000001/20261201_000001.xlsx (입찰공고), _pre.xlsx (사전규격), _award.xlsx (낙찰정보)",
@@ -1582,6 +1582,11 @@ def _main_hourly(nara_app, data, started, no_state=False):
         try:  # 원문 사이트(나라장터·국방전자조달·LH) 응답 점검 — 앱 안내·관리자 텔레그램 (notice.py)
             import notice
             notice.check(nara_app)
+        except Exception:
+            pass
+        try:  # wonpick.kr(A 레코드)이 DDNS 와 같은 IP 인지 — 집 IP 바뀌면 텔레그램 (domaincheck.py)
+            import domaincheck
+            domaincheck.check(data)
         except Exception:
             pass
     line = _log_line(res, started, mode="hourly", push=push, history=hist, **({"weekly": wk} if wk else {}))

@@ -2,7 +2,7 @@
 """
 파트너 소개 코드 (2026-12-07) — 세무사·행정사·입찰 컨설턴트 등이 고객사에 원픽을 소개
 
-- 관리자 '🤝 파트너' 탭에서 파트너를 만들면 코드(예: TX7K2P)와 소개 링크(https://wonpick.dscloud.biz/?ref=코드)가 생김
+- 관리자 '🤝 파트너' 탭에서 파트너를 만들면 코드(예: TX7K2P)와 소개 링크(https://wonpick.kr/?ref=코드)가 생김
 - 홈페이지는 ?ref= 를 30일 기억해 서비스 신청·연장신청 때 함께 보냄(신청 폼 '소개 코드' 칸에 직접 넣어도 됨)
 - 서버는 사업자번호별로 '처음 소개한 파트너'만 기록(data/partners.json) → 관리자에서 파트너별 가입·유료 전환 수
 - 보상(이용기간 연장·수수료)은 관리자가 이 숫자를 보고 직접 — 자동 지급 없음
@@ -16,7 +16,7 @@ import bizone
 
 ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"   # 헷갈리는 I·O·0·1 뺌
 CODE_LEN = 6
-SITE = "https://wonpick.dscloud.biz/"
+SITE = "https://wonpick.kr/"
 
 
 def _path():
