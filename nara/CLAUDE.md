@@ -6,7 +6,8 @@
 **2026-12-06 원픽(WONPICK) 리브랜딩 + 주소 이전**: Synology DDNS `bizone.dscloud.biz` → `wonpick.dscloud.biz`(옛 이름은 반납, 리다이렉트 없음).
 가상 호스트 3개 = `wonpick.dscloud.biz`(web/home) · `blog.wonpick.dscloud.biz`(web/blog) · `app.wonpick.dscloud.biz`(web/app, 가나안 페이지),
 인증서 Let's Encrypt `*.wonpick.dscloud.biz`. 신청 CORS 는 옛 주소 출처도 당분간 허용.
-**2026-12-08 공식 도메인 `wonpick.kr`** (whois 기본 DNS): A `wonpick.kr` → 집 IP(고정 입력), CNAME `www`·`blog` → wonpick.dscloud.biz.
+**2026-12-08 공식 도메인 `wonpick.kr`** (등록 whois, DNS 는 같은 날 Cloudflare 무료로 이전): `@`·`www`·`blog` 모두 CNAME → wonpick.dscloud.biz,
+**프록시 끔(DNS만)** — 켜면 방문자 IP 가 Cloudflare 로 바뀌어 IP 제한·관리자 내부망 판단·NAS 인증서 갱신이 깨짐.
 Web Station 호스트 `wonpick.kr`·`www.wonpick.kr`(web/home) · `blog.wonpick.kr`(web/blog), 인증서 Let's Encrypt(세 주소) 따로.
 코드의 대표 주소(canonical·메일·링크·SITE)는 `https://wonpick.kr`, 홈페이지는 접속한 도메인에 맞는 `blog.` 서버로 API 호출(`API_HOST`).
 옛 dscloud 주소도 그대로 동작(앱은 아직 blog.wonpick.dscloud.biz). 집 IP 가 바뀌면 루트 A 레코드는 안 따라감 →
