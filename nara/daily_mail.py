@@ -390,7 +390,93 @@ def _fav_html(fav):
             '<table role="presentation" width="100%%" cellspacing="0" cellpadding="0">%s</table></div>' % rows)
 
 
-def build_mail(rec, m, got, today, stop=None, fav=None):
+def _brief_card(b, today):
+    """즐겨찾기 한 건의 입찰 준비 자료 카드 (favorites.brief)"""
+    import favorites
+    won = favorites.won
+    dd, left = dday(b.get("deadline"), today)
+    badge = ("의견 " if b["pre"] else "") + (dd or "")
+    sec = []
+
+    def block(head, body):
+        sec.append('<div style="margin-top:12px"><div style="font-size:12px;font-weight:800;color:#5B47F0">%s</div>'
+                   '<div style="font-size:13px;line-height:1.7;color:#140F3D;margin-top:2px">%s</div></div>' % (head, body))
+    if b["schedule"]:
+        block("① 놓치면 안 되는 일정", "<br>".join("· %s <b>%s</b>" % (_e(l), _e(v)) for l, v in b["schedule"]))
+    rows = list(b["conds"])
+    if b.get("contact"):
+        rows.append("담당자 " + b["contact"])
+    files = ""
+    if b["files"]:
+        files = "<br>· 첨부 %d개: " % b["nfiles"] + " · ".join(
+            '<a href="%s" style="color:#5B47F0">%s</a>' % (_e(u), _e(n if len(n) <= 28 else n[:26] + "…")) for n, u in b["files"])
+        if b["nfiles"] > len(b["files"]):
+            files += " 외 %d개" % (b["nfiles"] - len(b["files"]))
+    if rows or files:
+        block("② 입찰 조건 한눈에" if not b["pre"] else "② 사전규격 확인할 것", "<br>".join("· " + _e(x) for x in rows) + files)
+    if b.get("locked"):
+        block("③ 이 기관 낙찰 경향 · 작년 같은 사업 · 참고 투찰 범위",
+              '<span style="color:#6B6890">월간·연간 요금제에서 보여 드려요. <a href="%s#renew" style="color:#5B47F0">연장신청 ›</a></span>' % HOME)
+    else:
+        st = b.get("stats")
+        if st:
+            line = ["최근 12개월 %s 낙찰 %d건" % (st["cat"] or "", st["n"])]
+            if st.get("rateAvg"):
+                line.append("낙찰률 평균 %.2f%% · 가운데 값 %.2f%%" % (st["rateAvg"], st["rateMed"]))
+            if st.get("bidders"):
+                line.append("참가업체 보통 %.0f곳 · 1곳만 들어온 입찰 %.0f%%" % (st["bidders"], st["solo"] or 0))
+            if st["top"]:
+                line.append("두 번 이상 낙찰된 곳: " + ", ".join("%s %d건" % (n, c) for n, c in st["top"]))
+            block("③ 이 기관은 보통 어떻게 낙찰됐나", "<br>".join("· " + _e(x) for x in line))
+        p = b.get("past")
+        if p:
+            bits = [x for x in (p.get("winner"), won(p.get("amount")), ("낙찰률 %.2f%%" % p["rate"]) if p.get("rate") else "",
+                                ("%d곳 참가" % p["bidders"]) if p.get("bidders") else "") if x]
+            block("④ 지난번 비슷한 사업", "· 「%s」 (%s 개찰)<br>&nbsp;&nbsp;→ %s" % (_e(p["title"]), _e(str(p.get("opened", ""))[:10]),
+                                                                          _e(" · ".join(bits))))
+        if b.get("band"):
+            lo, hi = b["band"]
+            block("⑤ 참고 투찰 범위",
+                  "· 추정가격+부가세 %s × 이 기관 낙찰률 가운데 절반(%.2f~%.2f%%)<br>&nbsp;&nbsp;→ <b>%s ~ %s</b> 근처에서 많이 낙찰됐어요"
+                  '<br><span style="font-size:11px;color:#6B6890">※ 지난 낙찰 통계로 본 참고값이에요. 실제 금액은 기초금액·복수예비가격·하한율로 정해지니 꼭 원문으로 확인하세요.</span>'
+                  % (_e(won(b["base"])), b["stats"]["rateLo"], b["stats"]["rateHi"], _e(won(lo)), _e(won(hi))))
+        elif not b["pre"] and b.get("price_weight") and b.get("stats"):
+            block("⑤ 참고", "· 가격 비중이 %s%%인 협상 계약이에요 — 금액보다 <b>제안서·기술평가</b>가 당락을 가려요." % _e(b["price_weight"]))
+    amt = won(b.get("amount")) if b.get("amount") else ""
+    head_sub = " · ".join(x for x in (b.get("agency", ""), ("%s %s" % (b.get("amount_label", ""), amt)) if amt else "",
+                                      b.get("method", "")) if x)
+    link = ('<a href="%s" style="display:inline-block;margin-top:14px;padding:8px 14px;border-radius:10px;background:#5B47F0;color:#FFFFFF;'
+            'font-size:13px;font-weight:700;text-decoration:none">%s ›</a>' % (_e(b["url"]), "규격서·원문 보기" if b["pre"] else "원문 보기")
+            if b.get("url") else "")
+    color = "#E5484D" if left is not None and 0 <= left <= URGENT_DAYS else "#5B47F0"
+    return ('<div style="margin-top:14px;padding:16px 18px;border-radius:14px;background:#FFFFFF;border:1px solid #E6E4F2">'
+            '<table role="presentation" width="100%%" cellspacing="0" cellpadding="0"><tr>'
+            '<td style="vertical-align:top"><div style="font-size:11px;color:#6B6890">%s%s</div>'
+            '<div style="font-size:15px;font-weight:800;line-height:1.45;color:#140F3D;margin-top:2px">%s</div>'
+            '<div style="font-size:12px;color:#6B6890;margin-top:3px">%s</div></td>'
+            '<td style="vertical-align:top;text-align:right;width:70px"><span style="display:inline-block;padding:3px 9px;border-radius:999px;'
+            'background:%s;color:#FFFFFF;font-size:12px;font-weight:800;white-space:nowrap">%s</span></td></tr></table>'
+            '%s%s</div>'
+            % ("사전규격" if b["pre"] else "입찰공고", (" · 공고번호 " + _e(b["no"])) if b.get("no") else "", _e(b["title"]), _e(head_sub),
+               color, _e(badge or "-"), "".join(sec), link))
+
+
+def _brief_html(full, rest, today):
+    """'★ 내 즐겨찾기 공고 — 입찰 준비 자료' 칸"""
+    if not full:
+        return ""
+    more = ""
+    if rest:
+        more = ('<div style="margin-top:12px;font-size:13px;line-height:1.7;color:#140F3D">'
+                + "<br>".join("· [%s] %s" % (_e(dday(d, today)[0] or "-"), _e(t)) for t, d in rest[:7])
+                + ("<br>· 외 %d건은 앱 ★즐겨찾기에서 볼 수 있어요." % (len(rest) - 7) if len(rest) > 7 else "") + "</div>")
+    return ('<div style="margin:26px 0 0;padding:16px 16px 18px;border-radius:14px;background:#F6F4FF">'
+            '<div style="font-size:16px;font-weight:800;color:#140F3D">★ 내 즐겨찾기 공고 — 입찰 준비 자료</div>'
+            '<div style="font-size:12px;color:#6B6890;margin-top:2px">🔔 알림 받기로 찜한 공고 중 마감이 가까운 %d건을 자세히 정리했어요.</div>'
+            '%s%s</div>' % (len(full), "".join(_brief_card(b, today) for b in full), more))
+
+
+def build_mail(rec, m, got, today, stop=None, fav=None, brief=None):
     """(제목, 텍스트 본문, HTML 본문). fav = 즐겨찾기 소식(favorites.mail_news). 맞춤 공고 없이 소식만이면 짧은 메일"""
     sm = summary(m, got, today)
     only_fav = bool(fav) and not any(got.get(k) for k in ("bid", "pre", "award"))
@@ -446,7 +532,7 @@ def build_mail(rec, m, got, today, stop=None, fav=None):
     if m.get("exclude"):
         cond += " / 제외: " + ", ".join(m["exclude"])
     cond += " / " + "·".join(m.get("kinds") or [])
-    sec = _fav_html(fav) + sec
+    sec = _fav_html(fav) + (_brief_html(brief[0], brief[1], today) if brief else "") + sec
     intro = "찜해 두신 공고 소식을 알려 드려요." if only_fav else "오늘 조건에 맞는 공고를 정리해 드려요."
     box = ('<span style="color:#6B6890">오늘은 조건에 맞는 새 공고가 없어 즐겨찾기 소식만 보내 드려요. 받는 조건 · %s</span>' % _e(cond)
            if only_fav else
@@ -532,13 +618,13 @@ def member_items(m, day, pre=True):
     return got
 
 
-def send_one(rec, m, today, path, to=None, fav=None, attach=True):
+def send_one(rec, m, today, path, to=None, fav=None, attach=True, brief=None):
     """회원 한 명에게 (또는 to 로 시험) 메일. fav = 그 사람 즐겨찾기 소식, attach=False 면 엑셀 없이(즐겨찾기 소식만). 오류는 mail.MailError"""
     import mail
     day = today.strftime("%Y%m%d")
     m = bizone.plan_limit(m)
     got = member_items(m, day) if attach else {}
-    subject, text, body = build_mail(rec, m, got, today, bizone.stop_date(rec), fav=fav)
+    subject, text, body = build_mail(rec, m, got, today, bizone.stop_date(rec), fav=fav, brief=brief)
     files = [(attach_name(today), _read_back(path), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")] if attach else []
     mail.send(to or str(rec.get("email", "")).strip(), subject, text, html=body, attachments=files)
     return subject
@@ -554,6 +640,18 @@ def _fav_for(na, rec, to, folder, today=None):
         return u["phone"], favorites.mail_news(na, rec.get("bizno"), u["phone"], today)
     except Exception:                               # 즐겨찾기 기록 문제로 매일 메일이 멈추면 안 됨
         return "", []
+
+
+def _brief_for(na, rec, m, phone, today):
+    """그 사람의 알림 받는 즐겨찾기 '입찰 준비 자료' (자세히 3건, 나머지) — 무료는 통계 잠금. 오류면 None"""
+    if not phone:
+        return None
+    try:
+        import favorites
+        full, rest = favorites.briefs(na, rec.get("bizno"), phone, today, results=bizone.plan_limit(m).get("results", True))
+        return (full, rest) if full else None
+    except Exception:                               # 자료 만들기 문제로 매일 메일이 멈추면 안 됨
+        return None
 
 
 def send_daily(res, folder=None, today=None):
@@ -602,7 +700,8 @@ def send_daily(res, folder=None, today=None):
             if not has_items and not fav:           # 공고 없는 날은 즐겨찾기 소식 있는 사람에게만
                 continue
             try:
-                send_one(rec, m, today, path, to=to, fav=fav, attach=has_items)
+                send_one(rec, m, today, path, to=to, fav=fav, attach=has_items,
+                         brief=_brief_for(na, rec, m, phone, today))
             except (mail.MailError, OSError) as e:
                 out["errors"].append("%s: %s" % (code, str(e)[:120]))
                 if len(out["errors"]) >= 3:         # 설정 문제면 계속 해도 다 실패

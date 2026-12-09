@@ -1361,6 +1361,35 @@ class TestFavorites(TestPush):
         self.api("POST", "favorites", tok, {"items": []})
         self.assertEqual(self.api("GET", "favorites", tok)["json"]["items"], [])
 
+    def test_brief(self):
+        """매일 메일 '입찰 준비 자료': 원본에서 일정·조건·첨부, 무료는 통계 잠금"""
+        import favorites
+        tok = self.login()
+        today = datetime.date.today()
+        day = today.strftime("%Y%m%d")
+        end = (today + datetime.timedelta(days=2)).strftime("%Y-%m-%d 10:00")
+        self.raw(day, bids=[{"_구분": "용역", "bidNtceNo": "Q1", "bidNtceOrd": "000", "bidNtceNm": "도서관 정보화 유지보수 용역",
+                             "dminsttNm": "○○구청", "bidClseDt": end + ":00", "bidQlfctRgstDt": end, "opengDt": end,
+                             "presmptPrce": "100000000", "VAT": "10000000", "cntrctCnclsMthdNm": "제한경쟁",
+                             "sucsfbidMthdNm": "적격심사제-최저가", "sucsfbidLwltRate": "87.745",
+                             "ntceInsttOfclNm": "홍길동", "ntceInsttOfclTelNo": "02-000-0000",
+                             "ntceSpecFileNm1": "공고문.hwp", "ntceSpecDocUrl1": "https://www.g2b.go.kr/f?1",
+                             "bidNtceDtlUrl": "https://www.g2b.go.kr/link/x"}])
+        self.api("POST", "favorites", tok, {"items": [{"id": "b:Q1-000", "title": "도서관 정보화 유지보수 용역", "deadline": end},
+                                                      {"id": "b:Q2-000", "title": "지난 공고", "deadline": "2020-01-01 10:00"}]})
+        full, rest = favorites.briefs(nara_app, self.BIZ1, self.PHONE, today)
+        self.assertEqual(([b["id"] for b in full], rest), (["b:Q1-000"], []))          # 마감 지난 건 빠짐
+        b = full[0]
+        self.assertEqual([x[0] for x in b["schedule"]], ["참가자격 등록 마감", "입찰 마감", "개찰"])
+        self.assertIn("낙찰방법 적격심사제 · 낙찰하한율 87.745%", b["conds"])
+        self.assertEqual((b["contact"], b["nfiles"], b["base"]), ("홍길동 02-000-0000", 1, 110000000))
+        html = daily_mail._brief_html(full, rest, today)
+        self.assertIn("입찰 준비 자료", html)
+        self.assertIn("공고문.hwp", html)
+        self.assertIn("https://www.g2b.go.kr/link/x", html)
+        locked = favorites.briefs(nara_app, self.BIZ1, self.PHONE, today, results=False)[0]
+        self.assertIn("월간·연간 요금제에서", daily_mail._brief_html(locked, [], today))
+
     def test_won(self):
         import favorites
         self.assertEqual([favorites.won(v) for v in (320000000, 100000000, 45000000, 9500000, 0, 123456789)],

@@ -424,3 +424,194 @@ def stats(na, today=None):
                  key=lambda x: -x["items"])[:20]
     return {"people": len(allf), "companies": len(comp), "items": sum(kinds.values()), "kinds": kinds,
             "week": types, "top": top}
+
+
+# ======================================================================= 매일 메일 '입찰 준비 자료' (2026-12-09)
+BRIEF_MAX = 3                    # 메일에 자세히 쓰는 즐겨찾기 (마감 빠른 순), 나머지는 한 줄
+STATS_MONTHS = 12                # 기관 낙찰 경향: 최근 12개월
+STATS_MIN = 3                    # 낙찰 이만큼 있어야 경향을 보여 줌
+SIM_MIN = 0.5                    # '작년 같은 사업': 공고명 글자쌍 겹침 비율
+
+
+def _norm(s):
+    return " ".join(str(s or "").split())
+
+
+def _raw_item(nid, today):
+    """즐겨찾기 id → 원본 한 줄 (수집 이력 DB 로 원본 날짜를 찾고, 없으면 최근 14일 원본에서)"""
+    import sqlite3
+    import history
+    kind = "bid" if nid.startswith("b:") else "pre"
+    if kind == "bid":
+        no, _, o = nid[2:].rpartition("-")
+    else:
+        no, o = nid[2:], ""
+    days = []
+    try:
+        con = sqlite3.connect("file:%s?mode=ro" % history.path(), uri=True, timeout=10)
+        try:
+            q = "SELECT day FROM notice WHERE kind=? AND no=?" + (" AND ord=?" if o else "")
+            days = [r[0] for r in con.execute(q, (kind, no, o) if o else (kind, no)).fetchall()]
+        finally:
+            con.close()
+    except sqlite3.Error:
+        pass
+    days += [(today - datetime.timedelta(days=i)).strftime("%Y%m%d") for i in range(14)]
+    sub, key = ("bids", "bidNtceNo") if kind == "bid" else ("prespec", "bfSpecRgstNo")
+    for d in dict.fromkeys(days):
+        for it in (bizone.read_raw(sub, d, None) or {}).get("items") or []:
+            if str(it.get(key) or "") == no and (not o or str(it.get("bidNtceOrd") or "000") == o):
+                return it
+    return None
+
+
+def _bigrams(s):
+    s = re.sub(r"\(재공고\)|\[긴급\]|긴급|재공고|20\d\d년?|\d+차|[^\w가-힣]", "", str(s or ""))
+    return {s[i:i + 2] for i in range(len(s) - 1)}
+
+
+def _pct(xs, p):
+    xs = sorted(xs)
+    if not xs:
+        return None
+    k = (len(xs) - 1) * p
+    lo = int(k)
+    return xs[lo] + (xs[min(lo + 1, len(xs) - 1)] - xs[lo]) * (k - lo)
+
+
+def _agency_trend(names, cat, title, no, today):
+    """기관 낙찰 경향 + 작년 같은 사업 — 수집 이력 DB aw 표"""
+    import sqlite3
+    import history
+    names = [n for n in dict.fromkeys(_norm(x) for x in names) if n]
+    if not names:
+        return None, None
+    since = "%04d%02d" % ((today.year - 1, today.month) if today.month > 1 else (today.year - 1, 12))
+    try:
+        con = history.connect(("aw",))
+        try:
+            q = "SELECT kind, ym, opened, title, winner, amt, rate, bidders, no FROM aw WHERE agency IN (%s)" % ",".join("?" * len(names))
+            rows = con.execute(q, names).fetchall()
+        finally:
+            con.close()
+    except sqlite3.Error:
+        return None, None
+    recent = [r for r in rows if r[1] >= since and (not cat or r[0] == cat)]
+    stats = None
+    rates = [r[6] for r in recent if r[6] and 50 < r[6] <= 110]
+    if len(recent) >= STATS_MIN:
+        bids = [r[7] for r in recent if r[7]]
+        top = {}
+        for r in recent:
+            if r[4]:
+                top[r[4]] = top.get(r[4], 0) + 1
+        stats = {"n": len(recent), "cat": cat, "rateAvg": sum(rates) / len(rates) if rates else None,
+                 "rateMed": _pct(rates, 0.5), "rateLo": _pct(rates, 0.25), "rateHi": _pct(rates, 0.75),
+                 "bidders": _pct(bids, 0.5) if bids else None,
+                 "solo": sum(1 for b in bids if b <= 1) * 100.0 / len(bids) if bids else None,
+                 "top": [kv for kv in sorted(top.items(), key=lambda kv: -kv[1]) if kv[1] >= 2][:3]}
+    mine, best = _bigrams(title), (0, None)
+    for r in rows:
+        if not r[8] or str(r[8]).startswith(no):
+            continue
+        other = _bigrams(r[3])
+        if mine and other:
+            s = len(mine & other) / float(len(mine | other))
+            if s > best[0] or (s == best[0] and best[1] and r[2] > best[1][2]):
+                best = (s, r)
+    past = None
+    if best[0] >= SIM_MIN:
+        r = best[1]
+        past = {"title": r[3], "winner": r[4], "amount": r[5], "rate": r[6], "bidders": r[7], "opened": r[2]}
+    return stats, past
+
+
+def _dt(s):
+    s = str(s or "").strip()[:16]
+    return "%s %s" % (short_dt(s), s[11:16]) if len(s) >= 16 and short_dt(s) else short_dt(s)
+
+
+def brief(nid, saved=None, today=None, results=True):
+    """즐겨찾기 한 건의 입찰 준비 자료 dict (메일 카드). 원본을 못 찾으면 저장된 제목·마감만"""
+    today = today or datetime.date.today()
+    saved = saved or {}
+    it = _raw_item(nid, today)
+    pre = nid.startswith("p:")
+    out = {"id": nid, "pre": pre, "title": saved.get("title", ""), "deadline": saved.get("deadline", ""),
+           "schedule": [], "conds": [], "files": [], "nfiles": 0, "contact": "", "url": "", "locked": not results}
+    if not it:
+        return out
+    if pre:
+        out.update(title=_norm(it.get("prdctClsfcNoNm")) or out["title"], agency=_norm(it.get("rlDminsttNm") or it.get("orderInsttNm")),
+                   amount=bizone.item_amount(it), amount_label="배정예산", deadline=_norm(it.get("opninRgstClseDt"))[:16],
+                   no=bizone.notice_no(it), url=bizone.fix_url(it.get("specDocFileUrl1", "")))
+        out["schedule"] = [("의견 등록 마감", _dt(it.get("opninRgstClseDt")))]
+        if it.get("bidNtceNoList"):
+            out["conds"].append("본공고가 이미 올라왔어요 (공고번호 %s)" % _norm(it.get("bidNtceNoList"))[:40])
+        else:
+            out["conds"].append("본공고는 아직 안 올라왔어요 — 올라오면 바로 앱 푸시로 알려 드려요")
+        files = [bizone.fix_url(it.get("specDocFileUrl%d" % i, "")) for i in range(1, 6)]
+        out["files"] = [("규격서 %d" % (i + 1), u) for i, u in enumerate(f for f in files if f.startswith("https://"))][:3]
+        out["nfiles"] = len(out["files"])
+        if it.get("ofclNm") or it.get("ofclTelNo"):
+            out["contact"] = " ".join(x for x in (_norm(it.get("ofclNm")), _norm(it.get("ofclTelNo"))) if x)
+        names, cat = (it.get("rlDminsttNm"), it.get("orderInsttNm")), it.get("_구분", "")
+    else:
+        url = str(it.get("bidNtceDtlUrl") or "")
+        out.update(title=_norm(it.get("bidNtceNm")) or out["title"], agency=_norm(it.get("dminsttNm") or it.get("ntceInsttNm")),
+                   amount=bizone.item_amount(it), amount_label="추정가격" if it.get("presmptPrce") else "배정예산",
+                   deadline=_norm(it.get("bidClseDt"))[:16], no=bizone.notice_no(it), url=url if url.startswith("https://") else "",
+                   method=_norm(it.get("cntrctCnclsMthdNm")), kind_nm=_norm(it.get("ntceKindNm")))
+        for lbl, k in (("참가자격 등록 마감", "bidQlfctRgstDt"), ("입찰 마감", "bidClseDt"), ("개찰", "opengDt")):
+            if _dt(it.get(k)):
+                out["schedule"].append((lbl, _dt(it.get(k))))
+        m = _norm(it.get("sucsfbidMthdNm")).split("-")[0]
+        if m:
+            low = _norm(it.get("sucsfbidLwltRate"))
+            out["conds"].append("낙찰방법 %s%s" % (m, (" · 낙찰하한율 %s%%" % low) if low else ""))
+        if it.get("techAbltEvlRt") and it.get("bidPrceEvlRt"):
+            out["conds"].append("평가 비중 기술 %s · 가격 %s" % (it["techAbltEvlRt"], it["bidPrceEvlRt"]))
+        c = [x for x in (_norm(it.get("cntrctCnclsMthdNm")), "업종 제한" if it.get("indstrytyLmtYn") == "Y" else "",
+                         "공동수급 %s" % _norm(it.get("cmmnSpldmdMethdNm")) if it.get("cmmnSpldmdMethdNm") else "",
+                         "지역의무 %s %s%%" % (_norm(it.get("jntcontrctDutyRgnNm1")), _norm(it.get("rgnDutyJntcontrctRt")))
+                         if it.get("jntcontrctDutyRgnNm1") else "",
+                         "예정가격 %s" % _norm(it.get("prearngPrceDcsnMthdNm")) if it.get("prearngPrceDcsnMthdNm") else "") if x]
+        if c:
+            out["conds"].append(" · ".join(c))
+        if it.get("dcmtgOprtnDt"):
+            out["schedule"].insert(0, ("현장설명", _dt(it.get("dcmtgOprtnDt"))))
+        files = [(_norm(it.get("ntceSpecFileNm%d" % i)), str(it.get("ntceSpecDocUrl%d" % i) or "")) for i in range(1, 11)]
+        files = [(n or "첨부 %d" % (i + 1), u) for i, (n, u) in enumerate(files) if u.startswith("https://")]
+        out["files"], out["nfiles"] = files[:3], len(files)
+        out["contact"] = " ".join(x for x in (_norm(it.get("ntceInsttOfclNm")), _norm(it.get("ntceInsttOfclTelNo"))) if x)
+        names, cat = (it.get("dminsttNm"), it.get("ntceInsttNm")), it.get("_구분", "")
+        try:                     # 투찰 범위 기준: 추정가격+부가세 (없으면 배정예산)
+            base = int(float(it.get("presmptPrce") or 0)) + int(float(it.get("VAT") or 0)) or int(float(it.get("asignBdgtAmt") or 0))
+        except ValueError:
+            base = 0
+        out["base"] = base
+        out["price_weight"] = _norm(it.get("bidPrceEvlRt"))
+    if results:
+        out["stats"], out["past"] = _agency_trend(names, cat, out["title"], (out.get("no") or "").split("-")[0], today)
+        st = out.get("stats")
+        if not pre and st and st.get("rateLo") and out.get("base") and "적격" in _norm(it.get("sucsfbidMthdNm")):
+            out["band"] = (int(out["base"] * st["rateLo"] / 100), int(out["base"] * st["rateHi"] / 100))
+    return out
+
+
+def briefs(na, bizno, phone, today=None, results=True):
+    """메일용: 알림 받는 즐겨찾기 중 마감 전(또는 오늘)인 것을 마감 빠른 순 → (자세히 [brief], 나머지 [(제목, 마감)])"""
+    today = today or datetime.date.today()
+    rec = na.jread(_p(FILE), {}).get(person_key(bizno, phone)) or {}
+    live = []
+    for nid, v in (rec.get("items") or {}).items():
+        if v.get("kind") == "result":
+            continue
+        d = _dleft(v.get("deadline"), today)
+        if d is not None and d < 0:
+            continue
+        live.append((d if d is not None else 9999, nid, v))
+    live.sort(key=lambda x: (x[0], x[1]))
+    full = [brief(nid, v, today, results) for _, nid, v in live[:BRIEF_MAX]]
+    rest = [(v.get("title", ""), v.get("deadline", "")) for _, nid, v in live[BRIEF_MAX:]]
+    return full, rest
