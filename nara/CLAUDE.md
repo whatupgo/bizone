@@ -499,4 +499,6 @@ python dev\seed.py --reset   # dev/data 초기화
   **맞춤 공고 0건이어도 소식이 있으면 엑셀 없이 보냄**(그 사람에게만), 보낸 소식은 mailed. 관리자 📱 앱 푸시 탭 '즐겨찾기 알림 현황'(`api/admin/fcm` 의 `fav`)
 - **입찰 준비 자료**(12-09, `favorites.brief`·`briefs`, 메일 `daily_mail._brief_html`): 원래 나가는 매일 메일에만 붙음(메일 수 안 늘림). 알림 받는 즐겨찾기 중 마감 전 것을 마감 빠른 순 3건(`BRIEF_MAX`) 자세히 + 나머지 한 줄.
   원본(history.db notice 의 day → read_raw, 없으면 최근 14일)에서 ① 일정 ② 조건·담당자·첨부, history aw 로 ③ 기관 낙찰 경향(12개월, 같은 구분) ④ 비슷한 지난 사업(공고명 글자쌍 50%) ⑤ 적격심사면 (추정가격+부가세)×낙찰률 25~75% 범위. 무료는 ③~⑤ 잠금. 사용자가 나중에 더 고치기로 함
+- **개찰결과 즐겨찾기 = 비슷한 공고 알림**(12-09): 앱이 agency·demand 도 보냄 → `check()` 가 오늘·어제 새 입찰공고(취소 제외)·사전규격 중 기관 이름이 겹치고 공고명 글자쌍 50%(`SIMILAR_MIN`) 이상, 찜한 공고 자신은 빼고, 찜한 날부터 `SIMILAR_DAYS`(365)
+  → 소식 type `similar`(키 `sim:<찜 id>:<새 id>`), 푸시 data event=similar + notice JSON(기록 파일엔 안 남김), 즐겨찾기는 옮기지 않음. 메일 태그 '비슷한 공고'. 사전규격 앱 모양은 `app_api.pre_item`
 - 테스트 `TestFavorites`
