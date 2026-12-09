@@ -377,7 +377,7 @@ def _fav_html(fav):
     """'★ 내 즐겨찾기 소식' 칸 (favorites.mail_news 줄)"""
     if not fav:
         return ""
-    colors = {"정정": "#B07600", "취소": "#E5484D", "본공고": "#5B47F0", "개찰결과": "#00A57A"}
+    colors = {"정정": "#B07600", "취소": "#E5484D", "본공고": "#5B47F0", "개찰결과": "#00A57A", "비슷한 공고": "#0B8F72"}
     rows = "".join(
         '<tr><td style="padding:9px 0;border-top:1px solid #EFE3B8;vertical-align:top;width:64px">'
         '<span style="display:inline-block;padding:2px 8px;border-radius:999px;background:%s;color:#FFFFFF;font-size:11px;font-weight:700;white-space:nowrap">%s</span></td>'

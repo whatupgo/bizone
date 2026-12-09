@@ -1390,6 +1390,46 @@ class TestFavorites(TestPush):
         locked = favorites.briefs(nara_app, self.BIZ1, self.PHONE, today, results=False)[0]
         self.assertIn("월간·연간 요금제에서", daily_mail._brief_html(locked, [], today))
 
+    def test_similar(self):
+        """개찰결과 즐겨찾기 → 같은 기관·비슷한 이름의 새 입찰공고·사전규격 푸시 (즐겨찾기는 그대로)"""
+        import favorites
+        fcm.set_config(json.dumps(service_account()))
+        tok = self.login()
+        self.api("POST", "fcm", tok, {"token": "fcm_" + "b" * 40, "enabled": True})
+        today = datetime.date.today()
+        day = today.strftime("%Y%m%d")
+        r = self.api("POST", "favorites", tok, {"items": [
+            {"id": "r:R5-000-1-0", "title": "2026년 클라우드서버 유지관리 용역", "agency": "국립기상과학원", "demand": "기상청 국립기상과학원"}]})
+        self.assertEqual(r["json"]["items"], ["r:R5-000-1-0"])
+        end = (today + datetime.timedelta(days=9)).strftime("%Y-%m-%d 10:00:00")
+        self.raw(day, bids=[
+            {"_구분": "용역", "bidNtceNo": "R5", "bidNtceOrd": "000", "bidNtceNm": "2026년 클라우드서버 유지관리 용역",
+             "ntceInsttNm": "국립기상과학원", "bidClseDt": end},                                    # 찜한 그 공고 → 아님
+            {"_구분": "용역", "bidNtceNo": "R8", "bidNtceOrd": "000", "bidNtceNm": "2027년 클라우드서버 유지관리 용역",
+             "ntceInsttNm": "국립기상과학원", "dminsttNm": "기상청 국립기상과학원", "bidClseDt": end, "asignBdgtAmt": "72000000"},
+            {"_구분": "용역", "bidNtceNo": "R9", "bidNtceOrd": "000", "bidNtceNm": "2027년 클라우드서버 유지관리 용역",
+             "ntceInsttNm": "다른 기관", "bidClseDt": end},                                          # 다른 기관 → 아님
+            {"_구분": "용역", "bidNtceNo": "R10", "bidNtceOrd": "000", "bidNtceNm": "청사 청소 용역",
+             "ntceInsttNm": "국립기상과학원", "bidClseDt": end}],                                     # 이름이 다름 → 아님
+            pres=[{"_구분": "용역", "bfSpecRgstNo": "P8", "prdctClsfcNoNm": "2027년 클라우드 서버 유지관리",
+                   "orderInsttNm": "국립기상과학원", "opninRgstClseDt": end}])
+        res = nara_app.app_api.push_new(nara_app, today)
+        self.assertEqual(res["fav"]["events"], 2, res)
+        fav = {p["data"]["notice_id"]: p for p in self.pushed if (p["data"] or {}).get("type") == "fav"}
+        self.assertEqual(sorted(fav), ["b:R8-000", "p:P8"])
+        self.assertEqual(fav["b:R8-000"]["title"], "🔔 찜한 개찰결과와 비슷한 공고가 올라왔어요")
+        self.assertIn("7,200만원", fav["b:R8-000"]["body"])
+        self.assertEqual(fav["b:R8-000"]["data"]["event"], "similar")
+        self.assertEqual(json.loads(fav["b:R8-000"]["data"]["notice"])["title"], "2027년 클라우드서버 유지관리 용역")
+        self.assertEqual(fav["p:P8"]["title"], "🔔 찜한 개찰결과와 비슷한 사전규격이 올라왔어요")
+        self.assertEqual(self.api("GET", "favorites", tok)["json"]["items"], ["r:R5-000-1-0"])   # 즐겨찾기 그대로
+        self.assertEqual(nara_app.app_api.push_new(nara_app, today)["fav"]["events"], 0)        # 같은 소식 한 번
+        news = favorites.mail_news(nara_app, self.BIZ1, self.PHONE, today)
+        self.assertEqual({x["tag"] for x in news}, {"비슷한 공고"})
+        self.assertIn("찜한 「2026년 클라우드서버 유지관리 용역」와 비슷해요", news[0]["text"])
+        ev = json.load(open(os.path.join(TMP, "app_fav_events.json"), encoding="utf-8"))
+        self.assertNotIn("_notice", json.dumps(ev))                                              # 공고 통째는 기록 안 함
+
     def test_won(self):
         import favorites
         self.assertEqual([favorites.won(v) for v in (320000000, 100000000, 45000000, 9500000, 0, 123456789)],

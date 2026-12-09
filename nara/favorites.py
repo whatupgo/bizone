@@ -8,6 +8,7 @@
 - 매시간·저녁 수집 뒤 check(): 그 공고들의 소식을 원본(data/bids|award, 오늘·어제)에서 찾음
     정정·취소 공고(같은 공고번호의 더 큰 차수) · 사전규격 → 본공고(입찰공고의 bfSpecRgstNo) · 개찰결과(낙찰정보)
   → 그 사람의 앱 기기로 바로 푸시 + data/app_fav_events.json 에 기록(같은 소식 한 번, 14일 보관)
+    개찰결과 즐겨찾기는 '같은 기관 + 공고명이 비슷한' 새 입찰공고·사전규격(SIMILAR_DAYS 동안 지켜봄) — 즐겨찾기는 그대로
 - 정정·본공고는 즐겨찾기를 새 공고로 옮김(moved) — 앱은 다음 동기화 때 새 공고를 받아 즐겨찾기에 넣음
 - 매일 메일(daily_mail)의 '★ 내 즐겨찾기 소식' 칸 = 아직 메일로 안 알린 소식 + 마감·의견마감 3일 이내 (mail_news)
 - 마감 하루 전 알림은 앱이 직접(DeadlineReminders, 알림 켠 즐겨찾기만)
@@ -27,6 +28,8 @@ MAIL_DAYS = 3                   # 메일에 넣는 소식: 아직 메일로 안 
 SOON_DAYS = 3                   # 메일 '곧 마감' — 남은 날 0~3
 ID_RE = re.compile(r"^(b:[A-Za-z0-9]{1,40}-\d{1,3}|p:[A-Za-z0-9]{1,40}|r:[A-Za-z0-9\-]{1,80})$")
 WEEK = "월화수목금토일"
+SIMILAR_DAYS = 365              # 개찰결과 즐겨찾기: 찜한 날부터 이만큼 비슷한 새 공고를 지켜봄
+SIMILAR_MIN = 0.5               # 공고명 글자쌍 겹침 비율 (메일 '지난번 비슷한 사업'과 같은 기준)
 
 
 def _p(name):
@@ -85,8 +88,13 @@ def _clean(x):
         amt = max(0, int(x.get("amount") or 0))
     except (TypeError, ValueError):
         amt = 0
-    return nid, {"title": re.sub(r"[\x00-\x1f\x7f]", "", str(x.get("title") or ""))[:200],
-                 "kind": {"b": "bid", "p": "pre", "r": "result"}[nid[0]], "deadline": dl.replace("T", " "), "amount": amt}
+    v = {"title": re.sub(r"[\x00-\x1f\x7f]", "", str(x.get("title") or ""))[:200],
+         "kind": {"b": "bid", "p": "pre", "r": "result"}[nid[0]], "deadline": dl.replace("T", " "), "amount": amt}
+    for k in ("agency", "demand"):                               # 개찰결과 '비슷한 공고' 찾기용 기관 이름
+        a = _norm(re.sub(r"[\x00-\x1f\x7f]", "", str(x.get(k) or "")))[:100]
+        if a:
+            v[k] = a
+    return nid, v
 
 
 def state(na, bizno, phone):
@@ -118,7 +126,7 @@ def save(na, bizno, phone, items):
                 continue
             prev = old.get(nid)
             if prev:                                             # 서버가 아는 내용(정정 뒤 마감·금액)이 더 새로움
-                v = dict(prev, title=prev.get("title") or v["title"])
+                v = dict(v, **{k: x for k, x in prev.items() if x or k not in v})
             else:
                 v["added"] = now
             new[nid] = v
@@ -186,6 +194,52 @@ def _indexes(today):
     return by_no, by_pre, aw
 
 
+def _fresh(today):
+    """오늘·어제 원본의 새 입찰공고(취소 빼고 공고번호마다 최신 차수)·사전규격 → [(id, 이름들, 공고명, 앱 공고 모양 만들기)]"""
+    import app_api
+    days = [today - datetime.timedelta(days=1), today]
+    out, seen = {}, set()
+    for it in _raw("bids", days):
+        no = str(it.get("bidNtceNo") or "")
+        if not no or "취소" in str(it.get("ntceKindNm") or ""):
+            continue
+        if no not in out or _ord(it.get("bidNtceOrd")) >= _ord(out[no][4].get("bidNtceOrd")):
+            out[no] = (_bid_id(it), {_norm(it.get("ntceInsttNm")), _norm(it.get("dminsttNm"))} - {""},
+                       _norm(it.get("bidNtceNm")), "bid", it)
+    res = [(i, names, t, (lambda it=it: app_api.bid_item(it, [], "")), no) for no, (i, names, t, _, it) in out.items()]
+    for it in _raw("prespec", days):
+        no = str(it.get("bfSpecRgstNo") or "")
+        if not no or no in seen:
+            continue
+        seen.add(no)
+        res.append(("p:" + no, {_norm(it.get("orderInsttNm")), _norm(it.get("rlDminsttNm"))} - {""},
+                    _norm(it.get("prdctClsfcNoNm")), (lambda it=it: app_api.pre_item(it, [], "")), no))
+    return res
+
+
+def _similar(nid, v, fresh, today):
+    """개찰결과 즐겨찾기 하나 → 같은 기관·비슷한 이름의 새 공고 [(id, 공고명, 앱 모양 만들기)]"""
+    try:
+        added = datetime.datetime.strptime(str(v.get("added") or "")[:10], "%Y-%m-%d").date()
+        if (today - added).days > SIMILAR_DAYS:
+            return []
+    except ValueError:
+        pass
+    names = {v.get("agency", ""), v.get("demand", "")} - {""}
+    mine = _bigrams(v.get("title"))
+    own = nid[2:].split("-")[0]
+    out = []
+    if not names or not mine:
+        return out
+    for cid, cnames, title, make, no in fresh:
+        if no == own or not (names & cnames):
+            continue
+        other = _bigrams(title)
+        if other and len(mine & other) / float(len(mine | other)) >= SIMILAR_MIN:
+            out.append((cid, title, make))
+    return out
+
+
 def _bid_id(it):
     return "b:%s-%s" % (it.get("bidNtceNo", ""), it.get("bidNtceOrd") or "000")
 
@@ -208,11 +262,20 @@ def _changes(old, it):
     return out
 
 
-def _events_for(rec, by_no, by_pre, aw):
-    """[(소식 키, 소식 dict, 옮김(old, new, notice) 또는 None)]"""
+def _events_for(rec, by_no, by_pre, aw, fresh=(), today=None):
+    """[(소식 키, 소식 dict, 옮김(old, new, notice) 또는 None)]. '비슷한 공고' 소식은 dict 의 _notice 에 앱 공고 모양"""
     out = []
     for nid, v in list((rec.get("items") or {}).items()):
-        if nid.startswith("b:"):
+        if nid.startswith("r:"):
+            for cid, title, make in _similar(nid, v, fresh, today or datetime.date.today()):
+                n = make()
+                bits = [x for x in ((("의견 마감 " if cid.startswith("p:") else "마감 ") + short_dt(n.get("deadline")))
+                                    if short_dt(n.get("deadline")) else "", won(n.get("amount"))) if x]
+                ev = {"type": "similar", "id": cid, "title": title, "from": v.get("title", ""),
+                      "head": "찜한 개찰결과와 비슷한 %s 올라왔어요" % ("사전규격이" if cid.startswith("p:") else "공고가"),
+                      "text": " · ".join(bits), "_notice": n}
+                out.append(("sim:%s:%s" % (nid, cid), ev, None))
+        elif nid.startswith("b:"):
             no, _, o = nid[2:].rpartition("-")
             it = by_no.get(no)
             if it and _ord(it.get("bidNtceOrd")) > _ord(o):
@@ -264,6 +327,8 @@ def check(na, today=None, now=None):
     if not na.jread(_p(FILE), {}):
         return res
     by_no, by_pre, aw = _indexes(today)
+    allf0 = na.jread(_p(FILE), {})
+    fresh_items = _fresh(today) if any(k.startswith("r:") for r in allf0.values() for k in (r.get("items") or {})) else []
     stamp, day = now.strftime("%Y-%m-%d %H:%M"), today.strftime("%Y%m%d")
     fresh = []                                                   # [(사람키, 소식)]
     with na.locked():
@@ -275,7 +340,7 @@ def check(na, today=None, now=None):
         res["people"] = len(allf)
         for key, rec in allf.items():
             have = {e["k"] for e in evs.get(key, [])}
-            for k, ev, mv in _events_for(rec, by_no, by_pre, aw):
+            for k, ev, mv in _events_for(rec, by_no, by_pre, aw, fresh_items, today):
                 if mv:                                           # 즐겨찾기를 새 공고로 옮김 (알림 그대로)
                     old, new_id, notice = mv
                     v = rec["items"].pop(old, {})
@@ -291,9 +356,10 @@ def check(na, today=None, now=None):
                 if k in have:
                     continue
                 e = dict(ev, k=k, day=day, at=stamp, mailed=False)
+                n = e.pop("_notice", None)
                 evs.setdefault(key, []).append(e)
                 have.add(k)
-                fresh.append((key, e))
+                fresh.append((key, dict(e, _notice=n) if n else e))
         na.jwrite(_p(FILE), allf)
         na.jwrite(_p(EV_FILE), evs)
     res["events"] = len(fresh)
@@ -327,7 +393,7 @@ def _push(na, fresh, today, res):
         for th, dev in by_key.get(key, []):
             title, body = push_text(e)
             data = {"type": "fav", "event": e["type"], "notice_id": e["id"]}
-            n = ((allf.get(key) or {}).get("notices") or {}).get(e["id"])
+            n = e.get("_notice") or ((allf.get(key) or {}).get("notices") or {}).get(e["id"])
             if n and len(json.dumps(n, ensure_ascii=False)) < 2500:   # 앱이 목록에 없는 새 공고도 바로 열도록
                 data["notice"] = json.dumps(n, ensure_ascii=False)
             try:
@@ -361,13 +427,15 @@ def mail_news(na, bizno, phone, today=None):
     rec = na.jread(_p(FILE), {}).get(key) or {}
     cut = (today - datetime.timedelta(days=MAIL_DAYS)).strftime("%Y%m%d")
     out, seen = [], set()
-    tags = {"change": "정정", "cancel": "취소", "main": "본공고", "result": "개찰결과"}
+    tags = {"change": "정정", "cancel": "취소", "main": "본공고", "result": "개찰결과", "similar": "비슷한 공고"}
     for e in na.jread(_p(EV_FILE), {}).get(key, []):
         if e.get("mailed") or e.get("day", "") < cut:
             continue
         text = e.get("text", "")
         if e["type"] == "main" and e.get("from"):
             text = "사전규격 「%s」 → 본공고%s" % (e["from"], (" · " + text) if text else "")
+        elif e["type"] == "similar" and e.get("from"):
+            text = "찜한 「%s」와 비슷해요%s" % (e["from"], (" · " + text) if text else "")
         out.append({"tag": tags.get(e["type"], "소식"), "title": e.get("title", ""), "text": text, "k": e["k"]})
         seen.add(e.get("id"))
     soon = []

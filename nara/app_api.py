@@ -415,6 +415,18 @@ def bid_item(it, hits, received):
             "d2b": it.get("_d2b") or ""}                       # 방위사업청: 앱 안에서 상세를 바로 여는 값
 
 
+def pre_item(it, hits, received):
+    """사전규격 원본 한 줄 → 앱 공고 모양 (notices · 즐겨찾기 '비슷한 공고' 알림이 같이 씀)"""
+    url = bizone.fix_url(it.get("specDocFileUrl1", ""))
+    return {"id": "p:%s" % it.get("bfSpecRgstNo", ""), "kind": "pre", "cat": it.get("_구분", ""),
+            "title": str(it.get("prdctClsfcNoNm", "")).strip(),
+            "agency": it.get("orderInsttNm", ""), "demand": it.get("rlDminsttNm", ""),
+            "no": notice_no(it), "source": it.get("_출처") or "나라장터", "amount": bizone.item_amount(it) or None, "method": "",
+            "deadline": _t(it.get("opninRgstClseDt")), "opening": "", "posted": _t(it.get("rcptDt")),
+            "keywords": [h for h in hits if h != "*"], "received": received or _t(it.get("rcptDt")),
+            "url": url if url.startswith("https://") else G2B}
+
+
 def notices(rec, days=DEFAULT_DAYS, today=None):
     """회원 조건에 맞는 최근 days 일 공고 (최신 수집일 먼저, 같은 날은 마감 빠른 순) — 무료 요금제 제한(plan_limit) 적용"""
     m = bizone.plan_limit(bizone._member(rec, 0))
@@ -444,13 +456,7 @@ def notices(rec, days=DEFAULT_DAYS, today=None):
                 if nid in seen:
                     continue
                 seen.add(nid)
-                url = bizone.fix_url(it.get("specDocFileUrl1", ""))
-                got.append({"id": nid, "kind": "pre", "cat": it.get("_구분", ""), "title": str(it.get("prdctClsfcNoNm", "")).strip(),
-                            "agency": it.get("orderInsttNm", ""), "demand": it.get("rlDminsttNm", ""),
-                            "no": notice_no(it), "source": it.get("_출처") or "나라장터", "amount": bizone.item_amount(it) or None, "method": "",
-                            "deadline": _t(it.get("opninRgstClseDt")), "opening": "", "posted": _t(it.get("rcptDt")),
-                            "keywords": [h for h in hits if h != "*"], "received": it.get("_got") or idx["received"],
-                            "url": url if url.startswith("https://") else G2B})
+                got.append(pre_item(it, hits, it.get("_got") or idx["received"]))
         got.sort(key=lambda x: (x["deadline"] or "9999", x["id"]))
         res = []
         bid_url = {(str(b.get("bidNtceNo", "")), str(b.get("bidNtceOrd", ""))): b.get("bidNtceDtlUrl") for b in idx["bids"]
