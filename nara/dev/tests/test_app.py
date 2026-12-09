@@ -1385,7 +1385,7 @@ class TestFavorites(TestPush):
         self.assertEqual((b["contact"], b["nfiles"], b["base"]), ("홍길동 02-000-0000", 1, 110000000))
         html = daily_mail._brief_html(full, rest, today)
         self.assertIn("입찰 준비 자료", html)
-        self.assertIn("공고문.hwp", html)
+        self.assertIn("공고문 내려받기", html)
         self.assertIn("https://www.g2b.go.kr/link/x", html)
         locked = favorites.briefs(nara_app, self.BIZ1, self.PHONE, today, results=False)[0]
         self.assertIn("월간·연간 요금제에서", daily_mail._brief_html(locked, [], today))

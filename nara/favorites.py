@@ -637,8 +637,10 @@ def brief(nid, saved=None, today=None, results=True):
         if m:
             low = _norm(it.get("sucsfbidLwltRate"))
             out["conds"].append("낙찰방법 %s%s" % (m, (" · 낙찰하한율 %s%%" % low) if low else ""))
+            out.update(sucs=m, low=low)
         if it.get("techAbltEvlRt") and it.get("bidPrceEvlRt"):
             out["conds"].append("평가 비중 기술 %s · 가격 %s" % (it["techAbltEvlRt"], it["bidPrceEvlRt"]))
+            out["weights"] = "기술 %s : 가격 %s" % (it["techAbltEvlRt"], it["bidPrceEvlRt"])
         c = [x for x in (_norm(it.get("cntrctCnclsMthdNm")), "업종 제한" if it.get("indstrytyLmtYn") == "Y" else "",
                          "공동수급 %s" % _norm(it.get("cmmnSpldmdMethdNm")) if it.get("cmmnSpldmdMethdNm") else "",
                          "지역의무 %s %s%%" % (_norm(it.get("jntcontrctDutyRgnNm1")), _norm(it.get("rgnDutyJntcontrctRt")))
@@ -646,6 +648,7 @@ def brief(nid, saved=None, today=None, results=True):
                          "예정가격 %s" % _norm(it.get("prearngPrceDcsnMthdNm")) if it.get("prearngPrceDcsnMthdNm") else "") if x]
         if c:
             out["conds"].append(" · ".join(c))
+        out["terms"] = c
         if it.get("dcmtgOprtnDt"):
             out["schedule"].insert(0, ("현장설명", _dt(it.get("dcmtgOprtnDt"))))
         files = [(_norm(it.get("ntceSpecFileNm%d" % i)), str(it.get("ntceSpecDocUrl%d" % i) or "")) for i in range(1, 11)]

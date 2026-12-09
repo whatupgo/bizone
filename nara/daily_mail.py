@@ -369,7 +369,7 @@ def _item_rows(items, kind, today, limit):
         t = ('<a href="%s" style="color:#140F3D;text-decoration:none;font-weight:600">%s</a>' % (_e(url), _e(title))) if url else _e(title)
         out.append('<tr><td style="padding:10px 8px 10px 0;vertical-align:top;width:56px">%s</td>'
                    '<td style="padding:10px 0;border-bottom:1px solid #E6E4F2"><div style="font-size:14px;line-height:1.45">%s</div>'
-                   '<div style="font-size:12px;color:#6B6890;margin-top:3px">%s</div></td></tr>' % (badge, t, _e(meta)))
+                   '<div style="font-size:12px;color:#55516E;margin-top:3px">%s</div></td></tr>' % (badge, t, _e(meta)))
     return "".join(out)
 
 
@@ -382,83 +382,115 @@ def _fav_html(fav):
         '<tr><td style="padding:9px 0;border-top:1px solid #EFE3B8;vertical-align:top;width:64px">'
         '<span style="display:inline-block;padding:2px 8px;border-radius:999px;background:%s;color:#FFFFFF;font-size:11px;font-weight:700;white-space:nowrap">%s</span></td>'
         '<td style="padding:9px 0 9px 8px;border-top:1px solid #EFE3B8;font-size:14px;line-height:1.5">'
-        '<b>%s</b><div style="font-size:12px;color:#6B6890">%s</div></td></tr>'
+        '<b>%s</b><div style="font-size:12px;color:#55516E">%s</div></td></tr>'
         % (colors.get(x["tag"], "#E5484D"), _e(x["tag"]), _e(x["title"]), _e(x.get("text", ""))) for x in fav)
     return ('<div style="margin:22px 0 0;padding:14px 16px 6px;border-radius:12px;background:#FFF9E6;border:1px solid #F2E2A6">'
             '<div style="font-size:15px;font-weight:800;color:#140F3D">★ 내 즐겨찾기 소식</div>'
-            '<div style="font-size:12px;color:#6B6890;margin:2px 0 6px">앱에서 알림 받기로 찜한 공고예요. 급한 소식은 앱 푸시로도 바로 알려 드려요.</div>'
+            '<div style="font-size:12px;color:#55516E;margin:2px 0 6px">앱에서 알림 받기로 찜한 공고예요. 급한 소식은 앱 푸시로도 바로 알려 드려요.</div>'
             '<table role="presentation" width="100%%" cellspacing="0" cellpadding="0">%s</table></div>' % rows)
 
 
 def _brief_card(b, today):
-    """즐겨찾기 한 건의 입찰 준비 자료 카드 (favorites.brief)"""
+    """즐겨찾기 한 건의 입찰 준비 자료 카드 (favorites.brief) — 위 핵심 숫자 칸 3개, 아래 표(이름 | 값)"""
     import favorites
     won = favorites.won
+    INK, SUB, LINE, SOFT, BRAND = "#140F3D", "#4A4668", "#ECEAF5", "#F6F4FF", "#5B47F0"
     dd, left = dday(b.get("deadline"), today)
-    badge = ("의견 " if b["pre"] else "") + (dd or "")
-    sec = []
+    urgent = left is not None and 0 <= left <= URGENT_DAYS
+    badge = ("의견 " if b["pre"] else "") + (dd or "-")
 
-    def block(head, body):
-        sec.append('<div style="margin-top:12px"><div style="font-size:12px;font-weight:800;color:#5B47F0">%s</div>'
-                   '<div style="font-size:13px;line-height:1.7;color:#140F3D;margin-top:2px">%s</div></div>' % (head, body))
-    if b["schedule"]:
-        block("① 놓치면 안 되는 일정", "<br>".join("· %s <b>%s</b>" % (_e(l), _e(v)) for l, v in b["schedule"]))
-    rows = list(b["conds"])
-    if b.get("contact"):
-        rows.append("담당자 " + b["contact"])
-    files = ""
-    if b["files"]:
-        files = "<br>· 첨부 %d개: " % b["nfiles"] + " · ".join(
-            '<a href="%s" style="color:#5B47F0">%s</a>' % (_e(u), _e(n if len(n) <= 28 else n[:26] + "…")) for n, u in b["files"])
-        if b["nfiles"] > len(b["files"]):
-            files += " 외 %d개" % (b["nfiles"] - len(b["files"]))
-    if rows or files:
-        block("② 입찰 조건 한눈에" if not b["pre"] else "② 사전규격 확인할 것", "<br>".join("· " + _e(x) for x in rows) + files)
+    def tiles(cells, accent=BRAND):
+        tds = "".join('<td width="%d%%" style="padding:3px;vertical-align:top"><div style="background:%s;border-radius:10px;padding:10px 8px;text-align:center">'
+                      '<div style="font-size:12px;color:%s">%s</div><div style="font-size:16px;font-weight:800;color:%s;margin-top:3px;line-height:1.3">%s</div></div></td>'
+                      % (100 // len(cells), SOFT, SUB, _e(l), c or accent, _e(v)) for l, v, c in cells)
+        return '<table role="presentation" width="100%%" cellspacing="0" cellpadding="0" style="margin-top:12px"><tr>%s</tr></table>' % tds
+
+    def head(t):
+        return '<div style="margin-top:16px;padding-bottom:6px;border-bottom:2px solid %s;font-size:14px;font-weight:800;color:%s">%s</div>' % (BRAND, INK, t)
+
+    def rows(pairs):
+        trs = "".join('<tr><td style="padding:8px 10px 8px 0;border-bottom:1px solid %s;font-size:13px;color:%s;width:96px;vertical-align:top;white-space:nowrap">%s</td>'
+                      '<td style="padding:8px 0;border-bottom:1px solid %s;font-size:14px;color:%s;line-height:1.5">%s</td></tr>'
+                      % (LINE, SUB, _e(l), LINE, INK, v) for l, v in pairs if v)
+        return '<table role="presentation" width="100%%" cellspacing="0" cellpadding="0">%s</table>' % trs if trs else ""
+
+    sec = []
+    amt = won(b.get("amount")) if b.get("amount") else ""
+    sched = dict(b["schedule"])
+    # 핵심 숫자 칸
+    if b["pre"]:
+        cells = [("의견 등록 마감", sched.get("의견 등록 마감", "-"), "#E5484D" if urgent else None),
+                 (b.get("amount_label") or "배정예산", amt or "-", None),
+                 ("본공고", "올라옴" if any("이미" in x for x in b["conds"]) else "대기 중", "#0B8F72")]
+    else:
+        third = ("낙찰하한율", b["low"] + "%", None) if b.get("low") else \
+                ("평가 비중", b["weights"], None) if b.get("weights") else ("계약방법", b.get("method") or "-", None)
+        cells = [("입찰 마감", sched.get("입찰 마감", "-"), "#E5484D" if urgent else None),
+                 (b.get("amount_label") or "금액", amt or "-", None), third]
+    sec.append(tiles(cells))
+    # 일정·조건 표
+    pairs = [(l, "<b>%s</b>" % _e(v)) for l, v in b["schedule"] if l not in ("입찰 마감", "의견 등록 마감")]
+    if b["pre"]:
+        pairs += [("본공고", _e(x)) for x in b["conds"]]
+    else:
+        pairs += [("낙찰방법", _e(b.get("sucs", ""))), ("평가 비중", _e(b.get("weights", "")) if b.get("low") else ""),
+                  ("참가 조건", _e(" · ".join(b.get("terms") or [])))]
+    pairs.append(("담당자", _e(b.get("contact", ""))))
+    if b["nfiles"]:
+        first = b["files"][0]
+        pairs.append(("첨부", '<a href="%s" style="color:%s;font-weight:700">%s 내려받기</a>%s'
+                      % (_e(first[1]), BRAND, "규격서" if b["pre"] else "공고문",
+                         (' <span style="color:%s">외 %d개는 원문에서</span>' % (SUB, b["nfiles"] - 1)) if b["nfiles"] > 1 else "")))
+    t = rows(pairs)
+    if t:
+        sec.append(head("일정 · 조건") + t)
+    # 통계
     if b.get("locked"):
-        block("③ 이 기관 낙찰 경향 · 작년 같은 사업 · 참고 투찰 범위",
-              '<span style="color:#6B6890">월간·연간 요금제에서 보여 드려요. <a href="%s#renew" style="color:#5B47F0">연장신청 ›</a></span>' % HOME)
+        sec.append(head("이 기관 낙찰 경향 · 참고 투찰 범위") +
+                   '<div style="margin-top:8px;font-size:14px;color:%s">🔒 월간·연간 요금제에서 보여 드려요. <a href="%s#renew" style="color:%s;font-weight:700">연장신청 ›</a></div>' % (SUB, HOME, BRAND))
     else:
         st = b.get("stats")
         if st:
-            line = ["최근 12개월 %s 낙찰 %d건" % (st["cat"] or "", st["n"])]
-            if st.get("rateAvg"):
-                line.append("낙찰률 평균 %.2f%% · 가운데 값 %.2f%%" % (st["rateAvg"], st["rateMed"]))
-            if st.get("bidders"):
-                line.append("참가업체 보통 %.0f곳 · 1곳만 들어온 입찰 %.0f%%" % (st["bidders"], st["solo"] or 0))
+            sec.append(head("이 기관은 보통 어떻게 낙찰됐나 <span style=\"font-weight:400;font-size:12px;color:%s\">%s 낙찰 %d건 기준</span>"
+                            % (SUB, _e(st["cat"] or ""), st["n"])))
+            sec.append(tiles([("낙찰률 (가운데 값)", ("%.2f%%" % st["rateMed"]) if st.get("rateMed") else "-", None),
+                              ("참가업체 (보통)", ("%.0f곳" % st["bidders"]) if st.get("bidders") else "-", None),
+                              ("1곳만 입찰", ("%.0f%%" % st["solo"]) if st.get("solo") is not None else "-", None)], accent=INK))
             if st["top"]:
-                line.append("두 번 이상 낙찰된 곳: " + ", ".join("%s %d건" % (n, c) for n, c in st["top"]))
-            block("③ 이 기관은 보통 어떻게 낙찰됐나", "<br>".join("· " + _e(x) for x in line))
+                sec.append('<div style="margin-top:8px;font-size:13px;color:%s">자주 낙찰된 곳 · <b style="color:%s">%s</b></div>'
+                           % (SUB, INK, _e(", ".join("%s %d건" % (n, c) for n, c in st["top"]))))
         p = b.get("past")
         if p:
             bits = [x for x in (p.get("winner"), won(p.get("amount")), ("낙찰률 %.2f%%" % p["rate"]) if p.get("rate") else "",
                                 ("%d곳 참가" % p["bidders"]) if p.get("bidders") else "") if x]
-            block("④ 지난번 비슷한 사업", "· 「%s」 (%s 개찰)<br>&nbsp;&nbsp;→ %s" % (_e(p["title"]), _e(str(p.get("opened", ""))[:10]),
-                                                                          _e(" · ".join(bits))))
+            sec.append(head("지난번 비슷한 사업") +
+                       '<div style="margin-top:8px;font-size:14px;line-height:1.6;color:%s">%s <span style="color:%s;font-size:12px">(%s 개찰)</span><br><b>→ %s</b></div>'
+                       % (INK, _e(p["title"]), SUB, _e(str(p.get("opened", ""))[:10]), _e(" · ".join(bits))))
         if b.get("band"):
             lo, hi = b["band"]
-            block("⑤ 참고 투찰 범위",
-                  "· 추정가격+부가세 %s × 이 기관 낙찰률 가운데 절반(%.2f~%.2f%%)<br>&nbsp;&nbsp;→ <b>%s ~ %s</b> 근처에서 많이 낙찰됐어요"
-                  '<br><span style="font-size:11px;color:#6B6890">※ 지난 낙찰 통계로 본 참고값이에요. 실제 금액은 기초금액·복수예비가격·하한율로 정해지니 꼭 원문으로 확인하세요.</span>'
-                  % (_e(won(b["base"])), b["stats"]["rateLo"], b["stats"]["rateHi"], _e(won(lo)), _e(won(hi))))
-        elif not b["pre"] and b.get("price_weight") and b.get("stats"):
-            block("⑤ 참고", "· 가격 비중이 %s%%인 협상 계약이에요 — 금액보다 <b>제안서·기술평가</b>가 당락을 가려요." % _e(b["price_weight"]))
-    amt = won(b.get("amount")) if b.get("amount") else ""
-    head_sub = " · ".join(x for x in (b.get("agency", ""), ("%s %s" % (b.get("amount_label", ""), amt)) if amt else "",
-                                      b.get("method", "")) if x)
-    link = ('<a href="%s" style="display:inline-block;margin-top:14px;padding:8px 14px;border-radius:10px;background:#5B47F0;color:#FFFFFF;'
-            'font-size:13px;font-weight:700;text-decoration:none">%s ›</a>' % (_e(b["url"]), "규격서·원문 보기" if b["pre"] else "원문 보기")
-            if b.get("url") else "")
-    color = "#E5484D" if left is not None and 0 <= left <= URGENT_DAYS else "#5B47F0"
-    return ('<div style="margin-top:14px;padding:16px 18px;border-radius:14px;background:#FFFFFF;border:1px solid #E6E4F2">'
+            sec.append('<div style="margin-top:16px;padding:14px 16px;border-radius:12px;background:#E3F8F1;border:1px solid #A8E6D2">'
+                       '<div style="font-size:13px;font-weight:800;color:#0B8F72">💡 참고 투찰 범위</div>'
+                       '<div style="font-size:19px;font-weight:800;color:%s;margin-top:4px">%s ~ %s</div>'
+                       '<div style="font-size:12px;line-height:1.55;color:%s;margin-top:4px">추정가격+부가세 %s × 이 기관 낙찰률 가운데 절반(%.2f~%.2f%%). '
+                       '지난 통계로 본 참고값이에요 — 실제 금액은 기초금액·복수예비가격·하한율로 정해지니 꼭 원문을 확인하세요.</div></div>'
+                       % (INK, _e(won(lo)), _e(won(hi)), SUB, _e(won(b["base"])), b["stats"]["rateLo"], b["stats"]["rateHi"]))
+        elif not b["pre"] and b.get("price_weight") and b.get("stats") and not b.get("low"):
+            sec.append('<div style="margin-top:16px;padding:12px 16px;border-radius:12px;background:#E3F8F1;font-size:14px;color:%s">'
+                       '💡 가격 비중이 %s%%인 협상 계약이에요 — 금액보다 <b>제안서·기술평가</b>가 당락을 가려요.</div>' % (INK, _e(b["price_weight"])))
+    link = ('<a href="%s" style="display:block;margin-top:16px;padding:12px 0;border-radius:10px;background:%s;color:#FFFFFF;'
+            'font-size:15px;font-weight:700;text-decoration:none;text-align:center">%s ›</a>'
+            % (_e(b["url"]), BRAND, "규격서·원문 보기" if b["pre"] else "원문 보기") if b.get("url") else "")
+    return ('<div style="margin-top:16px;padding:18px 18px 20px;border-radius:14px;background:#FFFFFF;border:1px solid #DCD8EE">'
             '<table role="presentation" width="100%%" cellspacing="0" cellpadding="0"><tr>'
-            '<td style="vertical-align:top"><div style="font-size:11px;color:#6B6890">%s%s</div>'
-            '<div style="font-size:15px;font-weight:800;line-height:1.45;color:#140F3D;margin-top:2px">%s</div>'
-            '<div style="font-size:12px;color:#6B6890;margin-top:3px">%s</div></td>'
-            '<td style="vertical-align:top;text-align:right;width:70px"><span style="display:inline-block;padding:3px 9px;border-radius:999px;'
-            'background:%s;color:#FFFFFF;font-size:12px;font-weight:800;white-space:nowrap">%s</span></td></tr></table>'
+            '<td style="vertical-align:top"><span style="display:inline-block;padding:2px 8px;border-radius:6px;background:%s;color:%s;font-size:12px;font-weight:700">%s</span>'
+            '<div style="font-size:17px;font-weight:800;line-height:1.45;color:%s;margin-top:6px">%s</div>'
+            '<div style="font-size:13px;color:%s;margin-top:4px">%s</div></td>'
+            '<td style="vertical-align:top;text-align:right;width:76px"><span style="display:inline-block;padding:5px 10px;border-radius:999px;'
+            'background:%s;color:#FFFFFF;font-size:14px;font-weight:800;white-space:nowrap">%s</span></td></tr></table>'
             '%s%s</div>'
-            % ("사전규격" if b["pre"] else "입찰공고", (" · 공고번호 " + _e(b["no"])) if b.get("no") else "", _e(b["title"]), _e(head_sub),
-               color, _e(badge or "-"), "".join(sec), link))
+            % ("#E3F8F1" if b["pre"] else "#F1EFFF", "#0B8F72" if b["pre"] else BRAND, "사전규격" if b["pre"] else "입찰공고",
+               INK, _e(b["title"]), SUB, _e(" · ".join(x for x in (b.get("agency", ""), ("공고번호 " + b["no"]) if b.get("no") else "") if x)),
+               "#E5484D" if urgent else BRAND, _e(badge), "".join(sec), link))
 
 
 def _brief_html(full, rest, today):
@@ -467,12 +499,12 @@ def _brief_html(full, rest, today):
         return ""
     more = ""
     if rest:
-        more = ('<div style="margin-top:12px;font-size:13px;line-height:1.7;color:#140F3D">'
+        more = ('<div style="margin-top:14px;font-size:14px;line-height:1.8;color:#140F3D"><b>그 밖의 찜한 공고</b><br>'
                 + "<br>".join("· [%s] %s" % (_e(dday(d, today)[0] or "-"), _e(t)) for t, d in rest[:7])
                 + ("<br>· 외 %d건은 앱 ★즐겨찾기에서 볼 수 있어요." % (len(rest) - 7) if len(rest) > 7 else "") + "</div>")
     return ('<div style="margin:26px 0 0;padding:16px 16px 18px;border-radius:14px;background:#F6F4FF">'
-            '<div style="font-size:16px;font-weight:800;color:#140F3D">★ 내 즐겨찾기 공고 — 입찰 준비 자료</div>'
-            '<div style="font-size:12px;color:#6B6890;margin-top:2px">🔔 알림 받기로 찜한 공고 중 마감이 가까운 %d건을 자세히 정리했어요.</div>'
+            '<div style="font-size:18px;font-weight:800;color:#140F3D">📋 찜한 공고 입찰 준비 자료</div>'
+            '<div style="font-size:13px;color:#4A4668;margin-top:4px">🔔 알림 받기로 찜한 공고 중 마감이 가까운 %d건을 정리했어요.</div>'
             '%s%s</div>' % (len(full), "".join(_brief_card(b, today) for b in full), more))
 
 
@@ -512,7 +544,7 @@ def build_mail(rec, m, got, today, stop=None, fav=None, brief=None):
                   % (bizone.FREE_KEYWORDS, _e(" (적용 안 된 키워드: %s)" % ", ".join(cut)) if cut else "", HOME))
     tiles = "".join(
         '<td style="padding:4px"><div style="background:#F1EFFF;border-radius:12px;padding:14px 6px;text-align:center">'
-        '<div style="font-size:12px;color:#6B6890">%s</div><div style="font-size:26px;font-weight:800;color:%s;margin-top:2px">%s</div>'
+        '<div style="font-size:12px;color:#55516E">%s</div><div style="font-size:26px;font-weight:800;color:%s;margin-top:2px">%s</div>'
         '</div></td>' % (lbl, color, _e(v))
         for lbl, v, color in [("입찰공고", sm["bid"], "#5B47F0"), ("사전규격", sm["pre"], "#00A57A"),
                               ("낙찰결과", sm["award"], "#B07600"), ("마감 %d일 이내" % URGENT_DAYS, len(sm["urgent"]), "#E5484D")]
@@ -522,22 +554,22 @@ def build_mail(rec, m, got, today, stop=None, fav=None, brief=None):
         sec += ('<h3 style="font-size:15px;margin:26px 0 4px;color:#140F3D">마감 빠른 입찰공고</h3><table role="presentation" '
                 'width="100%%" cellspacing="0" cellpadding="0">%s</table>' % _item_rows(bids, "bid", today, 7))
         if len(bids) > 7:
-            sec += '<div style="font-size:12px;color:#6B6890;margin-top:6px">외 %d건은 첨부한 엑셀에 있어요.</div>' % (len(bids) - 7)
+            sec += '<div style="font-size:12px;color:#55516E;margin-top:6px">외 %d건은 첨부한 엑셀에 있어요.</div>' % (len(bids) - 7)
     if pres:
         sec += ('<h3 style="font-size:15px;margin:26px 0 4px;color:#140F3D">새 사전규격</h3><table role="presentation" '
                 'width="100%%" cellspacing="0" cellpadding="0">%s</table>' % _item_rows(pres, "pre", today, 5))
         if len(pres) > 5:
-            sec += '<div style="font-size:12px;color:#6B6890;margin-top:6px">외 %d건은 첨부한 엑셀에 있어요.</div>' % (len(pres) - 5)
+            sec += '<div style="font-size:12px;color:#55516E;margin-top:6px">외 %d건은 첨부한 엑셀에 있어요.</div>' % (len(pres) - 5)
     cond = "포함: %s" % ("전부" if m.get("all") else ", ".join(m.get("include") or []))
     if m.get("exclude"):
         cond += " / 제외: " + ", ".join(m["exclude"])
     cond += " / " + "·".join(m.get("kinds") or [])
     sec = _fav_html(fav) + (_brief_html(brief[0], brief[1], today) if brief else "") + sec
     intro = "찜해 두신 공고 소식을 알려 드려요." if only_fav else "오늘 조건에 맞는 공고를 정리해 드려요."
-    box = ('<span style="color:#6B6890">오늘은 조건에 맞는 새 공고가 없어 즐겨찾기 소식만 보내 드려요. 받는 조건 · %s</span>' % _e(cond)
+    box = ('<span style="color:#55516E">오늘은 조건에 맞는 새 공고가 없어 즐겨찾기 소식만 보내 드려요. 받는 조건 · %s</span>' % _e(cond)
            if only_fav else
            '📎 <b>전체 목록은 첨부한 엑셀</b>에 있어요 — 요약 · 입찰공고 · 사전규격 · 낙찰결과 시트.<br>'
-           '<span style="color:#6B6890">받는 조건 · %s</span>' % _e(cond))
+           '<span style="color:#55516E">받는 조건 · %s</span>' % _e(cond))
     if only_fav:
         tiles = ""
     body = (
@@ -548,8 +580,13 @@ def build_mail(rec, m, got, today, stop=None, fav=None, brief=None):
         '<table role="presentation" width="100%%" cellspacing="0" cellpadding="0" style="max-width:640px;background:#FFFFFF;border-radius:16px;'
         'border:1px solid #E6E4F2;overflow:hidden">'
         '<tr><td style="padding:18px 28px 16px;background:#FFFFFF">'
-        '<a href="%s" target="_blank" style="text-decoration:none;color:#140F3D;font-size:22px;font-weight:800">'
-        '<img src="%s" width="180" height="44" alt="원픽" style="display:block;border:0;outline:none;width:180px;height:44px"></a>'
+        '<table role="presentation" width="100%%" cellspacing="0" cellpadding="0"><tr><td style="vertical-align:middle">'
+        '<a href="%s" target="_blank" rel="noopener" style="display:inline-block;text-decoration:none;color:#140F3D;font-size:22px;font-weight:800">'
+        '<img src="%s" width="180" height="44" alt="원픽" border="0" style="display:block;border:0;outline:none;width:180px;height:44px"></a></td>'
+        # 메일 앱 중에는 그림을 누르면 링크 대신 그림 보기로 여는 곳(네이버 등)이 있어 글자 링크도 둠
+        '<td style="vertical-align:middle;text-align:right"><a href="%s" target="_blank" rel="noopener" '
+        'style="display:inline-block;padding:7px 12px;border-radius:999px;border:1px solid #DCD8EE;color:#5B47F0;font-size:13px;font-weight:700;'
+        'text-decoration:none;white-space:nowrap">홈페이지 ›</a></td></tr></table>'
         '</td></tr>'
         '<tr><td style="background:#5B47F0;background:linear-gradient(135deg,#5B47F0,#9D91FF);padding:24px 28px;color:#FFFFFF">'
         '<div style="font-size:13px;opacity:.85">원픽 조달정보 알림</div>'
@@ -561,12 +598,12 @@ def build_mail(rec, m, got, today, stop=None, fav=None, brief=None):
         '<div style="margin-top:24px;padding:14px 16px;border-radius:12px;background:#F1EFFF;font-size:13px;line-height:1.6">'
         '%s</div>'
         '</td></tr>'
-        '<tr><td style="padding:18px 28px;border-top:1px solid #E6E4F2;font-size:11px;line-height:1.6;color:#6B6890">'
+        '<tr><td style="padding:18px 28px;border-top:1px solid #E6E4F2;font-size:11px;line-height:1.6;color:#55516E">'
         '조건 변경·해지는 <a href="%s" style="color:#5B47F0">wonpick.kr</a> 에서 할 수 있어요. '
         '이 메일은 원픽 서비스 신청 회원에게 매일 저녁 발송됩니다.<br>'
         '원픽 조달정보 알림은 조달청·나라장터와 무관한 민간 서비스이며, 공고 내용은 반드시 원문(나라장터·LH·국방전자조달)으로 확인하세요.'
         '</td></tr></table></td></tr></table></body></html>'
-        % (_e(subject), HOME, LOGO, _e(when), _e(hello), _e(intro), tiles, renew, sec, box, HOME))
+        % (_e(subject), HOME, LOGO, HOME, _e(when), _e(hello), _e(intro), tiles, renew, sec, box, HOME))
     lines = ["%s, %s 맞춤 조달정보입니다." % (hello, when), "", " · ".join(parts), ""]
     if only_fav:
         lines = ["%s, %s 즐겨찾기 소식입니다." % (hello, when), ""]
