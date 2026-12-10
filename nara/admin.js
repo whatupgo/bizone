@@ -682,6 +682,100 @@ $("#pNotices").addEventListener("click", async e => {
   }
 });
 
+/* ---------- 💬 문의 · FAQ (support.py) ---------- */
+let SUP = {qna: [], faq: [], cats: [], sel: null};
+const SP_ST = {wait: ["답변 기다림", "p-wait"], answered: ["답변함", "p-on"], closed: ["닫힘", "p-off"]};
+async function loadSupport(keep){
+  const r = await get("api/admin/support");
+  if (!r.ok) { $("#spList").innerHTML = `<div class="empty">${esc(r.error || "불러오지 못했습니다")}</div>`; return; }
+  spSet(r, keep);
+}
+function spSet(r, keep){
+  SUP.qna = r.qna || []; SUP.faq = r.faq || []; SUP.cats = r.cats || [];
+  $("#supportBadge").textContent = r.waiting; $("#supportBadge").hidden = !r.waiting;
+  if (!$("#fqCat").options.length) $("#fqCat").innerHTML = SUP.cats.map(c => `<option>${esc(c)}</option>`).join("");
+  $("#spInfo").textContent = `답변 기다림 ${r.waiting}건 · 전체 ${SUP.qna.length}건`;
+  spList(); fqList();
+  if (keep && SUP.sel != null) spView(SUP.sel); else if (!keep) $("#spView").innerHTML = '<div class="empty">왼쪽에서 문의를 고르세요</div>';
+}
+function spList(){
+  const f = $("#spFilter").value, q = $("#spQ").value.trim();
+  const rows = SUP.qna.filter(x => (!f || x.status === f) && (!q || [x.company, x.name, x.code, ...x.msgs.map(m => m.text)].join(" ").includes(q)));
+  $("#spList").innerHTML = rows.length ? rows.map(x => `<div class="sp-row" data-sp="${x.id}" style="padding:10px 12px;border-radius:10px;cursor:pointer;border-bottom:1px solid var(--line);${SUP.sel == x.id ? "background:var(--soft,#F1EFFF)" : ""}">
+    <div style="display:flex;gap:6px;align-items:center"><span class="pill ${SP_ST[x.status][1]}">${SP_ST[x.status][0]}</span><b style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">#${x.id} ${esc(x.company)} · ${esc(x.name)}</b><small style="color:var(--muted)">${esc(x.updated.slice(5))}</small></div>
+    <div class="hint" style="margin:4px 0 0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">[${esc(x.cat)}] ${esc(x.msgs[x.msgs.length - 1].text)}</div></div>`).join("")
+    : '<div class="empty">해당 문의가 없습니다</div>';
+}
+function spView(id){
+  const x = SUP.qna.find(q => q.id == id); if (!x) { $("#spView").innerHTML = '<div class="empty">왼쪽에서 문의를 고르세요</div>'; return; }
+  SUP.sel = x.id; spList();
+  $("#spView").innerHTML = `<h3>#${x.id} · ${esc(x.cat)} <span class="pill ${SP_ST[x.status][1]}">${SP_ST[x.status][0]}</span></h3>
+    <p class="hint" style="margin-top:0">${esc(x.company)} (${esc(x.code)}) · ${esc(x.name)} · ${esc(x.phone)} · ${esc(x.plan || "")} · 처음 ${esc(x.created)}</p>
+    <div style="display:flex;flex-direction:column;gap:8px;max-height:380px;overflow:auto;margin-bottom:10px">${x.msgs.map(m => `<div style="align-self:${m.who === "admin" ? "flex-end" : "flex-start"};max-width:85%;background:${m.who === "admin" ? "var(--brand,#5B47F0)" : "#F4F3FA"};color:${m.who === "admin" ? "#fff" : "inherit"};padding:10px 12px;border-radius:12px;white-space:pre-wrap">${esc(m.text)}<div style="font-size:11px;opacity:.7;margin-top:4px">${m.who === "admin" ? "답변 " + esc(m.by || "") : "질문"} · ${esc(m.at)}</div></div>`).join("")}</div>
+    <textarea id="spAnswer" rows="4" maxlength="2000" placeholder="답변을 적으면 질문한 분 휴대폰으로 알림이 가요" style="width:100%;box-sizing:border-box"></textarea>
+    <div class="tools" style="margin-top:8px"><button class="btn sm" data-sp-faq="${x.id}">FAQ로 옮기기</button>
+      ${x.status !== "closed" ? `<button class="btn sm" data-sp-close="${x.id}">닫기</button>` : ""}<button class="btn sm" data-sp-del="${x.id}">삭제</button>
+      <span style="flex:1"></span><button class="btn primary" data-sp-answer="${x.id}">답변 보내기</button></div>`;
+}
+function fqList(){
+  $("#fqList").innerHTML = SUP.faq.length ? SUP.faq.map(f => `<tr${f.on === false ? ' style="opacity:.55"' : ""}><td>${esc(f.cat)}</td><td>${f.order || 0}</td>
+    <td><b>${esc(f.q)}</b><div class="hint" style="margin:2px 0 0;white-space:pre-wrap">${esc(f.a)}</div></td><td>${f.on === false ? "숨김" : "보임"}</td><td>${esc((f.updated || "").slice(0, 10))}</td>
+    <td style="white-space:nowrap"><button class="btn sm" data-fq-edit="${f.id}">수정</button><button class="btn sm" data-fq-del="${f.id}">삭제</button></td></tr>`).join("")
+    : '<tr><td colspan="6" class="empty">아직 FAQ 가 없습니다</td></tr>';
+}
+function fqReset(){
+  $("#fqId").value = ""; $("#fqQ").value = ""; $("#fqA").value = ""; $("#fqOrder").value = 0; $("#fqOn").checked = true;
+  $("#fqSave").textContent = "FAQ 추가"; $("#fqCancel").hidden = true;
+}
+$("#spFilter").onchange = spList; $("#spQ").oninput = spList; $("#spReload").onclick = () => loadSupport(true);
+$("#fqCancel").onclick = fqReset;
+$("#fqSave").onclick = async () => {
+  const r = await post("api/admin/faq/save", {id: $("#fqId").value, cat: $("#fqCat").value, q: $("#fqQ").value, a: $("#fqA").value,
+    order: +$("#fqOrder").value || 0, on: $("#fqOn").checked});
+  if (!r.ok) { alert(r.error || "저장하지 못했습니다"); return; }
+  toast($("#fqId").value ? "FAQ 를 고쳤어요" : "FAQ 를 넣었어요 — 앱에 바로 보여요"); fqReset(); spSet(r, true);
+};
+$("#pSupport").addEventListener("click", async e => {
+  const row = e.target.closest("[data-sp]"); if (row) { spView(row.dataset.sp); return; }
+  const an = e.target.closest("[data-sp-answer]");
+  if (an) {
+    const text = $("#spAnswer").value.trim(); if (!text) { $("#spAnswer").focus(); return; }
+    an.disabled = true;
+    const r = await post("api/admin/support/answer", {id: an.dataset.spAnswer, text});
+    an.disabled = false;
+    if (!r.ok) { alert(r.error || "보내지 못했습니다"); return; }
+    const p = r.pushed || {};
+    toast(p.sent ? `답변을 보냈어요 · 앱 알림 ${p.sent}대` : `답변을 저장했어요 (앱 알림 못 보냄${p.error ? ": " + p.error : ""} — 앱을 열면 보여요)`);
+    spSet(r, true); return;
+  }
+  const cl = e.target.closest("[data-sp-close]"), dl = e.target.closest("[data-sp-del]");
+  if (cl || dl) {
+    if (dl && !confirm("이 문의를 지울까요? 질문한 분 앱에서도 사라집니다.")) return;
+    const r = await post(cl ? "api/admin/support/close" : "api/admin/support/delete", {id: (cl || dl).dataset[cl ? "spClose" : "spDel"]});
+    if (!r.ok) { alert(r.error || "처리하지 못했습니다"); return; }
+    if (dl) SUP.sel = null;
+    spSet(r, !dl); toast(cl ? "닫았어요" : "지웠어요"); return;
+  }
+  const fq = e.target.closest("[data-sp-faq]");
+  if (fq) {
+    const x = SUP.qna.find(q => q.id == fq.dataset.spFaq); if (!x) return;
+    const ans = [...x.msgs].reverse().find(m => m.who === "admin");
+    fqReset(); $("#fqCat").value = x.cat; $("#fqQ").value = x.msgs[0].text.slice(0, 120); $("#fqA").value = ans ? ans.text : ($("#spAnswer").value || "");
+    $("#fqQ").scrollIntoView({behavior: "smooth", block: "center"}); $("#fqQ").focus(); toast("FAQ 칸에 채웠어요 — 다듬고 'FAQ 추가'를 누르세요"); return;
+  }
+  const fe = e.target.closest("[data-fq-edit]"), fd = e.target.closest("[data-fq-del]");
+  if (fe) {
+    const f = SUP.faq.find(x => x.id == fe.dataset.fqEdit); if (!f) return;
+    $("#fqId").value = f.id; $("#fqCat").value = f.cat; $("#fqQ").value = f.q; $("#fqA").value = f.a; $("#fqOrder").value = f.order || 0; $("#fqOn").checked = f.on !== false;
+    $("#fqSave").textContent = "고친 내용 저장"; $("#fqCancel").hidden = false; $("#fqQ").focus(); return;
+  }
+  if (fd) {
+    if (!confirm("이 FAQ 를 지울까요?")) return;
+    const r = await post("api/admin/faq/delete", {id: fd.dataset.fqDel});
+    if (!r.ok) alert(r.error || "지우지 못했습니다"); else { spSet(r, true); toast("지웠어요"); }
+  }
+});
+
 /* ---------- 홈페이지 방문 통계 (visits.py) ---------- */
 async function loadVisits(){
   const r = await get("api/admin/visits?days=" + $("#vsDays").value);
@@ -953,13 +1047,14 @@ document.querySelectorAll(".tab").forEach(t => t.onclick = () => {
   if (t.dataset.tab === "promo") loadPromo(true);
   if (t.dataset.tab === "partners") loadPartners();
   if (t.dataset.tab === "visits") loadVisits();
+  if (t.dataset.tab === "support") loadSupport(true);
   if (t.dataset.tab === "notices") loadNotices();
   if (t.dataset.tab === "notify") loadTelegram();
   if (t.dataset.tab === "mail") loadMail();
   $("#pgTitle").textContent = t.querySelector(".lbl").textContent; $("#pgDesc").textContent = t.dataset.desc || "";
   history.replaceState(null, "", "#" + t.dataset.tab);
 });
-loadTelegram(); loadMail(); loadSms(); loadPromo(); loadNotices();
+loadTelegram(); loadMail(); loadSms(); loadPromo(); loadNotices(); loadSupport();
 if (location.hash.length > 1) { const t = document.querySelector(`.tab[data-tab="${location.hash.slice(1)}"]`); if (t) t.click(); }
 $("#logout").onclick = async () => { await post("api/logout"); location.href = "login"; };
 get("api/me").then(r => { $("#me").textContent = r.user || ""; if ($("#acUser")) $("#acUser").value = r.user || ""; if (r.user) $("#meIcon").textContent = r.user.slice(0, 1).toUpperCase(); });

@@ -102,6 +102,8 @@ def drop_devices(na, bizno, phone=None):
             na.jwrite(_p("app_devices.json"), devs)
     import favorites
     favorites.drop_person(na, bizno, phone)                # 그 사람의 알림 즐겨찾기도
+    import support
+    support.drop_person(na, bizno, phone)                  # 그 사람의 1:1 문의도
     return len(gone)
 
 
@@ -659,6 +661,25 @@ def route(na, r, a):
             return rivals.add(na, rec, r.s("key"), r.s("name"), by=(user or {}).get("name") or "")
         if a == "rivals/remove" and r.method == "POST":
             return rivals.remove(na, rec, r.s("key"))
+    if a.startswith("support"):                   # 고객센터 FAQ + 1:1 문의 (support.py, 2026-12-10) — 본인 문의만
+        import support
+        phone = (user or {}).get("phone") or dev.get("phone") or rec.get("phone")
+        who = dict(user or {}, phone=phone)
+        if a == "support" and r.method == "GET":
+            return "200 OK", support.app_state(na, rec.get("bizno"), phone)
+        if r.method == "POST" and a in ("support/ask", "support/reply"):
+            if a.endswith("ask"):
+                st, out, msg = support.ask(na, rec, who, r.s("cat"), (r.body or {}).get("text") if isinstance(r.body, dict) else "")
+            else:
+                st, out, msg = support.reply(na, rec, who, r.s("id"), (r.body or {}).get("text") if isinstance(r.body, dict) else "")
+            if msg:
+                try:
+                    na.alert(msg, na.admin_url(r) + "#support")
+                except Exception:
+                    pass
+            return st, out
+        if r.method == "POST" and a in ("support/read", "support/close"):
+            return support.mark(na, rec, who, r.s("id"), close=a.endswith("close"))
     if a == "conditions" and r.method == "POST":
         return update_conditions(na, r, rec, user)
     if a == "logout" and r.method == "POST":

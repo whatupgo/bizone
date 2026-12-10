@@ -1554,3 +1554,67 @@ class TestRivals(TestPush):
         self.assertIn("5곳까지", r["json"]["error"])
         j = self.api("POST", "rivals/remove", tok, {"key": self.GAP})["json"]
         self.assertNotIn(self.GAP, [i["key"] for i in j["items"]])
+
+
+class TestSupport(TestPush):
+    """고객센터 (support.py) — 본인 문의만 보임(함께 쓰는 사람끼리도), 관리자 답변 → 그 사람 푸시·새 답변 표시, 이어 묻기·닫기, FAQ 공개 여부, 하루 한도"""
+    P2 = "010-2222-3333"
+
+    def test_flow(self):
+        fcm.set_config(json.dumps(service_account()))
+        tok = self.login()
+        self.api("POST", "fcm", tok, {"token": "fcm_" + "a" * 40, "enabled": True})
+        # 연간으로 바꾸고 직원 한 명 추가 → 직원도 로그인
+        rows = self.rows()
+        rows[0]["plan"], rows[0]["until"] = "연간", "2099-12-31"
+        nara_app.bizone.save_member_rows(rows, self.dir)
+        self.assertEqual(self.api("POST", "users/add", tok, {"name": "이몽룡", "phone": self.P2, "email": "lee@example.com"})["status"], 200)
+        self.code(phone=self.P2)
+        tok2 = self.verify(self.mail.code(), phone=self.P2)["json"]["token"]
+        self.api("POST", "fcm", tok2, {"token": "fcm_" + "b" * 40, "enabled": True})
+        # 묻기
+        self.assertEqual(self.api("POST", "support/ask", tok, {"cat": "알림·메일", "text": "짧음"})["status"], 400)
+        r = self.api("POST", "support/ask", tok, {"cat": "알림·메일", "text": "알림이 안 와요. 어떻게 하나요?"})
+        self.assertEqual(r["status"], 200, r["json"])
+        qid = r["json"]["asked"]
+        self.assertEqual([(q["cat"], q["status"]) for q in r["json"]["qna"]], [("알림·메일", "wait")])
+        self.assertEqual(self.api("POST", "support/ask", tok2, {"cat": "없는분류", "text": "직원 문의입니다 다섯자"})["json"]["qna"][0]["cat"], "기타")
+        # 본인 것만 — 직원은 대표 문의를 못 보고, 번호를 바꿔도 못 건드림
+        j2 = self.api("GET", "support", tok2)["json"]
+        self.assertEqual([q["msgs"][0]["text"] for q in j2["qna"]], ["직원 문의입니다 다섯자"])
+        self.assertEqual(self.api("POST", "support/reply", tok2, {"id": qid, "text": "끼어들기"})["status"], 404)
+        self.assertEqual(self.api("POST", "support/close", tok2, {"id": qid})["status"], 404)
+        # 관리자: 둘 다 보임, 연락처는 가림
+        a = self.admin()
+        ov = a.get("/nara/api/admin/support")["json"]
+        self.assertEqual(ov["waiting"], 2)
+        self.assertNotIn("1234-5678", json.dumps(ov["qna"], ensure_ascii=False))
+        r = a.post("/nara/api/admin/support/answer", {"id": qid, "text": "앱 설정에서 알림을 켜 주세요."})
+        self.assertEqual(r["status"], 200, r["json"])
+        self.assertEqual(r["json"]["pushed"]["sent"], 1)
+        p = [x for x in self.pushed if (x["data"] or {}).get("type") == "support"]
+        self.assertEqual([(x["token"][:5], x["data"]["qna_id"]) for x in p], [("fcm_a", str(qid))])   # 대표 기기에만
+        j = self.api("GET", "support", tok)["json"]
+        self.assertEqual((j["unread"], j["qna"][0]["status"], j["qna"][0]["msgs"][-1]["who"]), (1, "answered", "admin"))
+        self.assertEqual(self.api("POST", "support/read", tok, {"id": qid})["json"]["unread"], 0)
+        # 이어 묻기 → 다시 대기, 닫기
+        j = self.api("POST", "support/reply", tok, {"id": qid, "text": "켰는데도 안 와요"})["json"]
+        self.assertEqual(j["qna"][0]["status"], "wait")
+        self.assertEqual(self.api("POST", "support/close", tok, {"id": qid})["json"]["qna"][0]["status"], "closed")
+        # FAQ: 공개한 것만 앱에
+        a.post("/nara/api/admin/faq/save", {"cat": "알림·메일", "q": "알림이 안 와요", "a": "설정에서 켜 주세요", "on": True})
+        r = a.post("/nara/api/admin/faq/save", {"cat": "요금·연장", "q": "숨긴 질문", "a": "숨김", "on": False})
+        self.assertEqual(len(r["json"]["faq"]), 2)
+        self.assertEqual(a.post("/nara/api/admin/faq/save", {"q": "", "a": "x"})["status"], 400)
+        self.assertEqual([f["q"] for f in self.api("GET", "support", tok)["json"]["faq"]], ["알림이 안 와요"])
+        fid = [f for f in r["json"]["faq"] if f["q"] == "숨긴 질문"][0]["id"]
+        self.assertEqual(len(a.post("/nara/api/admin/faq/delete", {"id": fid})["json"]["faq"]), 1)
+        # 하루 한도
+        for i in range(9):
+            self.api("POST", "support/ask", tok, {"text": "한도 시험 문의 %d" % i})
+        self.assertEqual(self.api("POST", "support/ask", tok, {"text": "열한 번째 문의"})["status"], 429)
+        # 직원을 빼면 그 사람 문의도 지워짐
+        me = self.api("GET", "me", tok)["json"]["member"]
+        uid = [u["id"] for u in me["users"]["list"] if not u["owner"]][0]
+        self.api("POST", "users/remove", tok, {"id": uid})
+        self.assertEqual(sum(1 for q in a.get("/nara/api/admin/support")["json"]["qna"] if q["name"] == "이몽룡"), 0)

@@ -16,6 +16,7 @@
   <symbol id="i-db" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v6c0 1.66 3.58 3 8 3s8-1.34 8-3V5"/><path d="M4 11v6c0 1.66 3.58 3 8 3s8-1.34 8-3v-6"/></symbol>
   <symbol id="i-doc" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></symbol>
   <symbol id="i-send" viewBox="0 0 24 24"><path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/></symbol>
+  <symbol id="i-chat" viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/><path d="M8.5 10.5h7M8.5 13.5h4"/></symbol>
   <symbol id="i-mail" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></symbol>
   <symbol id="i-sms" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></symbol>
   <symbol id="i-phone" viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/></symbol>
@@ -37,6 +38,7 @@
     <button class="tab" role="tab" aria-selected="true" data-tab="members" data-desc="회원 조건·요금제·이용기간을 보고 고칩니다"><svg class="i"><use href="#i-users"/></svg><span class="lbl">회원 관리</span></button>
     <button class="tab" role="tab" aria-selected="false" data-tab="renewals" data-desc="홈페이지 연장신청 — 입금 확인 뒤 승인"><svg class="i"><use href="#i-renew"/></svg><span class="lbl">연장 신청</span><span class="badge" id="renewBadge" hidden>0</span></button>
     <button class="tab" role="tab" aria-selected="false" data-tab="cancels" data-desc="홈페이지 해지신청 — 승인하면 자동 수집에서 빠집니다"><svg class="i"><use href="#i-exit"/></svg><span class="lbl">해지 신청</span><span class="badge" id="waitBadge" hidden>0</span></button>
+    <button class="tab" role="tab" aria-selected="false" data-tab="support" data-desc="앱 1:1 문의에 답변하고(질문한 사람에게 푸시), 앱 고객센터에 보이는 FAQ 를 고칩니다"><svg class="i"><use href="#i-chat"/></svg><span class="lbl">문의 · FAQ</span><span class="badge" id="supportBadge" hidden>0</span></button>
     <button class="tab" role="tab" aria-selected="false" data-tab="visits" data-desc="홈페이지 방문·들어온 곳·신청 전환 — 서버에서 하루 단위로만 셈(IP 저장 안 함)"><svg class="i"><use href="#i-chart"/></svg><span class="lbl">방문 통계</span></button>
     <h6>데이터</h6>
     <button class="tab" role="tab" aria-selected="false" data-tab="reports" data-desc="연간 회원 월간 낙찰 결과 리포트"><svg class="i"><use href="#i-chart"/></svg><span class="lbl">낙찰 리포트</span></button>
@@ -263,6 +265,34 @@
     <div class="tablewrap"><table style="min-width:860px"><thead><tr><th>상태</th><th>종류</th><th>대상</th><th>제목</th><th>보이는 기간</th><th>올린 사람</th><th></th></tr></thead><tbody id="ntList"></tbody></table></div>
     <p class="hint">올린 공지는 앱 <b>맞춤 알림 맨 위 띠</b>와 <b>설정 → 공지사항</b>에 보이고, 대상 사이트를 고르면 그 사이트 공고의 <b>상세·원문 화면</b>에도 안내가 붙습니다.
       자동 점검이 '응답 없음'으로 본 사이트는 공지가 없어도 앱에 자동 안내가 뜨고, 다시 응답하면 저절로 사라집니다(텔레그램으로도 알려 드려요).</p>
+  </section>
+
+  <section id="pSupport" hidden>
+    <div class="tools">
+      <select id="spFilter"><option value="wait">답변 기다림</option><option value="answered">답변함</option><option value="closed">닫힘</option><option value="">전체</option></select>
+      <input id="spQ" placeholder="회사·이름·내용 검색" style="min-width:220px">
+      <button class="btn" id="spReload">↻</button>
+      <span class="hint" style="margin:0" id="spInfo"></span>
+    </div>
+    <div style="display:grid;grid-template-columns:minmax(280px,1fr) 1.4fr;gap:14px;align-items:start" class="sp-grid">
+      <div class="kcard" style="padding:10px"><div id="spList" style="max-height:620px;overflow:auto"><div class="empty">불러오는 중…</div></div></div>
+      <div class="kcard" id="spView"><div class="empty">왼쪽에서 문의를 고르세요</div></div>
+    </div>
+    <div class="kcard" style="margin-top:18px">
+      <h3 id="fqFormTitle">❓ 자주 묻는 질문(FAQ) — 앱 고객센터에 보입니다</h3>
+      <input type="hidden" id="fqId">
+      <div class="tools" style="margin-bottom:8px">
+        <select id="fqCat"></select>
+        <input id="fqQ" placeholder="질문 (예: 알림이 오지 않아요)" maxlength="120" style="flex:1;min-width:260px">
+        <label>순서 <input id="fqOrder" type="number" value="0" style="width:70px"></label>
+        <label><input type="checkbox" id="fqOn" checked> 앱에 보이기</label>
+      </div>
+      <textarea id="fqA" rows="4" maxlength="2000" placeholder="답변" style="width:100%;box-sizing:border-box"></textarea>
+      <div class="tools" style="margin-top:8px"><span style="flex:1"></span>
+        <button class="btn" id="fqCancel" hidden>수정 취소</button><button class="btn primary" id="fqSave">FAQ 추가</button></div>
+      <div class="tablewrap" style="margin-top:10px"><table style="min-width:760px"><thead><tr><th>분류</th><th>순서</th><th>질문</th><th>앱</th><th>고친 날</th><th></th></tr></thead><tbody id="fqList"></tbody></table></div>
+      <p class="hint">분류 순서 → 순서 숫자(작은 것 먼저) 대로 앱에 보입니다. 문의 화면의 <b>'FAQ로 옮기기'</b>를 누르면 질문·답변이 이 칸에 채워져요(회사·이름은 안 옮겨짐). 끝난 문의는 마지막 글 뒤 1년이 지나면 자동으로 지워집니다.</p>
+    </div>
   </section>
 
   <section id="pVisits" hidden>

@@ -510,3 +510,11 @@ python dev\seed.py --reset   # dev/data 초기화
   data {type:rival, notice_id, notice(앱 모양 JSON)}, 제목 "🏆 경쟁사 낙찰 · 회사", 본문 "공고명 — 금액 · 낙찰률 · N개사 참가 · 처음 낙찰한 기관"(그 기관 낙찰이 history.db 에 처음일 때). LH 는 RANK1 표시 그대로
 - 매일 메일 '🏆 경쟁사 낙찰'(최근 3일 안 보낸 것, 맞춤 공고 0건이어도 보냄, 보낸 건 mailed) · 엑셀 '경쟁사 낙찰' 시트(최근 7일, `sheet_items`). 관리자 통계 `rivals.stats`(아직 화면 없음)
 - 테스트 `TestRivals`
+
+## 고객센터 1:1 문의 · FAQ (`support.py`, 2026-12-10)
+- **문의는 본인 것만**(사업자번호 + 그 사람 연락처, 함께 쓰는 사람끼리도 서로 못 봄). `data/support_qna.json` {id, bizno, phone, code, company, name, plan, cat, status wait|answered|closed, created, updated, unread, msgs[{who user|admin, text, at, by}]}
+- 앱 API: `GET app/support`({cats, maxText, faq(공개만), qna, unread}) · `POST support/ask {cat, text}`(5~1,000자, 분류 없으면 '기타', 사람당 하루 10건 429, 응답 `asked`) · `support/reply {id, text}`(남의 것 404, 다시 대기) · `support/read {id}` · `support/close {id}`. 새 문의·이어 묻기는 텔레그램(관리자 `#support` 링크)
+- 관리자 '💬 문의 · FAQ' 탭(`data-tab="support"`, 배지 = 답변 기다림 수): `GET api/admin/support`(기다림 오래된 것 먼저, 연락처 가림) · `support/answer {id, text}` → 그 사람 기기에만 푸시(data type=support, qna_id, 응답 `pushed`) · `support/close|delete {id}` · `faq/save {id?, cat, q, a, order, on}` · `faq/delete {id}`. 'FAQ로 옮기기' = 화면에서 질문·마지막 답변을 FAQ 칸에 채움(회사·이름 안 옮김)
+- FAQ `data/support_faq.json`: 분류 순서(`CATS`) → order → id. 홈페이지 FAQ 는 SEO 때문에 정적 그대로(따로 관리)
+- 보관: 끝난(대기 아닌) 문의는 마지막 글 뒤 365일 지나면 저장 때 정리, 회원 삭제·함께 쓰는 사람 빼기(`drop_devices`) 때 삭제. 개인정보처리방침에 같은 내용. 사진 첨부 없음
+- 테스트 `TestSupport`

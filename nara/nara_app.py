@@ -707,6 +707,28 @@ def admin_api(r, a, me):
         except ValueError as e:
             return "400 Bad Request", {"ok": False, "error": str(e)}
         return "404 Not Found", {"ok": False, "error": "없는 기능입니다."}
+    if a.startswith("support") or a.startswith("faq/"):   # 💬 문의 · FAQ — support.py
+        import support
+        na = sys.modules[__name__]
+        try:
+            if a == "support" and r.method == "GET":
+                return "200 OK", support.overview(na)
+            if r.method == "POST":
+                if a == "support/answer":
+                    it, pushed = support.answer(na, r.s("id"), (r.body or {}).get("text", ""), me["name"])
+                    return "200 OK", dict(support.overview(na), pushed=pushed)
+                if a in ("support/close", "support/delete"):
+                    support.admin_close(na, r.s("id"), delete=a.endswith("delete"))
+                    return "200 OK", support.overview(na)
+                if a == "faq/save":
+                    support.faq_save(na, r.body if isinstance(r.body, dict) else {}, me["name"])
+                    return "200 OK", support.overview(na)
+                if a == "faq/delete":
+                    support.faq_delete(na, r.s("id"))
+                    return "200 OK", support.overview(na)
+        except ValueError as e:
+            return "400 Bad Request", {"ok": False, "error": str(e)}
+        return "404 Not Found", {"ok": False, "error": "없는 기능입니다."}
     if a.startswith("promo"):                     # 📣 홍보 현황 (PC 블로그·쇼츠·카드뉴스) — promo.py
         import promo
         try:
@@ -926,6 +948,11 @@ def admin_api(r, a, me):
         try:                                                           # 경쟁사 목록·소식도 (rivals.py)
             import rivals
             rivals.drop_company(sys.modules[__name__], gone.get("bizno"))
+        except Exception:
+            pass
+        try:                                                           # 1:1 문의도 (support.py)
+            import support
+            support.drop_person(sys.modules[__name__], gone.get("bizno"))
         except Exception:
             pass
         return "200 OK", {"ok": True}
