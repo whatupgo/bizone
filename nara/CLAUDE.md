@@ -502,3 +502,11 @@ python dev\seed.py --reset   # dev/data 초기화
 - **개찰결과 즐겨찾기 = 비슷한 공고 알림**(12-09): 앱이 agency·demand 도 보냄 → `check()` 가 오늘·어제 새 입찰공고(취소 제외)·사전규격 중 기관 이름이 겹치고 공고명 글자쌍 50%(`SIMILAR_MIN`) 이상, 찜한 공고 자신은 빼고, 찜한 날부터 `SIMILAR_DAYS`(365)
   → 소식 type `similar`(키 `sim:<찜 id>:<새 id>`), 푸시 data event=similar + notice JSON(기록 파일엔 안 남김), 즐겨찾기는 옮기지 않음. 메일 태그 '비슷한 공고'. 사전규격 앱 모양은 `app_api.pre_item`
 - 테스트 `TestFavorites`
+
+## 경쟁사 낙찰 알림 (`rivals.py`, 2026-12-10) — 월간 5곳·연간 20곳, 무료는 잠금
+- 회사 단위 목록(함께 쓰는 사람과 같이 씀) `data/app_rivals.json` {bizno: {items: {key: {name, added, by}}}}. key = 사업자번호 숫자 10자리(없으면 '~'+이름). 우리 회사·한도 넘음은 400, 무료 403. 회원 삭제 때 `drop_company`
+- 앱 API: `GET app/rivals`(max·locked·items[최근 12개월 n·amount·last·agencies]·wins = 최근 30일 낙찰 앱 개찰결과 모양) · `GET rivals/search?q=` · `GET rivals/suggest`(관심 키워드 공고 낙찰 많은 회사 TOP5, `hits`) · `POST rivals/add {key,name}` · `rivals/remove {key}`. 검색·추천은 회원당 1시간 60회(`RIVAL_RATE`)
+- 알림: `app_api.push_new` 에서 즐겨찾기 다음 `rivals.check()` — 오늘·어제 app_index 낙찰 중 등록한 경쟁사 → 소식 `data/app_rival_events.json`(같은 낙찰 한 번, 30일) + 회사 모든 활성 기기 푸시
+  data {type:rival, notice_id, notice(앱 모양 JSON)}, 제목 "🏆 경쟁사 낙찰 · 회사", 본문 "공고명 — 금액 · 낙찰률 · N개사 참가 · 처음 낙찰한 기관"(그 기관 낙찰이 history.db 에 처음일 때). LH 는 RANK1 표시 그대로
+- 매일 메일 '🏆 경쟁사 낙찰'(최근 3일 안 보낸 것, 맞춤 공고 0건이어도 보냄, 보낸 건 mailed) · 엑셀 '경쟁사 낙찰' 시트(최근 7일, `sheet_items`). 관리자 통계 `rivals.stats`(아직 화면 없음)
+- 테스트 `TestRivals`

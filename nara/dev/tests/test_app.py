@@ -1434,3 +1434,123 @@ class TestFavorites(TestPush):
         import favorites
         self.assertEqual([favorites.won(v) for v in (320000000, 100000000, 45000000, 9500000, 0, 123456789)],
                          ["3억 2천만원", "1억원", "4,500만원", "950만원", "", "1억 2,345만원"])
+
+
+class TestRivals(TestPush):
+    """경쟁사 낙찰 알림 (rivals.py) — 무료 잠금 · 추천·검색·등록 · 새 낙찰 푸시(처음 낙찰한 기관) · 매일 메일 칸 · 엑셀 시트"""
+    GAP, EUL = "1112223333", "4445556666"
+
+    def setUp(self):
+        super().setUp()
+        import gzip
+        import history
+        history.reset_cache()
+        self.addCleanup(history.reset_cache)
+        today = datetime.date.today()
+        d1, d2 = today - datetime.timedelta(days=5), today - datetime.timedelta(days=45)
+
+        def aw(no, title, inst, winner, biz, amt, d):
+            return {"bidNtceNo": no, "bidNtceOrd": "000", "bidNtceNm": title, "dminsttNm": inst, "bidwinnrNm": winner,
+                    "bidwinnrBizno": biz, "sucsfbidAmt": str(amt), "sucsfbidRate": "88.5", "prtcptCnum": "7",
+                    "rlOpengDt": d.strftime("%Y-%m-%d 10:00:00")}
+        for d, items in ((d1, [aw("A1", "가나시 정보화 유지보수", "가나시", "갑정보(주)", self.GAP, 300000000, d1),
+                               aw("A2", "다라청 정보화 전략", "다라청", "갑정보(주)", self.GAP, 100000000, d1),
+                               aw("A3", "청사 청소 용역", "다라청", "을청소", self.EUL, 50000000, d1)]),
+                         (d2, [aw("A4", "마바시 유지보수 사업", "마바시", "을청소", self.EUL, 80000000, d2)])):
+            folder = os.path.join(TMP, "awards", "servc")
+            os.makedirs(folder, exist_ok=True)
+            path = os.path.join(folder, d.strftime("%Y%m") + ".json.gz")
+            old = {"fetched": {}, "days": {}}
+            if os.path.exists(path):
+                with gzip.open(path, "rt", encoding="utf-8") as f:
+                    old = json.load(f)
+            old["fetched"][d.strftime("%Y%m%d")] = d.strftime("%Y%m%d")
+            old["days"].setdefault(d.strftime("%Y%m%d"), []).extend(items)
+            with gzip.open(path, "wt", encoding="utf-8") as f:
+                json.dump(old, f, ensure_ascii=False)
+
+    def tearDown(self):
+        import shutil
+        shutil.rmtree(os.path.join(TMP, "awards"), ignore_errors=True)
+        try:
+            os.remove(os.path.join(TMP, "history.db"))
+        except OSError:
+            pass
+        super().tearDown()
+
+    def test_flow(self):
+        import rivals
+        fcm.set_config(json.dumps(service_account()))
+        tok = self.login()
+        self.api("POST", "fcm", tok, {"token": "fcm_" + "a" * 40, "enabled": True})
+        # 무료: 잠금
+        j = self.api("GET", "rivals", tok)["json"]
+        self.assertTrue(j["locked"] and j["renew"])
+        self.assertEqual(self.api("POST", "rivals/add", tok, {"key": self.GAP})["status"], 403)
+        self.assertEqual(self.api("GET", "rivals/search?q=" + nara_app.quote("갑정보"), tok)["status"], 403)
+        rows = nara_app.bizone.member_rows(self.dir)
+        rows[0]["plan"] = "월간"
+        nara_app.bizone.save_member_rows(rows, self.dir)
+        j = self.api("GET", "rivals", tok)["json"]
+        self.assertEqual((j["locked"], j["max"], j["items"]), (False, 5, []))
+        # 추천: 관심 키워드(정보화·유지보수) 낙찰을 많이 딴 회사 먼저
+        sug = self.api("GET", "rivals/suggest", tok)["json"]["items"]
+        self.assertEqual([(s["name"], s["hits"]) for s in sug], [("갑정보(주)", 2), ("을청소", 1)])
+        self.assertEqual(sug[0]["bizno"], "111-22-23333")
+        # 검색
+        found = self.api("GET", "rivals/search?q=" + nara_app.quote("갑정보"), tok)["json"]["items"]
+        self.assertEqual([(f["key"], f["n"], f["agencies"][:1]) for f in found], [(self.GAP, 2, ["가나시"])])
+        # 등록 (우리 회사는 안 됨)
+        self.assertEqual(self.api("POST", "rivals/add", tok, {"key": nara_app.bizone.re.sub(r"\D", "", self.BIZ1)})["status"], 400)
+        j = self.api("POST", "rivals/add", tok, {"key": self.GAP, "name": "아무 이름"})["json"]
+        self.assertEqual([(i["key"], i["name"], i["n"]) for i in j["items"]], [(self.GAP, "갑정보(주)", 2)])
+        self.assertEqual([w["title"] for w in j["wins"]], ["다라청 정보화 전략", "가나시 정보화 유지보수"]
+                         if j["wins"][0]["title"].startswith("다라청") else ["가나시 정보화 유지보수", "다라청 정보화 전략"])
+        # 오늘 새 낙찰: 갑정보 → 처음 보는 기관 / 을청소(등록 안 함) → 무시
+        day = datetime.date.today().strftime("%Y%m%d")
+        self.raw(day, bids=[], awards=[
+            {"_구분": "용역", "bidNtceNo": "N1", "bidNtceOrd": "000", "bidClsfcNo": "0", "rbidNo": "000", "bidNtceNm": "새기관 정보시스템 구축",
+             "dminsttNm": "새기관", "bidwinnrNm": "갑정보(주)", "bidwinnrBizno": "111-22-23333", "sucsfbidAmt": "324000000",
+             "sucsfbidRate": "87.9", "prtcptCnum": "8", "rlOpengDt": datetime.date.today().strftime("%Y-%m-%d 11:00:00")},
+            {"_구분": "용역", "bidNtceNo": "N2", "bidNtceOrd": "000", "bidNtceNm": "다른 낙찰", "dminsttNm": "다라청",
+             "bidwinnrNm": "을청소", "bidwinnrBizno": self.EUL, "sucsfbidAmt": "1000"}])
+        res = nara_app.app_api.push_new(nara_app, datetime.date.today())
+        self.assertEqual((res["rival"]["events"], res["rival"]["sent"]), (1, 1), res)
+        p = [x for x in self.pushed if (x["data"] or {}).get("type") == "rival"][0]
+        self.assertEqual(p["title"], "🏆 경쟁사 낙찰 · 갑정보(주)")
+        self.assertEqual(p["body"], "새기관 정보시스템 구축 — 3억 2,400만원 · 낙찰률 87.9% · 8개사 참가 · 처음 낙찰한 기관")
+        self.assertEqual(json.loads(p["data"]["notice"])["winner"], "갑정보(주)")
+        self.assertEqual(nara_app.app_api.push_new(nara_app, datetime.date.today())["rival"]["events"], 0)   # 같은 낙찰 한 번
+        self.assertIn("새기관 정보시스템 구축", [w["title"] for w in self.api("GET", "rivals", tok)["json"]["wins"]])
+        # 매일 메일: 맞춤 공고 0건이어도 경쟁사 소식이 있으면 보냄, 보낸 소식은 다시 안 넣음
+        sent = []
+
+        def fake_send(to, subject, text, html=None, attachments=None):
+            sent.append({"subject": subject, "html": html, "text": text})
+        mres = {"results": [{"code": "000001", "mail": {"file": "none.xlsx"}, "bid": {"count": 0}}]}
+        with mock.patch.object(mail, "configured", lambda: True), mock.patch.object(mail, "send", fake_send), \
+                mock.patch.object(mail, "load", lambda: {"daily_on": True}):
+            out = daily_mail.send_daily(mres, today=datetime.date.today())
+            self.assertEqual((out["sent"], out.get("rival")), (1, 1), out)
+            self.assertIn("경쟁사 낙찰 1건", sent[0]["subject"])
+            self.assertIn("🏆 경쟁사 낙찰", sent[0]["html"])
+            self.assertIn("처음 낙찰한 기관", sent[0]["text"])
+            os.remove(os.path.join(TMP, "mail_daily.json"))
+            out = daily_mail.send_daily(mres, today=datetime.date.today())
+        self.assertEqual((out["sent"], out["noItems"]), (0, 1))
+        # 엑셀 '경쟁사 낙찰' 시트
+        path = os.path.join(TMP, "rv.xlsx")
+        m = nara_app.bizone.plan_limit(nara_app.bizone.load_members(self.dir)[0][0])
+        daily_mail.write_member_book(path, m, {"bid": [], "rival": rivals.sheet_items(m["bizno"])}, datetime.date.today(), "기간", "")
+        import zipfile
+        with zipfile.ZipFile(path) as z:
+            wb = z.read("xl/workbook.xml").decode("utf-8")
+        self.assertIn('name="경쟁사 낙찰"', wb)
+        # 등록 한도 (월간 5곳)
+        for i in range(4):
+            self.assertEqual(self.api("POST", "rivals/add", tok, {"key": "99900000%02d" % i, "name": "회사%d" % i})["status"], 200)
+        r = self.api("POST", "rivals/add", tok, {"key": "9990000099", "name": "여섯째"})
+        self.assertEqual(r["status"], 400)
+        self.assertIn("5곳까지", r["json"]["error"])
+        j = self.api("POST", "rivals/remove", tok, {"key": self.GAP})["json"]
+        self.assertNotIn(self.GAP, [i["key"] for i in j["items"]])

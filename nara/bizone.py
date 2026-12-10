@@ -446,7 +446,7 @@ def _member(rec, row_no):
          "include": [w for w in inc if w != "*"][:30], "exclude": exc[:30], "pre": _yes(rec.get("pre")),
          "active": _yes(rec.get("active")) and not _yes(rec.get("cancelled"), False), "memo": rec.get("memo", ""),
          "plan": (rec.get("plan") or "").strip(), "joined": (rec.get("joined") or "").strip(),
-         "until": (rec.get("until") or "").strip()}
+         "until": (rec.get("until") or "").strip(), "bizno": re.sub(r"\D", "", str(rec.get("bizno") or ""))}
     if not m["name"]:
         errs.append("업체명이 없습니다")
     if not m["include"] and not m["all"]:
@@ -1380,6 +1380,14 @@ def run(folder=None, now=None, scheduled=False, apis=None):
                 got[kind_key] = rows
             # 회원 메일 첨부용: 입찰공고·사전규격·낙찰결과를 한 파일에 꾸며서 (요약 시트 포함)
             import daily_mail
+            if m.get("results") is not False and m.get("bizno"):     # 경쟁사 낙찰 최근 7일 (rivals.py) → '경쟁사 낙찰' 시트
+                try:
+                    import rivals
+                    rv = rivals.sheet_items(m["bizno"], now.date())
+                    if rv:
+                        got["rival"] = rv
+                except Exception:
+                    pass
             daily_mail.write_member_book(os.path.join(cdir, mail_name), m, got, now.date(), period, cond)
             r["mail"] = {"file": mail_name}
         except OSError as e:

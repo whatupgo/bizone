@@ -73,6 +73,7 @@ def _h(*parts):
 # ======================================================================= 회원
 find_member = bizone.find_member
 USERS_RATE = (10, 3600)                         # 함께 쓰는 사람 추가·삭제: 회원당 1시간 10회
+RIVAL_RATE = (60, 3600)                         # 경쟁사 검색·추천: 회원당 1시간 60회
 
 
 def _user_of(rec, dev):
@@ -427,6 +428,25 @@ def pre_item(it, hits, received):
             "url": url if url.startswith("https://") else G2B}
 
 
+def result_id(it):
+    return "r:%s-%s-%s-%s" % (it.get("bidNtceNo", ""), it.get("bidNtceOrd", ""), it.get("bidClsfcNo", ""), it.get("rbidNo", ""))
+
+
+def result_item(it, hits, received, bid_url=None):
+    """낙찰정보 원본 한 줄 → 앱 개찰결과 모양 (notices · 경쟁사 낙찰 알림 rivals 가 같이 씀)"""
+    return {"id": result_id(it), "kind": "result", "cat": it.get("_구분", ""), "title": str(it.get("bidNtceNm", "")).strip(),
+            "agency": it.get("ntceInsttNm") or it.get("dminsttNm", ""), "demand": it.get("dminsttNm", ""),
+            "no": notice_no(it), "source": it.get("_출처") or "나라장터",
+            "amount": bizone.item_amount(it) or None, "rate": _num(it.get("sucsfbidRate")),
+            "winner": str(it.get("bidwinnrNm", "")).strip(), "winnerBizno": _digits(it.get("bidwinnrBizno")),
+            "bidders": _int(it.get("prtcptCnum")),
+            "method": "", "deadline": "", "opening": _t(it.get("rlOpengDt")), "posted": _t(it.get("rlOpengDt")),
+            "keywords": [h for h in hits if h != "*"], "received": received,
+            "url": (bid_url or {}).get((str(it.get("bidNtceNo", "")), str(it.get("bidNtceOrd", ""))))
+                   or (it.get("bidNtceDtlUrl") if it.get("_출처") else "")      # LH·방위사업청 낙찰은 기관 링크
+                   or (G2B if it.get("_출처") else bid_link(it.get("bidNtceNo"), it.get("bidNtceOrd")))}
+
+
 def notices(rec, days=DEFAULT_DAYS, today=None):
     """회원 조건에 맞는 최근 days 일 공고 (최신 수집일 먼저, 같은 날은 마감 빠른 순) — 무료 요금제 제한(plan_limit) 적용"""
     m = bizone.plan_limit(bizone._member(rec, 0))
@@ -465,21 +485,11 @@ def notices(rec, days=DEFAULT_DAYS, today=None):
             hits = bizone.match(m, it, "bidNtceNm")
             if hits is None:
                 continue
-            nid = "r:%s-%s-%s-%s" % (it.get("bidNtceNo", ""), it.get("bidNtceOrd", ""), it.get("bidClsfcNo", ""), it.get("rbidNo", ""))
+            nid = result_id(it)
             if nid in seen:
                 continue
             seen.add(nid)
-            res.append({"id": nid, "kind": "result", "cat": it.get("_구분", ""), "title": str(it.get("bidNtceNm", "")).strip(),
-                        "agency": it.get("ntceInsttNm") or it.get("dminsttNm", ""), "demand": it.get("dminsttNm", ""),
-                        "no": notice_no(it), "source": it.get("_출처") or "나라장터",
-                        "amount": bizone.item_amount(it) or None, "rate": _num(it.get("sucsfbidRate")),
-                        "winner": str(it.get("bidwinnrNm", "")).strip(), "winnerBizno": _digits(it.get("bidwinnrBizno")),
-                        "bidders": _int(it.get("prtcptCnum")),
-                        "method": "", "deadline": "", "opening": _t(it.get("rlOpengDt")), "posted": _t(it.get("rlOpengDt")),
-                        "keywords": [h for h in hits if h != "*"], "received": it.get("_got") or idx["received"],
-                        "url": bid_url.get((str(it.get("bidNtceNo", "")), str(it.get("bidNtceOrd", ""))))
-                               or (it.get("bidNtceDtlUrl") if it.get("_출처") else "")      # LH·방위사업청 낙찰은 기관 링크
-                               or (G2B if it.get("_출처") else bid_link(it.get("bidNtceNo"), it.get("bidNtceOrd")))})
+            res.append(result_item(it, hits, it.get("_got") or idx["received"], bid_url))
         res.sort(key=lambda x: (x["opening"], x["id"]), reverse=True)   # 최근 개찰 먼저
         out += got + res
     return out, ""
@@ -630,6 +640,25 @@ def route(na, r, a):
             return "200 OK", favorites.state(na, rec.get("bizno"), phone)
         if r.method == "POST":
             return favorites.save(na, rec.get("bizno"), phone, (r.body or {}).get("items") if isinstance(r.body, dict) else None)
+    if a.startswith("rivals"):                    # 경쟁사 낙찰 알림 (rivals.py, 2026-12-10) — 회사 단위, 월간·연간
+        import rivals
+        if a == "rivals" and r.method == "GET":
+            return "200 OK", rivals.state(na, rec)
+        if a in ("rivals/search", "rivals/suggest") and r.method == "GET":
+            if not rivals.max_for(rec):
+                return "403 Forbidden", {"ok": False, "locked": True, "renew": RENEW_URL,
+                                         "error": "경쟁사 낙찰 알림은 월간·연간 요금제에서 쓸 수 있어요."}
+            with na.locked():
+                if not _rate_ok(na, [("rivals:" + _digits(rec.get("bizno")), RIVAL_RATE)]):
+                    return na.TOO_MANY
+            if a.endswith("search"):
+                return "200 OK", rivals.search(r.qs.get("q") or "", _digits(rec.get("bizno")))
+            have = set(rivals._rec_of(na, rec.get("bizno")))
+            return "200 OK", {"ok": True, "items": rivals.suggest(rec, have)}
+        if a == "rivals/add" and r.method == "POST":
+            return rivals.add(na, rec, r.s("key"), r.s("name"), by=(user or {}).get("name") or "")
+        if a == "rivals/remove" and r.method == "POST":
+            return rivals.remove(na, rec, r.s("key"))
     if a == "conditions" and r.method == "POST":
         return update_conditions(na, r, rec, user)
     if a == "logout" and r.method == "POST":
@@ -785,6 +814,12 @@ def push_new(na, today=None):
         res["fav"]["errors"] = res["fav"]["errors"][:3]
     except Exception as e:              # 알림이 실패해도 새 공고 푸시는 그대로
         res["fav"] = {"error": "%s: %s" % (type(e).__name__, str(e)[:160])}
+    try:                                # 경쟁사 낙찰 알림 (rivals.py, 2026-12-10)
+        import rivals
+        res["rival"] = rivals.check(na, today)
+        res["rival"]["errors"] = res["rival"]["errors"][:3]
+    except Exception as e:
+        res["rival"] = {"error": "%s: %s" % (type(e).__name__, str(e)[:160])}
     if not fcm.configured():
         res["error"] = "앱 푸시 미설정"
         return res

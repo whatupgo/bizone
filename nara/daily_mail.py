@@ -325,6 +325,16 @@ AWARD_SHEET = [("개찰일시", 15, "center"), ("구분", 6, "center"), ("공고
                ("출처", 9, "center"), ("공고번호", 19, "small"), ("일치 단어", 12, "small")]
 
 
+RIVAL_SHEET = [("개찰일시", 15, "center"), ("경쟁사", 20, "text"), ("공고명", 50, "text"), ("수요기관", 20, "text"),
+               ("낙찰금액(원)", 17, "num"), ("낙찰률", 9, "center"), ("참가업체", 9, "num"), ("비고", 18, "small")]
+
+
+def _rival_vals(e, today):
+    note = " · ".join(x for x in ("처음 낙찰한 기관" if e.get("first") else "", "개찰 1순위·심사 전" if e.get("rank1") else "") if x)
+    return [_short(e.get("opened")), e.get("rival", ""), e.get("title", ""), e.get("agency", ""), e.get("amount") or "",
+            _rate(e.get("rate")) if e.get("rate") else "", e.get("bidders") or "", note]
+
+
 def _bid_vals(it, today):
     return [dday(it.get("bidClseDt"), today), it.get("_구분", ""), (str(it.get("bidNtceNm", "")).strip(), _url(it.get("bidNtceDtlUrl"))),
             bizone.item_amount(it) or "", it.get("dminsttNm", ""), it.get("ntceInsttNm", ""), _short(it.get("bidClseDt")),
@@ -482,7 +492,7 @@ def write_member_book(path, m, got, today, period, cond):
             heights[len(rows)] = 22
     rows.append([])
     rows.append([("아래 시트 탭(%s)에 전체 목록이 있어요 · 공고명을 누르면 원문(나라장터·LH·국방전자조달)이 열려요"
-                  % "·".join(SHEET_LABEL[k] for k in keys), "muted")])
+                  % "·".join([SHEET_LABEL[k] for k in keys] + (["경쟁사 낙찰"] if got.get("rival") else [])), "muted")])
     merges.append("A%d:%s%d" % (len(rows), bizone._col(ncol - 1), len(rows)))
     _foot(rows, merges, ncol)
     sheets = [{"name": "요약", "widths": SUM_WIDTHS, "rows": rows, "merges": merges, "selected": True, "tab": BRAND,
@@ -494,6 +504,9 @@ def write_member_book(path, m, got, today, period, cond):
         sheets.append(_data_sheet("사전규격", PRE_SHEET, got["pre"], _pre_vals, today, when, sub + " · 의견마감 빠른 순", "00A57A"))
     if "award" in got:
         sheets.append(_data_sheet("낙찰결과", AWARD_SHEET, got["award"], _award_vals, today, when, sub + " · 최근 개찰 먼저", "FFB020"))
+    if got.get("rival"):                            # 경쟁사 낙찰 최근 7일 (rivals.sheet_items)
+        sheets.append(_data_sheet("경쟁사 낙찰", RIVAL_SHEET, got["rival"], _rival_vals, today, when,
+                                  "앱에서 등록한 경쟁사의 최근 7일 낙찰 · 최근 개찰 먼저 · LH 는 개찰 1순위(심사 전)", "0B8F72"))
     write_pretty(path, sheets)
     return sm
 
@@ -676,10 +689,29 @@ def _brief_html(full, rest, today):
             '%s%s</div>' % (len(full), "".join(_brief_card(b, today) for b in full), more))
 
 
-def build_mail(rec, m, got, today, stop=None, fav=None, brief=None):
-    """(제목, 텍스트 본문, HTML 본문). fav = 즐겨찾기 소식(favorites.mail_news). 맞춤 공고 없이 소식만이면 짧은 메일"""
+def _rival_html(rv):
+    """'🏆 경쟁사 낙찰' 칸 (rivals.mail_news 줄)"""
+    if not rv:
+        return ""
+    rows = "".join(
+        '<tr><td style="padding:9px 0;border-top:1px solid #CDEEE2;font-size:14px;line-height:1.5">'
+        '<span style="display:inline-block;padding:2px 8px;border-radius:999px;background-color:#0B8F72;color:#FFFFFF;font-size:11px;'
+        'font-weight:700;white-space:nowrap">%s</span> <b>%s</b>'
+        '<div style="font-size:12px;color:#55516E">%s · %s</div></td></tr>'
+        % (_e(x.get("rival", "")), _e(x.get("title", "")), _e(x.get("agency", "")), _e(x.get("text", ""))) for x in rv[:10])
+    more = ('<div style="font-size:12px;color:#55516E;padding:4px 0 8px">외 %d건은 앱 \'🏆 경쟁사\'에서 볼 수 있어요.</div>' % (len(rv) - 10)
+            if len(rv) > 10 else "")
+    return ('<div style="margin:22px 0 0;padding:14px 16px 6px;border-radius:12px;background-color:#E3F8F1;border:1px solid #B7E8D6">'
+            '<div style="font-size:15px;font-weight:800;color:#140F3D">🏆 경쟁사 낙찰</div>'
+            '<div style="font-size:12px;color:#55516E;margin:2px 0 6px">앱에서 등록한 경쟁사가 새로 낙찰받은 사업이에요.</div>'
+            '<table role="presentation" width="100%%" cellspacing="0" cellpadding="0">%s</table>%s</div>' % (rows, more))
+
+
+def build_mail(rec, m, got, today, stop=None, fav=None, brief=None, rival=None):
+    """(제목, 텍스트 본문, HTML 본문). fav = 즐겨찾기 소식(favorites.mail_news), rival = 경쟁사 낙찰(rivals.mail_news).
+    맞춤 공고 없이 소식만이면 짧은 메일"""
     sm = summary(m, got, today)
-    only_fav = bool(fav) and not any(got.get(k) for k in ("bid", "pre", "award"))
+    only_fav = bool(fav or rival) and not any(got.get(k) for k in ("bid", "pre", "award"))
     when = "%d월 %d일(%s)" % (today.month, today.day, WEEK[today.weekday()])
     parts = ["입찰공고 %d건" % sm["bid"]]
     if sm["pre"] is not None:
@@ -689,8 +721,11 @@ def build_mail(rec, m, got, today, stop=None, fav=None, brief=None):
     subject = "[원픽] %s 맞춤 조달정보 — %s" % (when, " · ".join(parts))
     if fav:
         subject += " · ★즐겨찾기 소식 %d건" % len(fav)
+    if rival:
+        subject += " · 🏆경쟁사 낙찰 %d건" % len(rival)
     if only_fav:
-        subject = "[원픽] %s 즐겨찾기 소식 %d건" % (when, len(fav))
+        subject = "[원픽] %s %s" % (when, " · ".join(x for x in ("즐겨찾기 소식 %d건" % len(fav) if fav else "",
+                                                                 "경쟁사 낙찰 %d건" % len(rival) if rival else "") if x))
     name = rec.get("name", "") or m.get("name", "")
     person = rec.get("person", "")
     hello = "%s %s님" % (name, person) if person else "%s 담당자님" % name
@@ -732,9 +767,9 @@ def build_mail(rec, m, got, today, stop=None, fav=None, brief=None):
     if m.get("exclude"):
         cond += " / 제외: " + ", ".join(m["exclude"])
     cond += " / " + "·".join(m.get("kinds") or [])
-    sec = _fav_html(fav) + (_brief_html(brief[0], brief[1], today) if brief else "") + sec
-    intro = "찜해 두신 공고 소식을 알려 드려요." if only_fav else "오늘 조건에 맞는 공고를 정리해 드려요."
-    box = ('<span style="color:#55516E">오늘은 조건에 맞는 새 공고가 없어 즐겨찾기 소식만 보내 드려요. 받는 조건 · %s</span>' % _e(cond)
+    sec = _fav_html(fav) + _rival_html(rival) + (_brief_html(brief[0], brief[1], today) if brief else "") + sec
+    intro = "찜해 두신 공고와 경쟁사 소식을 알려 드려요." if only_fav else "오늘 조건에 맞는 공고를 정리해 드려요."
+    box = ('<span style="color:#55516E">오늘은 조건에 맞는 새 공고가 없어 소식만 보내 드려요. 받는 조건 · %s</span>' % _e(cond)
            if only_fav else
            '📎 <b>전체 목록은 첨부한 엑셀</b>에 있어요 — 요약 · 입찰공고 · 사전규격 · 낙찰결과 시트.<br>'
            '<span style="color:#55516E">받는 조건 · %s</span>' % _e(cond))
@@ -774,11 +809,16 @@ def build_mail(rec, m, got, today, stop=None, fav=None, brief=None):
         % (_e(subject), HOME, LOGO, HOME, _e(when), _e(hello), _e(intro), tiles, renew, sec, box, HOME))
     lines = ["%s, %s 맞춤 조달정보입니다." % (hello, when), "", " · ".join(parts), ""]
     if only_fav:
-        lines = ["%s, %s 즐겨찾기 소식입니다." % (hello, when), ""]
+        lines = ["%s, %s 소식입니다." % (hello, when), ""]
     if fav:
         lines.append("★ 내 즐겨찾기 소식")
         for x in fav:
             lines.append("[%s] %s — %s" % (x["tag"], x["title"], x.get("text", "")))
+        lines.append("")
+    if rival:
+        lines.append("🏆 경쟁사 낙찰")
+        for x in rival[:10]:
+            lines.append("[%s] %s — %s · %s" % (x.get("rival", ""), x.get("title", ""), x.get("agency", ""), x.get("text", "")))
         lines.append("")
     for it in bids[:7]:
         lines.append("[%s] %s — %s" % (dday(it.get("bidClseDt"), today)[0] or "-", str(it.get("bidNtceNm", "")).strip(),
@@ -823,13 +863,13 @@ def member_items(m, day, pre=True):
     return got
 
 
-def send_one(rec, m, today, path, to=None, fav=None, attach=True, brief=None):
+def send_one(rec, m, today, path, to=None, fav=None, attach=True, brief=None, rival=None):
     """회원 한 명에게 (또는 to 로 시험) 메일. fav = 그 사람 즐겨찾기 소식, attach=False 면 엑셀 없이(즐겨찾기 소식만). 오류는 mail.MailError"""
     import mail
     day = today.strftime("%Y%m%d")
     m = bizone.plan_limit(m)
     got = member_items(m, day) if attach else {}
-    subject, text, body = build_mail(rec, m, got, today, bizone.stop_date(rec), fav=fav, brief=brief)
+    subject, text, body = build_mail(rec, m, got, today, bizone.stop_date(rec), fav=fav, brief=brief, rival=rival)
     files = [(attach_name(today), _read_back(path), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")] if attach else []
     mail.send(to or str(rec.get("email", "")).strip(), subject, text, html=body, attachments=files)
     return subject
@@ -845,6 +885,17 @@ def _fav_for(na, rec, to, folder, today=None):
         return u["phone"], favorites.mail_news(na, rec.get("bizno"), u["phone"], today)
     except Exception:                               # 즐겨찾기 기록 문제로 매일 메일이 멈추면 안 됨
         return "", []
+
+
+def _rival_for(na, rec, m, today):
+    """그 회사의 아직 메일로 안 알린 경쟁사 낙찰 (월간·연간만). 오류면 []"""
+    try:
+        import rivals
+        if not rivals.max_for(rec):
+            return []
+        return rivals.mail_news(na, rec.get("bizno"), today)
+    except Exception:                               # 경쟁사 기록 문제로 매일 메일이 멈추면 안 됨
+        return []
 
 
 def _brief_for(na, rec, m, phone, today):
@@ -892,7 +943,8 @@ def send_daily(res, folder=None, today=None):
         has_items = bool(sum((r.get(k) or {}).get("count", 0) for k in ("bid", "pre", "award")))
         tos = recipients(rec, folder)               # 대표 + 함께 쓰는 사람(연간 요금제, 쉬지 않는 사람)
         favs = {to: _fav_for(na, rec, to, folder, today) for to in tos}
-        if not has_items and not any(f for _, f in favs.values()):
+        rival = _rival_for(na, rec, m, today)
+        if not has_items and not rival and not any(f for _, f in favs.values()):
             out["noItems"] += 1                     # 오늘 맞춤 공고 0건 + 즐겨찾기 소식 없음 → 메일 안 보냄
             continue
         if not tos:
@@ -902,11 +954,11 @@ def send_daily(res, folder=None, today=None):
         ok = 0
         for to in tos:
             phone, fav = favs[to]
-            if not has_items and not fav:           # 공고 없는 날은 즐겨찾기 소식 있는 사람에게만
+            if not has_items and not fav and not rival:   # 공고 없는 날은 즐겨찾기·경쟁사 소식 있는 사람에게만
                 continue
             try:
                 send_one(rec, m, today, path, to=to, fav=fav, attach=has_items,
-                         brief=_brief_for(na, rec, m, phone, today))
+                         brief=_brief_for(na, rec, m, phone, today), rival=rival)
             except (mail.MailError, OSError) as e:
                 out["errors"].append("%s: %s" % (code, str(e)[:120]))
                 if len(out["errors"]) >= 3:         # 설정 문제면 계속 해도 다 실패
@@ -921,6 +973,10 @@ def send_daily(res, folder=None, today=None):
         if ok:
             state[code] = day
             bizone._jwrite(state_path, state)
+            if rival:
+                out["rival"] = out.get("rival", 0) + 1
+                import rivals
+                rivals.mark_mailed(na, rec.get("bizno"), {x["k"] for x in rival if x.get("k")})
         if len(out["errors"]) >= 3:
             break
     return out

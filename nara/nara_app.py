@@ -922,6 +922,12 @@ def admin_api(r, a, me):
                 return "404 Not Found", {"ok": False, "error": "없는 회원입니다."}
             bizone.save_member_rows(left)
             bizone.memberdb.remove_users_of(bizone._db(), code)        # 함께 쓰는 사람도
+        gone = next((x for x in rows if x.get("code") == code), {})
+        try:                                                           # 경쟁사 목록·소식도 (rivals.py)
+            import rivals
+            rivals.drop_company(sys.modules[__name__], gone.get("bizno"))
+        except Exception:
+            pass
         return "200 OK", {"ok": True}
     if a in ("members/users/add", "members/users/remove"):        # 함께 쓰는 사람 (연간: 대표 포함 최대 3명)
         code = r.s("code")
