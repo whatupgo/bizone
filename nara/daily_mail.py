@@ -83,54 +83,74 @@ def _rate(v):
 
 
 # ======================================================================= 엑셀 (꾸민 양식)
-# 글꼴: 0 기본 / 1 흰 굵게 / 2 회색 작게 / 3 링크 / 4 굵게 / 5 큰 제목 / 6 빨강 굵게 / 7 소제목 / 8 큰 숫자
-_FONTS = ['<font><sz val="10"/><color rgb="FF%s"/><name val="맑은 고딕"/></font>' % INK,
-          '<font><b/><sz val="10"/><color rgb="FFFFFFFF"/><name val="맑은 고딕"/></font>',
-          '<font><sz val="9"/><color rgb="FF%s"/><name val="맑은 고딕"/></font>' % MUTED,
-          '<font><u/><sz val="10"/><color rgb="FF%s"/><name val="맑은 고딕"/></font>' % BRAND,
-          '<font><b/><sz val="10"/><color rgb="FF%s"/><name val="맑은 고딕"/></font>' % INK,
-          '<font><b/><sz val="18"/><color rgb="FF%s"/><name val="맑은 고딕"/></font>' % BRAND,
-          '<font><b/><sz val="10"/><color rgb="FF%s"/><name val="맑은 고딕"/></font>' % HOT,
-          '<font><b/><sz val="12"/><color rgb="FF%s"/><name val="맑은 고딕"/></font>' % INK,
-          '<font><b/><sz val="20"/><color rgb="FF%s"/><name val="맑은 고딕"/></font>' % BRAND]
-# 채움: 0·1 기본 / 2 브랜드 / 3 연보라 / 4 줄무늬 / 5 연빨강
+# 2026-12-10 다시 꾸밈(사용자 '성의 없어 보임'): 위에 로고·발행일, 보라 줄, 제목, 표는 가로줄만·줄 높이 넉넉·긴 공고명 줄바꿈,
+# 마감 색(3일 안 빨강·7일 안 주황·지남 회색), 요약 시트 = 숫자 타일 + 마감 가까운 공고 5 + 조건 + 단어별 건수, 인쇄 머리줄 반복·쪽 번호
+AMBER, AMBER_BG, HOT_BG, GRAY_BG = "B26A00", "FFF4DE", "FFE9EA", "F4F4F8"
+LOGO_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "excel-logo.png")   # 홈페이지 mail-logo.png 와 같은 그림
+LOGO_PX = (140, 34)                                                                     # 엑셀에 보이는 크기(픽셀)
+EMU = 9525
+
+_FONT = '<font>%s<sz val="%s"/><color rgb="FF%s"/><name val="맑은 고딕"/></font>'
+# 0 기본 / 1 흰 굵게 / 2 회색 작게 / 3 링크 / 4 굵게 / 5 큰 제목 / 6 빨강 굵게 / 7 소제목 / 8 큰 숫자 / 9 큰 숫자 빨강 / 10 주황 굵게 / 11 회색 작게 굵게
+_FONTS = [_FONT % ("", 10, INK), _FONT % ("<b/>", 10, "FFFFFF"), _FONT % ("", 9, MUTED), _FONT % ("<u/>", 10, BRAND),
+          _FONT % ("<b/>", 10, INK), _FONT % ("<b/>", 18, INK), _FONT % ("<b/>", 10, HOT), _FONT % ("<b/>", 12, INK),
+          _FONT % ("<b/>", 24, BRAND), _FONT % ("<b/>", 24, HOT), _FONT % ("<b/>", 10, AMBER), _FONT % ("<b/>", 9, MUTED)]
+# 채움: 0·1 기본 / 2 브랜드 / 3 연보라 / 4 줄무늬 / 5 연빨강 / 6 연주황 / 7 연회색
 _FILLS = ['<fill><patternFill patternType="none"/></fill>', '<fill><patternFill patternType="gray125"/></fill>'] + [
-    '<fill><patternFill patternType="solid"><fgColor rgb="FF%s"/></patternFill></fill>' % c for c in (BRAND, SOFT, ZEBRA, "FFE9EA")]
-_BORDERS = ['<border/>', '<border><left style="thin"><color rgb="FF{0}"/></left><right style="thin"><color rgb="FF{0}"/></right>'
-            '<top style="thin"><color rgb="FF{0}"/></top><bottom style="thin"><color rgb="FF{0}"/></bottom></border>'.format(LINE)]
-# 이름 → (글꼴, 채움, 테두리, 숫자형식, 가로정렬, 줄바꿈)
+    '<fill><patternFill patternType="solid"><fgColor rgb="FF%s"/></patternFill></fill>' % c
+    for c in (BRAND, SOFT, ZEBRA, HOT_BG, AMBER_BG, GRAY_BG)]
+
+
+def _side(name, style, color):
+    return '<%s style="%s"><color rgb="FF%s"/></%s>' % (name, style, color, name) if style else "<%s/>" % name
+
+
+def _border(l=None, r=None, t=None, b=None):
+    return "<border>%s%s%s%s<diagonal/></border>" % (_side("left", *(l or (None, None))), _side("right", *(r or (None, None))),
+                                                    _side("top", *(t or (None, None))), _side("bottom", *(b or (None, None))))
+
+
+_THIN = ("thin", LINE)
+# 0 없음 / 1 사방 얇게 / 2 아래만(표 줄) / 3 타일 위(굵은 보라) / 4 타일 아래 / 5 보라 강조 줄(아래 굵게)
+_BORDERS = [_border(), _border(_THIN, _THIN, _THIN, _THIN), _border(b=_THIN), _border(_THIN, _THIN, ("thick", BRAND), None),
+            _border(_THIN, _THIN, None, _THIN), _border(b=("thick", BRAND))]
+# 이름 → (글꼴, 채움, 테두리, 숫자형식, 가로정렬, 줄바꿈, 들여쓰기)
 _STYLE_DEFS = [
-    ("default", 0, 0, 0, 0, None, False),
-    ("head", 1, 2, 1, 0, "center", True),
-    ("text", 0, 0, 1, 0, None, False), ("text_z", 0, 4, 1, 0, None, False),
-    ("num", 0, 0, 1, 3, None, False), ("num_z", 0, 4, 1, 3, None, False),
-    ("link", 3, 0, 1, 0, None, False), ("link_z", 3, 4, 1, 0, None, False),
-    ("center", 0, 0, 1, 0, "center", False), ("center_z", 0, 4, 1, 0, "center", False),
-    ("dday", 4, 0, 1, 0, "center", False), ("dday_z", 4, 4, 1, 0, "center", False),
-    ("hot", 6, 5, 1, 0, "center", False), ("hot_z", 6, 5, 1, 0, "center", False),
-    ("title", 5, 0, 0, 0, None, False), ("muted", 2, 0, 0, 0, None, False), ("section", 7, 0, 0, 0, None, False),
-    ("label", 4, 3, 1, 0, None, False), ("value", 0, 0, 1, 0, None, True),
-    ("stat_label", 2, 3, 1, 0, "center", False), ("stat", 8, 3, 1, 0, "center", False),
+    ("default", 0, 0, 0, 0, None, False, 0),
+    ("head", 1, 2, 0, 0, "center", True, 0),
+    ("title", 5, 0, 0, 0, None, False, 0), ("muted", 2, 0, 0, 0, None, False, 0), ("section", 7, 0, 0, 0, None, False, 0),
+    ("date", 11, 0, 0, 0, "right", False, 0), ("accent", 0, 0, 5, 0, None, False, 0),
+    ("label", 4, 3, 1, 0, "left", False, 1), ("value", 0, 0, 1, 0, "left", True, 1),
+    ("tile_label", 11, 3, 3, 0, "center", False, 0), ("tile", 8, 3, 4, 3, "center", False, 0), ("tile_hot", 9, 3, 4, 3, "center", False, 0),
 ]
+for _z, _fill in (("", 0), ("_z", 4)):          # 표 칸: 가로줄만, 홀수 줄 줄무늬
+    _STYLE_DEFS += [
+        ("text" + _z, 0, _fill, 2, 0, "left", True, 1), ("num" + _z, 4, _fill, 2, 3, "right", False, 1),
+        ("link" + _z, 3, _fill, 2, 0, "left", True, 1), ("center" + _z, 0, _fill, 2, 0, "center", False, 0),
+        ("dday" + _z, 4, _fill, 2, 0, "center", False, 0), ("closed" + _z, 2, _fill, 2, 0, "center", False, 0),
+        ("small" + _z, 2, _fill, 2, 0, "left", True, 1)]
+_STYLE_DEFS += [("hot", 6, 5, 2, 0, "center", False, 0), ("warm", 10, 6, 2, 0, "center", False, 0)]
 S = {d[0]: i for i, d in enumerate(_STYLE_DEFS)}
-_NUM_STYLES = {S["num"], S["num_z"], S["stat"]}
+_NUM_STYLES = {S["num"], S["num_z"], S["tile"], S["tile_hot"]}
 
 
 def _styles_xml():
     xfs = []
-    for _, font, fill, border, numfmt, align, wrap in _STYLE_DEFS:
-        al = '<alignment vertical="center"%s%s/>' % (' horizontal="%s"' % align if align else "", ' wrapText="1"' if wrap else "")
-        xfs.append('<xf numFmtId="%d" fontId="%d" fillId="%d" borderId="%d" applyFont="1" applyFill="1" applyBorder="1"'
+    for _, font, fill, border, numfmt, align, wrap, indent in _STYLE_DEFS:
+        al = '<alignment vertical="center"%s%s%s/>' % (' horizontal="%s"' % align if align else "", ' wrapText="1"' if wrap else "",
+                                                       ' indent="%d"' % indent if indent else "")
+        xfs.append('<xf numFmtId="%d" fontId="%d" fillId="%d" borderId="%d" xfId="0" applyFont="1" applyFill="1" applyBorder="1"'
                    ' applyNumberFormat="1" applyAlignment="1">%s</xf>' % (numfmt, font, fill, border, al))
     return ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="%s">'
             '<fonts count="%d">%s</fonts><fills count="%d">%s</fills><borders count="%d">%s</borders>'
-            '<cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="%d">%s</cellXfs></styleSheet>'
+            '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="%d">%s</cellXfs>'
+            '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>'
             % (bizone.NS_MAIN, len(_FONTS), "".join(_FONTS), len(_FILLS), "".join(_FILLS), len(_BORDERS), "".join(_BORDERS),
                len(xfs), "".join(xfs)))
 
 
-def _sheet_xml(sh):
-    """sh = {name, widths, rows:[[셀…]], merges, freeze(머리줄 번호), filter(머리줄, 열 수), heights{줄: 높이}, tab}
+def _sheet_xml(sh, drawing_rid=None):
+    """sh = {name, widths, rows:[[셀…]], merges, freeze(머리줄 번호), filter(머리줄, 열 수, 마지막 줄), heights{줄: 높이}, tab, print_rows}
     셀 = None | (값, 스타일 이름[, 링크])  → (xml, 링크 목록)"""
     out, links = [], []
     heights = sh.get("heights", {})
@@ -153,55 +173,95 @@ def _sheet_xml(sh):
         ht = ' ht="%s" customHeight="1"' % heights[r] if r in heights else ""
         out.append('<row r="%d"%s>%s</row>' % (r, ht, "".join(cs)))
     fz = sh.get("freeze")
-    view = ('<sheetViews><sheetView workbookViewId="0" showGridLines="0"%s>%s</sheetView></sheetViews>'
+    view = ('<sheetViews><sheetView workbookViewId="0" showGridLines="0" zoomScale="100"%s>%s</sheetView></sheetViews>'
             % (' tabSelected="1"' if sh.get("selected") else "",
                '<pane ySplit="%d" topLeftCell="A%d" activePane="bottomLeft" state="frozen"/>' % (fz, fz + 1) if fz else ""))
     cols = "<cols>%s</cols>" % "".join('<col min="%d" max="%d" width="%s" customWidth="1"/>' % (i + 1, i + 1, w)
                                        for i, w in enumerate(sh["widths"]))
     filt = ""
     if sh.get("filter"):
-        head, n = sh["filter"]
-        last = max(head, len(sh["rows"]))
+        head, n, last = sh["filter"]
         filt = '<autoFilter ref="A%d:%s%d"/>' % (head, bizone._col(n - 1), last)
-        sh["_filter"] = (head, n, last)
     merges = ('<mergeCells count="%d">%s</mergeCells>' % (len(sh["merges"]), "".join('<mergeCell ref="%s"/>' % m for m in sh["merges"]))
               if sh.get("merges") else "")
     hl = ("<hyperlinks>%s</hyperlinks>" % "".join('<hyperlink ref="%s" r:id="rId%d"/>' % (ref, k + 1)
                                                   for k, (ref, _) in enumerate(links))) if links else ""
     tab = '<sheetPr>%s<pageSetUpPr fitToPage="1"/></sheetPr>' % ('<tabColor rgb="FF%s"/>' % sh["tab"] if sh.get("tab") else "")
+    foot = '<headerFooter><oddFooter>%s</oddFooter></headerFooter>' % bizone._x("&L&8원픽 WONPICK · wonpick.kr&R&8&P / &N")
+    draw = '<drawing r:id="%s"/>' % drawing_rid if drawing_rid else ""
     xml = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="%s" xmlns:r="%s">%s%s'
            '<sheetFormatPr defaultRowHeight="18" customHeight="1"/>%s<sheetData>%s</sheetData>%s%s%s'   # 요소 순서는 OOXML 규칙대로
-           '<pageMargins left="0.4" right="0.4" top="0.5" bottom="0.5" header="0.3" footer="0.3"/>'
-           '<pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/></worksheet>'
-           % (bizone.NS_MAIN, bizone.NS_REL, tab, view, cols, "".join(out), filt, merges, hl))
+           '<printOptions horizontalCentered="1"/>'
+           '<pageMargins left="0.4" right="0.4" top="0.5" bottom="0.6" header="0.3" footer="0.3"/>'
+           '<pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/>%s%s</worksheet>'
+           % (bizone.NS_MAIN, bizone.NS_REL, tab, view, cols, "".join(out), filt, merges, hl, foot, draw))
     return xml, links
 
 
+def _drawing_xml():
+    cx, cy = LOGO_PX[0] * EMU, LOGO_PX[1] * EMU
+    return ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+            '<xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing"'
+            ' xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">'
+            '<xdr:oneCellAnchor editAs="absolute"><xdr:from><xdr:col>0</xdr:col><xdr:colOff>%d</xdr:colOff><xdr:row>0</xdr:row>'
+            '<xdr:rowOff>%d</xdr:rowOff></xdr:from><xdr:ext cx="%d" cy="%d"/>'
+            '<xdr:pic><xdr:nvPicPr><xdr:cNvPr id="2" name="WONPICK" descr="원픽 WONPICK"/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/>'
+            '</xdr:cNvPicPr></xdr:nvPicPr><xdr:blipFill><a:blip xmlns:r="%s" r:embed="rId1"/><a:stretch><a:fillRect/></a:stretch>'
+            '</xdr:blipFill><xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="%d" cy="%d"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/>'
+            '</a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:oneCellAnchor></xdr:wsDr>'
+            % (6 * EMU, 12 * EMU, cx, cy, bizone.NS_REL, cx, cy))
+
+
+def _logo():
+    try:
+        with open(LOGO_FILE, "rb") as fh:
+            return fh.read()
+    except OSError:
+        return None                                    # 그림이 없으면 로고 없이 (글자 제목은 그대로)
+
+
 def write_pretty(path, sheets):
-    """꾸민 엑셀 저장 (여러 시트, 틀 고정·필터·링크·병합·탭 색). tmp 에 쓰고 바꿔치기"""
+    """꾸민 엑셀 저장 (여러 시트, 틀 고정·필터·링크·병합·탭 색·로고). tmp 에 쓰고 바꿔치기"""
     files, ctypes, wb_sheets, wb_rels, names = {}, [], [], [], []
+    logo = _logo()
     for n, sh in enumerate(sheets, start=1):
-        xml, links = _sheet_xml(sh)
+        rid = None
+        if logo and sh.get("logo"):
+            rid = "rIdD1"
+        xml, links = _sheet_xml(sh, rid)
         files["xl/worksheets/sheet%d.xml" % n] = xml
         ctypes.append('<Override PartName="/xl/worksheets/sheet%d.xml" ContentType="application/vnd.openxmlformats-officedocument.'
                       'spreadsheetml.worksheet+xml"/>' % n)
-        wb_sheets.append('<sheet name="%s" sheetId="%d" r:id="rId%d"/>' % (bizone._x(sh["name"][:31]), n, n))
+        sname = bizone._x(sh["name"][:31])
+        wb_sheets.append('<sheet name="%s" sheetId="%d" r:id="rId%d"/>' % (sname, n, n))
         wb_rels.append('<Relationship Id="rId%d" Type="%s/worksheet" Target="worksheets/sheet%d.xml"/>' % (n, bizone.NS_REL, n))
-        if sh.get("_filter"):
-            head, cnt, last = sh["_filter"]
+        if sh.get("filter"):
+            head, cnt, last = sh["filter"]
             names.append('<definedName name="_xlnm._FilterDatabase" localSheetId="%d" hidden="1">\'%s\'!$A$%d:$%s$%d</definedName>'
-                         % (n - 1, bizone._x(sh["name"][:31]), head, bizone._col(cnt - 1), last))
-        if links:
+                         % (n - 1, sname, head, bizone._col(cnt - 1), last))
+        if sh.get("print_rows"):                       # 인쇄할 때 쪽마다 머리줄
+            names.append('<definedName name="_xlnm.Print_Titles" localSheetId="%d">\'%s\'!$%d:$%d</definedName>'
+                         % (n - 1, sname, sh["print_rows"], sh["print_rows"]))
+        rels = ['<Relationship Id="rId%d" Type="%s/hyperlink" Target="%s" TargetMode="External"/>' % (k + 1, bizone.NS_REL, bizone._x(url))
+                for k, (_, url) in enumerate(links)]
+        if rid:
+            rels.append('<Relationship Id="%s" Type="%s/drawing" Target="../drawings/drawing%d.xml"/>' % (rid, bizone.NS_REL, n))
+            files["xl/drawings/drawing%d.xml" % n] = _drawing_xml()
+            files["xl/drawings/_rels/drawing%d.xml.rels" % n] = (
+                '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="%s">'
+                '<Relationship Id="rId1" Type="%s/image" Target="../media/logo.png"/></Relationships>' % (bizone.NS_PKG, bizone.NS_REL))
+            ctypes.append('<Override PartName="/xl/drawings/drawing%d.xml" ContentType="application/vnd.openxmlformats-officedocument.'
+                          'drawing+xml"/>' % n)
+        if rels:
             files["xl/worksheets/_rels/sheet%d.xml.rels" % n] = (
-                '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="%s">%s</Relationships>' % (bizone.NS_PKG, "".join(
-                    '<Relationship Id="rId%d" Type="%s/hyperlink" Target="%s" TargetMode="External"/>' % (k + 1, bizone.NS_REL, bizone._x(url))
-                    for k, (_, url) in enumerate(links))))
+                '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="%s">%s</Relationships>'
+                % (bizone.NS_PKG, "".join(rels)))
     k = len(sheets) + 1
     wb_rels.append('<Relationship Id="rId%d" Type="%s/styles" Target="styles.xml"/>' % (k, bizone.NS_REL))
     files["[Content_Types].xml"] = (
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
         '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
-        '<Default Extension="xml" ContentType="application/xml"/>'
+        '<Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/>'
         '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
         '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>'
         '%s</Types>' % "".join(ctypes))
@@ -220,64 +280,114 @@ def write_pretty(path, sheets):
     with open(tmp, "wb") as fh, zipfile.ZipFile(fh, "w", zipfile.ZIP_DEFLATED) as z:
         for name, body in files.items():
             z.writestr(name, body.encode("utf-8"))
+        if any(n.startswith("xl/drawings/drawing") for n in files):
+            z.writestr("xl/media/logo.png", logo)
     os.replace(tmp, p)
 
 
 # ---- 시트 내용
-# (제목, 너비, 종류)  종류: dday / center / text / num / link
-BID_SHEET = [("마감", 8, "dday"), ("구분", 6, "center"), ("출처", 9, "center"), ("공고명 (누르면 원문)", 56, "link"), ("공고기관", 22, "text"),
-             ("수요기관", 22, "text"), ("금액(원)", 15, "num"), ("입찰마감", 16, "text"), ("개찰", 16, "text"),
-             ("계약방법", 14, "text"), ("공고번호", 20, "text"), ("일치 단어", 14, "text")]
-PRE_SHEET = [("의견마감", 8, "dday"), ("구분", 6, "center"), ("출처", 9, "center"), ("품명·사업명 (누르면 규격서·원문)", 56, "link"), ("발주기관", 22, "text"),
-             ("실수요기관", 22, "text"), ("배정예산(원)", 15, "num"), ("접수일시", 16, "text"), ("의견등록마감", 16, "text"),
-             ("담당자", 10, "text"), ("전화", 14, "text"), ("등록번호", 14, "text"), ("일치 단어", 14, "text")]
-AWARD_SHEET = [("개찰일시", 16, "center"), ("구분", 6, "center"), ("출처", 9, "center"), ("공고명", 56, "text"), ("수요기관", 22, "text"),
-               ("낙찰업체", 22, "text"), ("낙찰금액(원)", 15, "num"), ("낙찰률", 10, "center"), ("참가업체", 9, "num"),
-               ("공고번호", 20, "text"), ("일치 단어", 14, "text")]
+def _wlen(s):
+    """엑셀 열 너비 단위로 본 글자 길이 (한글·한자 등 넓은 글자 ≈ 1.8)"""
+    return sum(2.0 if ord(ch) > 0x2E80 else 1.1 for ch in str(s or ""))
+
+
+def _lines(v, width):
+    return max(1, -(-int(_wlen(v)) // max(1, int(width - 4))))
+
+
+def _top(rows, merges, ncol, when, title, sub):
+    """시트 머리: 1 로고 + 발행일 / 2 보라 줄 / 3 제목 / 4 설명 → 머리 높이"""
+    last = bizone._col(ncol - 1)
+    first = bizone._col(max(0, ncol - 4))
+    rows.append([("", "default")] * (ncol - 4) + [("%s 발행 · 원픽 맞춤 조달정보" % when, "date")] + [("", "date")] * 3)
+    rows.append([("", "accent")] * ncol)
+    rows.append([(title, "title")])
+    rows.append([(sub, "muted")])
+    merges += ["%s1:%s1" % (first, last), "A3:%s3" % last, "A4:%s4" % last]
+    return {1: 40, 2: 6, 3: 34, 4: 18}
+
+
+def _foot(rows, merges, ncol):
+    rows.append([])
+    rows.append([("원픽 WONPICK · %s · 조달청·나라장터와 무관한 민간 서비스예요. 공고 내용은 꼭 원문에서 확인하세요." % HOME, "muted")])
+    merges.append("A%d:%s%d" % (len(rows), bizone._col(ncol - 1), len(rows)))
+
+
+# (제목, 너비, 종류)  종류: dday / center / text / num / link / small
+BID_SHEET = [("마감", 8, "dday"), ("구분", 6, "center"), ("공고명 (누르면 원문)", 50, "link"), ("금액(원)", 17, "num"),
+             ("수요기관", 20, "text"), ("공고기관", 20, "small"), ("입찰마감", 15, "center"), ("개찰", 15, "center"),
+             ("계약방법", 10, "center"), ("출처", 9, "center"), ("공고번호", 19, "small"), ("일치 단어", 12, "small")]
+PRE_SHEET = [("의견마감", 9, "dday"), ("구분", 6, "center"), ("품명·사업명 (누르면 규격서·원문)", 50, "link"), ("배정예산(원)", 17, "num"),
+             ("실수요기관", 20, "text"), ("발주기관", 20, "small"), ("접수일시", 15, "center"), ("의견등록마감", 15, "center"),
+             ("담당자", 9, "center"), ("전화", 14, "center"), ("출처", 9, "center"), ("등록번호", 17, "small"), ("일치 단어", 12, "small")]
+AWARD_SHEET = [("개찰일시", 15, "center"), ("구분", 6, "center"), ("공고명", 50, "text"), ("낙찰업체", 20, "text"),
+               ("낙찰금액(원)", 17, "num"), ("낙찰률", 9, "center"), ("참가업체", 9, "num"), ("수요기관", 20, "small"),
+               ("출처", 9, "center"), ("공고번호", 19, "small"), ("일치 단어", 12, "small")]
 
 
 def _bid_vals(it, today):
-    return [dday(it.get("bidClseDt"), today), it.get("_구분", ""), _src(it), (str(it.get("bidNtceNm", "")).strip(), _url(it.get("bidNtceDtlUrl"))),
-            it.get("ntceInsttNm", ""), it.get("dminsttNm", ""), bizone.item_amount(it) or "", _short(it.get("bidClseDt")),
-            _short(it.get("opengDt")), it.get("cntrctCnclsMthdNm", ""), _bid_no(it), it.get("_일치", "")]
+    return [dday(it.get("bidClseDt"), today), it.get("_구분", ""), (str(it.get("bidNtceNm", "")).strip(), _url(it.get("bidNtceDtlUrl"))),
+            bizone.item_amount(it) or "", it.get("dminsttNm", ""), it.get("ntceInsttNm", ""), _short(it.get("bidClseDt")),
+            _short(it.get("opengDt")), it.get("cntrctCnclsMthdNm", ""), _src(it), _bid_no(it), it.get("_일치", "")]
 
 
 def _pre_vals(it, today):
-    return [dday(it.get("opninRgstClseDt"), today), it.get("_구분", ""), _src(it),
-            (str(it.get("prdctClsfcNoNm", "")).strip(), _url(bizone.fix_url(it.get("specDocFileUrl1")))), it.get("orderInsttNm", ""),
-            it.get("rlDminsttNm", ""), bizone.item_amount(it) or "", _short(it.get("rcptDt")), _short(it.get("opninRgstClseDt")),
-            it.get("ofclNm", ""), it.get("ofclTelNo", ""), bizone.notice_no(it), it.get("_일치", "")]
+    return [dday(it.get("opninRgstClseDt"), today), it.get("_구분", ""),
+            (str(it.get("prdctClsfcNoNm", "")).strip(), _url(bizone.fix_url(it.get("specDocFileUrl1")))), bizone.item_amount(it) or "",
+            it.get("rlDminsttNm", ""), it.get("orderInsttNm", ""), _short(it.get("rcptDt")), _short(it.get("opninRgstClseDt")),
+            it.get("ofclNm", ""), it.get("ofclTelNo", ""), _src(it), bizone.notice_no(it), it.get("_일치", "")]
 
 
 def _award_vals(it, today):
-    return [_short(it.get("rlOpengDt")), it.get("_구분", ""), _src(it), str(it.get("bidNtceNm", "")).strip(), it.get("dminsttNm", ""),
-            it.get("bidwinnrNm", ""), it.get("sucsfbidAmt", ""), _rate(it.get("sucsfbidRate")), it.get("prtcptCnum", ""),
-            _bid_no(it), it.get("_일치", "")]
+    return [_short(it.get("rlOpengDt")), it.get("_구분", ""), str(it.get("bidNtceNm", "")).strip(), it.get("bidwinnrNm", ""),
+            it.get("sucsfbidAmt", ""), _rate(it.get("sucsfbidRate")), it.get("prtcptCnum", ""), it.get("dminsttNm", ""),
+            _src(it), _bid_no(it), it.get("_일치", "")]
 
 
-def _data_sheet(name, spec, items, vals, today, sub, tab):
+def _dday_style(left, z):
+    if left is None:
+        return "dday" + z
+    if left < 0:
+        return "closed" + z
+    if left <= URGENT_DAYS:
+        return "hot"
+    if left <= 7:
+        return "warm"
+    return "dday" + z
+
+
+def _data_sheet(name, spec, items, vals, today, when, sub, tab):
     n = len(spec)
-    rows = [[("%s %d건" % (name, len(items)), "title")], [(sub, "muted")], [],
-            [(t, "head") for t, _, _ in spec]]
+    rows, merges = [], []
+    heights = _top(rows, merges, n, when, "%s %d건" % (name, len(items)), sub)
+    rows.append([(t, "head") for t, _, _ in spec])
+    head = len(rows)
+    heights[head] = 28
     for i, it in enumerate(items):
         z = "_z" if i % 2 else ""
-        row = []
-        for (t, _, kind), v in zip(spec, vals(it, today)):
+        row, lines = [], 1
+        for (t, w, kind), v in zip(spec, vals(it, today)):
             if kind == "dday":
                 label, left = v
-                row.append((label, ("hot" if left is not None and 0 <= left <= URGENT_DAYS else "dday") + z))
+                row.append((label, _dday_style(left, z)))
             elif kind == "link":
                 text, url = v
                 row.append((text, ("link" if url else "text") + z, url))
+                lines = max(lines, _lines(text, w))
             else:
                 row.append((v, kind + z))
+                if kind in ("text", "small"):
+                    lines = max(lines, _lines(v, w))
         rows.append(row)
+        heights[len(rows)] = max(24, min(3, lines) * 14 + 8)
     if not items:
         rows.append([("오늘은 조건에 맞는 %s가 없어요." % name, "text")] + [("", "text")] * (n - 1))
-    return {"name": name, "widths": [w for _, w, _ in spec], "rows": rows, "freeze": 4, "filter": (4, n) if items else None,
-            "merges": ["A1:%s1" % bizone._col(n - 1), "A2:%s2" % bizone._col(n - 1)] + (
-                ["A5:%s5" % bizone._col(n - 1)] if not items else []),
-            "heights": {1: 30, 4: 24}, "tab": tab}
+        merges.append("A%d:%s%d" % (len(rows), bizone._col(n - 1), len(rows)))
+        heights[len(rows)] = 28
+    last = len(rows)
+    _foot(rows, merges, n)
+    return {"name": name, "widths": [w for _, w, _ in spec], "rows": rows, "freeze": head, "print_rows": head, "logo": True,
+            "filter": (head, n, last) if items else None, "merges": merges, "heights": heights, "tab": tab}
 
 
 def summary(m, got, today):
@@ -294,40 +404,96 @@ def summary(m, got, today):
             "award": len(got.get("award") or []) if "award" in got else None, "urgent": urgent, "per": per}
 
 
+SUM_WIDTHS = [11, 14, 14, 14, 14, 14, 14, 16]
+
+
+def _spans(rows, merges, cells):
+    """[(값, 스타일, 칸 수[, 링크])…] 을 한 줄로 — 여러 칸 차지하면 병합(병합 칸에도 같은 스타일 = 테두리)"""
+    row, col, r = [], 0, len(rows) + 1
+    for cell in cells:
+        v, st, span = cell[0], cell[1], cell[2]
+        row.append((v, st, cell[3]) if len(cell) > 3 else (v, st))
+        row += [("", st)] * (span - 1)
+        if span > 1:
+            merges.append("%s%d:%s%d" % (bizone._col(col), r, bizone._col(col + span - 1), r))
+        col += span
+    rows.append(row)
+
+
 def write_member_book(path, m, got, today, period, cond):
     """회원 한 명의 합친 엑셀. got = {'bid': [...], 'pre': [...](받는 회원만), 'award': [...](있을 때만)}"""
     sm = summary(m, got, today)
     when = "%s(%s)" % (today.strftime("%Y-%m-%d"), WEEK[today.weekday()])
     keys = [k for k in ("bid", "pre", "award") if k in got]
-    widths = [16] + [18] * 4
-    rows = [[("원픽 맞춤 조달정보", "title")],
-            [("%s · 조달청·나라장터와 무관한 민간 서비스 · %s" % (when, HOME), "muted")], [],
-            [("회원", "label"), ("%s (%s)" % (m.get("name", ""), m.get("code", "")), "value")] + [("", "value")] * 3,
-            [("수집 기간", "label"), (period, "value")] + [("", "value")] * 3,
-            [("포함 단어", "label"), ("전부" if m.get("all") else ", ".join(m.get("include") or []), "value")] + [("", "value")] * 3,
-            [("제외 단어", "label"), (", ".join(m.get("exclude") or []) or "없음", "value")] + [("", "value")] * 3,
-            [("공고 구분", "label"), ("·".join(m.get("kinds") or []) + (" (사전규격 포함)" if "pre" in got else ""), "value")]
-            + [("", "value")] * 3, [],
-            [None] + [(SHEET_LABEL[k], "stat_label") for k in keys] + [("마감 %d일 이내" % URGENT_DAYS, "stat_label")],
-            [None] + [(sm[k], "stat") for k in keys] + [(len(sm["urgent"]), "stat")],
-            [("아래 시트 탭에 전체 목록이 있어요 · 공고명을 누르면 원문(나라장터·LH·국방전자조달)이 열려요", "muted")],
-            []]
-    merges = ["A1:E1", "A2:E2"] + ["B%d:E%d" % (r, r) for r in range(4, 9)] + ["A12:E12"]
+    ncol = len(SUM_WIDTHS)
+    rows, merges = [], []
+    name = m.get("name", "")
+    heights = _top(rows, merges, ncol, when, "%s 맞춤 조달정보" % (name + "님의" if name else "오늘의"),
+                   "원픽 맞춤 조달정보 · %s · 수집 %s" % (when, period))
+    rows.append([])
+    heights[len(rows)] = 10
+    # 숫자 타일
+    tiles = [(SHEET_LABEL[k], sm[k], "tile") for k in keys] + [("마감 %d일 이내" % URGENT_DAYS, len(sm["urgent"]),
+                                                                 "tile_hot" if sm["urgent"] else "tile")]
+    spans = {1: [8], 2: [4, 4], 3: [3, 3, 2], 4: [2, 2, 2, 2]}[len(tiles)]
+    _spans(rows, merges, [(t, "tile_label", s) for (t, _, _), s in zip(tiles, spans)])
+    heights[len(rows)] = 22
+    _spans(rows, merges, [(v, st, s) for (_, v, st), s in zip(tiles, spans)])
+    heights[len(rows)] = 46
+    rows.append([])
+    # 마감 가까운 입찰공고
+    soon = sorted([it for it in got.get("bid") or [] if (lambda d: d is not None and d >= 0)(dday(it.get("bidClseDt"), today)[1])],
+                  key=lambda it: str(it.get("bidClseDt") or "9"))[:5]
+    rows.append([("마감이 가까운 입찰공고", "section")])
+    heights[len(rows)] = 26
+    _spans(rows, merges, [("마감", "head", 1), ("공고명 (누르면 원문)", "head", 4), ("수요기관", "head", 2), ("금액(원)", "head", 1)])
+    heights[len(rows)] = 24
+    for i, it in enumerate(soon):
+        z = "_z" if i % 2 else ""
+        label, left = dday(it.get("bidClseDt"), today)
+        title, url = str(it.get("bidNtceNm", "")).strip(), _url(it.get("bidNtceDtlUrl"))
+        _spans(rows, merges, [(label, _dday_style(left, z), 1), (title, ("link" if url else "text") + z, 4, url),
+                              (it.get("dminsttNm", ""), "text" + z, 2), (bizone.item_amount(it) or "", "num" + z, 1)])
+        heights[len(rows)] = max(24, min(3, max(_lines(title, 54), _lines(it.get("dminsttNm", ""), 26))) * 14 + 8)
+    if not soon:
+        _spans(rows, merges, [("오늘은 마감 전인 입찰공고가 없어요.", "text", ncol)])
+        heights[len(rows)] = 26
+    rows.append([])
+    # 받은 조건
+    rows.append([("받은 조건", "section")])
+    heights[len(rows)] = 26
+    for label, value in (("회원", "%s (%s)" % (name, m.get("code", ""))), ("수집 기간", period),
+                         ("포함 단어", "전부" if m.get("all") else ", ".join(m.get("include") or [])),
+                         ("제외 단어", ", ".join(m.get("exclude") or []) or "없음"),
+                         ("공고 구분", "·".join(m.get("kinds") or []) + (" (사전규격 포함)" if "pre" in got else ""))):
+        _spans(rows, merges, [(label, "label", 1), (value, "value", ncol - 1)])
+        heights[len(rows)] = max(22, min(3, _lines(value, 100)) * 14 + 6)
+    # 일치 단어별 건수
     if sm["per"]:
+        rows.append([])
         rows.append([("일치 단어별 건수", "section")])
-        rows.append([("단어", "head")] + [(SHEET_LABEL[k], "head") for k in keys])
-        for i, (w, c) in enumerate(sorted(sm["per"].items(), key=lambda x: (-sum(x[1].values()), x[0]))):
+        heights[len(rows)] = 26
+        w = 2
+        _spans(rows, merges, [("단어", "head", 2)] + [(SHEET_LABEL[k], "head", w) for k in keys])
+        heights[len(rows)] = 24
+        for i, (word, c) in enumerate(sorted(sm["per"].items(), key=lambda x: (-sum(x[1].values()), x[0]))):
             z = "_z" if i % 2 else ""
-            rows.append([(w, "text" + z)] + [(c[k], "num" + z) for k in keys])
-    sheets = [{"name": "요약", "widths": widths, "rows": rows, "merges": merges, "selected": True, "tab": BRAND,
-               "heights": {1: 34, 10: 22, 11: 40}}]
-    sub = "%s · 포함 %s" % (period, "전부" if m.get("all") else ", ".join(m.get("include") or []))
-    sheets.append(_data_sheet("입찰공고", BID_SHEET, got.get("bid") or [], _bid_vals, today,
-                              sub + " · 입찰마감 빠른 순 · 빨간 칸 = 마감 %d일 이내" % URGENT_DAYS, BRAND))
+            _spans(rows, merges, [(word, "text" + z, 2)] + [(c[k], "num" + z, w) for k in keys])
+            heights[len(rows)] = 22
+    rows.append([])
+    rows.append([("아래 시트 탭(%s)에 전체 목록이 있어요 · 공고명을 누르면 원문(나라장터·LH·국방전자조달)이 열려요"
+                  % "·".join(SHEET_LABEL[k] for k in keys), "muted")])
+    merges.append("A%d:%s%d" % (len(rows), bizone._col(ncol - 1), len(rows)))
+    _foot(rows, merges, ncol)
+    sheets = [{"name": "요약", "widths": SUM_WIDTHS, "rows": rows, "merges": merges, "selected": True, "tab": BRAND,
+               "heights": heights, "logo": True}]
+    sub = "수집 %s · 포함 %s" % (period, "전부" if m.get("all") else ", ".join(m.get("include") or []))
+    sheets.append(_data_sheet("입찰공고", BID_SHEET, got.get("bid") or [], _bid_vals, today, when,
+                              sub + " · 입찰마감 빠른 순 · 빨강 = 마감 %d일 이내, 주황 = 7일 이내" % URGENT_DAYS, BRAND))
     if "pre" in got:
-        sheets.append(_data_sheet("사전규격", PRE_SHEET, got["pre"], _pre_vals, today, sub + " · 의견마감 빠른 순", "00A57A"))
+        sheets.append(_data_sheet("사전규격", PRE_SHEET, got["pre"], _pre_vals, today, when, sub + " · 의견마감 빠른 순", "00A57A"))
     if "award" in got:
-        sheets.append(_data_sheet("낙찰결과", AWARD_SHEET, got["award"], _award_vals, today, sub + " · 최근 개찰 먼저", "FFB020"))
+        sheets.append(_data_sheet("낙찰결과", AWARD_SHEET, got["award"], _award_vals, today, when, sub + " · 최근 개찰 먼저", "FFB020"))
     write_pretty(path, sheets)
     return sm
 
