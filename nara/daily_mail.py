@@ -53,6 +53,8 @@ def dday(s, today):
     if not t:
         return "", None
     n = (t.date() - today).days
+    if n == 0 and today == datetime.date.today() and len(re.sub(r"\D", "", str(s))) >= 12 and t < datetime.datetime.now():
+        n = -1                              # 오늘 마감인데 시각이 이미 지남 (저녁 메일에 오전 마감 공고가 '오늘'로 맨 위에 오던 문제, 12-10)
     if n < 0:
         return "마감", n
     if n > LONG_DAYS:                       # 조달청 단가계약 등 수년짜리 공고 — D-3000 대신

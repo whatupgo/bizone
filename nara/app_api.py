@@ -765,6 +765,12 @@ def push_daily(na, today=None):
 PUSH_NEW_FILE = "app_push_new.json"   # data/ — 기기별 그날 이미 알린 공고 id {토큰 해시: {"day": YYYYMMDD, "ids": [...]}}
 
 
+def _closed(x, now):
+    """이미 마감 시각이 지난 공고 (정정·취소 차수나 늦게 올라온 수의계약) — 새 공고 푸시에서 뺌 (12-10)"""
+    d = x.get("deadline") or ""
+    return len(d) == 16 and d < now
+
+
 def push_new(na, today=None):
     """매시간·저녁 수집 뒤: 오늘 수집분 중 이 기기에 아직 안 알린 맞춤 공고만 '새 맞춤 공고 N건'.
     같은 공고는 하루 한 번만 (새 공고가 없으면 안 보냄). 결과 요약 dict"""
@@ -790,7 +796,8 @@ def push_new(na, today=None):
             items, _ = notices(rec, 1, today)
             cache[rec.get("code")] = [x for x in items if x["received"][:10] == today.isoformat() and x["kind"] != "result"]
         done = set(state.get(th, {}).get("ids", []))
-        items = [x for x in cache[rec.get("code")] if x["id"] not in done]
+        now = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
+        items = [x for x in cache[rec.get("code")] if x["id"] not in done and not _closed(x, now)]
         if not items:
             res["skipped"] += 1
             continue
