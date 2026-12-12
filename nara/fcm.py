@@ -19,6 +19,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+import privfile  # 비밀 설정 파일 읽기·쓰기 (예약 실행 권한 문제 대응)
+
 SCOPE = "https://www.googleapis.com/auth/firebase.messaging"
 SEND_URL = "https://fcm.googleapis.com/v1/projects/%s/messages:send"
 TIMEOUT = 10
@@ -34,15 +36,18 @@ def _dir():
 
 
 def _read(name):
-    try:
-        with open(os.path.join(_dir(), name), encoding="utf-8") as f:
-            return json.load(f)
-    except (OSError, ValueError):
-        return {}
+    return privfile.read_json(os.path.join(_dir(), name))
+
+
+def load_error():
+    """fcm.json 을 못 읽은 사유 ('' = 문제 없음)"""
+    return privfile.error(os.path.join(_dir(), "fcm.json"))
 
 
 def _write(name, d):
     p = os.path.join(_dir(), name)
+    if not privfile.writable(p):                   # 예약 실행(다른 계정)이 덮어쓰면 웹서비스가 못 읽게 됨 → 건너뜀
+        return
     tmp = "%s.%s.tmp" % (p, secrets.token_hex(4))
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(d, f, ensure_ascii=False, indent=1)
